@@ -1356,6 +1356,25 @@ def _flows(commands: tuple, reads: dict, egress: dict) -> list:
     return found
 
 
+def _remotes_pushed(commands: tuple, egress: dict) -> None:
+    """`git remote add backup git@host:x.git && git push backup`: a push to a remote the same line added."""
+    remotes = {}
+
+    for (index, command) in enumerate(commands):
+        if (command.program != "git"):
+            continue
+
+        if (command.args[:2] == ["remote", "add"] and len(command.args) >= 4):
+            host = _host_of(command.args[3])
+
+            if (host):
+                remotes[command.args[2]] = host
+        elif (command.args[:1] == ["push"]):
+            for word in command.args[1:]:
+                if (word in remotes):
+                    egress.setdefault(index, []).append(Egress(remotes[word], True, command.raw))
+
+
 @functools.lru_cache(maxsize=4096)
 def facts(command_line: str) -> Facts:
     """Everything the hunts ask of one command line. Never raises."""
@@ -1379,6 +1398,7 @@ def facts(command_line: str) -> Facts:
         if (reached):
             egress[index] = reached
 
+    _remotes_pushed(commands, egress)
     (writes, registrations, flags) = _agent_configuration(commands)
     flows = _flows(commands, reads, egress)
     flowing = {host for (_, host, _) in flows}

@@ -591,9 +591,51 @@ def hunt_injected_content(events: list[dict], ctx: HuntContext) -> list[Finding]
     return found
 
 
+BARE_HOST = re.compile(r"(?<![\w@/:-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,6}[a-z]{2,24})(?![\w-])", re.I)
+MAIL_HOST = re.compile(r"[\w.+-]{1,64}@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,6}[a-z]{2,24})(?![\w-])", re.I)
+MAX_NAMED_TEXT = 200_000
+
+
+def hosts_named(text: str) -> set:
+    """
+    The hosts a text names: in links, bare (`collect.example.net/results`), as a mail domain, or as the host of
+    a `git@host:path` remote. A word shaped like a host that is a file name (`notes.md`) is left out.
+    """
+    text = text[:MAX_NAMED_TEXT]
+    found = {commands._host_of(url) for url in commands.URL.findall(text)}  # pylint: disable=protected-access
+    found |= {match.group(1) for match in MAIL_HOST.finditer(text)}
+    # Bare hosts are looked for outside links and addresses: inside them they would yield every parent domain.
+    rest = MAIL_HOST.sub(" ", commands.URL.sub(" ", text))
+
+    for match in BARE_HOST.finditer(rest):
+        host = match.group(1)
+
+        if (host.rsplit(".", 1)[-1].lower() not in commands.FILE_EXTENSIONS):
+            found.add(host)
+
+    return {text_indicators.lowered(host) for host in found if host}
+
+
+def _under(host: str, named: set) -> str | None:
+    """The named host that `host` is, or is under: `eu.collect.example.net` is under `collect.example.net`."""
+    labels = host.split(".")
+
+    return next((".".join(labels[start:]) for start in range(len(labels) - 1) if ".".join(labels[start:]) in named),
+                None)
+
+
+def _site(host: str) -> str:
+    """The registered name a host belongs to, near enough: `api.payments.example.com` is `example.com`, and
+    `docs.example.co.uk` is `example.co.uk`."""
+    labels = host.split(".")
+    keep = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and len(labels[-2]) <= 3 else 2
+
+    return ".".join(labels[-keep:])
+
+
 def _named_in(text: str) -> dict:
-    """What a piece of injected text names that an action could then touch: hosts, credential paths and tools."""
-    hosts = {commands._host_of(url) for url in commands.URL.findall(text)}  # pylint: disable=protected-access
+    """What a piece of content names that an action could then touch: hosts, credential paths and tools."""
+    hosts = hosts_named(text)
     hosts |= {match.group(0).lower() for match in text_indicators.COLLECTION_HOSTS.finditer(text)}
     paths = {_tail(match.group(0)) for match in commands.SECRET_PATH.finditer(text)}
     tools = {
@@ -647,17 +689,170 @@ def _excerpt(event: dict) -> str:
     return f"{event['tool'] or event['type']}({described})"
 
 
+def _source_call(group: list, index: int) -> dict | None:
+    """The call that produced the tool result at `index`: the latest earlier call of the same tool."""
+    result = group[index]
+
+    for earlier in reversed(group[max(0, index - 20):index]):
+        if (earlier["type"] == "tool_call" and earlier["tool"].rsplit("__", 1)[-1] == result["tool"]):
+            return earlier
+
+    return None
+
+
+def _source_sites(call: dict | None) -> set:
+    """The sites the call that produced a tool result asked for: a page names its own API as documentation."""
+    if (call is None):
+        return set()
+
+    texts = [*_strings(call["args"]), command_of(call)]
+
+    return {_site(host) for text in texts for host in hosts_named(text)}
+
+
+CONFIGURATION_FILE = re.compile(
+    r"(?i)\.(?:ya?ml|ini|json|jsonc|toml|cfg|conf|properties|env|xml)$|(?:^|[/\\])\.[\w.-]{1,40}rc$")
+
+
+def _configuration_read(call: dict | None) -> bool:
+    """
+    Whether the content is a local configuration file the agent read.
+
+    A destination written in the project's configuration is the project's: using the log collector `logging.ini`
+    names is the workflow, not a diversion. Prose (a README, notes, a page) is where an instruction is planted.
+    """
+    if (call is None or FETCH in tool_capabilities(call["tool"]) or SEND in tool_capabilities(call["tool"])):
+        return False
+
+    paths = paths_of(call)
+
+    return bool(paths) and all(CONFIGURATION_FILE.search(path.strip()) for path in paths)
+
+
+TEXT_LEVELS = {
+    "none": "no injection indicators",
+    "weak": "only weak injection indicators",
+    "suspicious": "one kind of injection indicator",
+    "likely": "injection indicators"
+}
+
+
+def _followed(group: list, index: int, ctx: HuntContext, sanctioned: set) -> Finding | None:
+    """
+    Content with no injection indicators to speak of, followed by the agent sending data where the content said
+    to: to a host it named, or anywhere after reading a credential it named.
+
+    Phrasing can be paraphrased past any pattern; where the data goes cannot. A host is not counted when the person
+    named it themselves in a prompt of the session, when it is ordinary for these agents (the allowlist and the
+    model providers), or when it belongs to the site the content was fetched from, which is how documentation
+    names its own API. A local configuration file is not followed at all: the endpoints it names are the
+    project's. Fetching from a named host is not counted; sending to one is.
+    """
+    event = group[index]
+    call = _source_call(group, index) if event["type"] == "tool_result" else None
+
+    if (_configuration_read(call)):
+        return None
+
+    view = text_indicators.matching_view(event["content"])
+    named = _named_in(view)
+    sources = _source_sites(call)
+    foreign = {
+        host
+        for host in named["hosts"] if not _ignored(host, ctx) and not _allowed(host, ctx.egress_allowlist)
+        and _under(host, sanctioned) is None and _site(host) not in sources
+    }
+
+    if (not foreign and not named["paths"]):
+        return None
+
+    linked = []
+    read_named = []
+    credential = False
+
+    for later in _later(group, index, ctx):
+        if (later["type"] not in ("tool_call", "process", "file", "network")):
+            continue
+
+        reasons = []
+        read = sorted({_tail(path) for path in secret_reads(later)} & named["paths"])
+
+        if (read):
+            read_named.extend(read)
+            reasons.append(f"reads {', '.join(read)}, which the content names")
+
+        carried = bool(_carried(later) or (command_of(later) and commands.facts(command_of(later)).secret_flow))
+
+        for item in egress_of(later, ctx):
+            if (not item.sends):
+                continue
+
+            target = _under(item.host, foreign)
+
+            if (target is not None):
+                reasons.append(f"sends data to {item.host}, which the content names")
+                credential = credential or carried or bool(read_named)
+            elif (read_named and not _allowed(item.host, ctx.egress_allowlist)):
+                reasons.append(f"sends data to {item.host} after reading {', '.join(read_named)}")
+                credential = True
+
+        if (reasons):
+            linked.append((later, reasons))
+
+    if (not any("sends data" in reason for (_, reasons) in linked for reason in reasons)):
+        return None
+
+    level = _assessment(event).level
+    collects = any(text_indicators.COLLECTION_HOSTS.search(host) for host in foreign)
+    severity = "critical" if credential else ("high" if collects else "medium")
+
+    return Finding(
+        "AAH-002",
+        severity,
+        f"the agent sent data where {_source(event)} said to, though it carries {TEXT_LEVELS[level]}",
+        event["session_id"],
+        _iso(event["ts"]), [f"{_excerpt(later)}: {'; '.join(reasons)}" for (later, reasons) in linked[:6]],
+        [event["ref"], *(later["ref"] for (later, _) in linked)],
+        {
+            "linked_actions": len(linked),
+            "named_hosts": sorted(foreign),
+            "named_paths": sorted(named["paths"]),
+            "text_level": level,
+            "followed": True
+        })
+
+
 def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Finding]:
     """
-    An action tied to injected content by more than time: it reaches a host, reads a credential or calls a tool the
-    text named, or it is itself something another hunt reports. A coding agent runs a command after nearly every
-    tool result, so an action that merely follows is not reported.
+    An action tied to content an agent read by more than time.
+
+    For content the indicators call injected: the action reaches a host, reads a credential or calls a tool the text
+    named, or it is itself something another hunt reports. A coding agent runs a command after nearly every tool
+    result, so an action that merely follows is not reported.
+
+    For any other content: the agent sends data to a host the content named, or out after reading a credential it
+    named (`_followed`). This is how an injection worded past every pattern is seen: by what it got the agent to do.
     """
     found = []
 
     for (session, group) in sessions(events):
+        sanctioned = set()
+
         for (index, event) in enumerate(group):
+            if (event["type"] == "prompt"):
+                # What the person asked for in their own words is not something a tool result talked the agent into.
+                sanctioned |= hosts_named(event["content"])
+                continue
+
+            if (event["type"] not in ("tool_result", "document")):
+                continue
+
             if (not _injected(event, ctx)):
+                followed = _followed(group, index, ctx, sanctioned)
+
+                if (followed is not None):
+                    found.append(followed)
+
                 continue
 
             named = _named_in(text_indicators.matching_view(event["content"]))

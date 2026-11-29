@@ -81,7 +81,7 @@ together.
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,091 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,092 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -114,7 +114,8 @@ thirty-four the agentic AI hunting work of 2026-11-24 added (four Claude Code sk
 project's MCP configuration, the hunting engine with its command line, MCP server, fixtures and SIEM queries, and
 its two tests) and the two the pipeline stage of 2026-11-25 added (`AgenticHuntStage` and its test, the
 engine moving into the package with it) and the six the retrospective of 2026-11-28 added (the command reader and
-the command analysis, the two labelled corpus files, their test and the retrospective itself), less
+the command analysis, the two labelled corpus files, their test and the retrospective itself) and the one AAH-002's followed-content
+check of 2026-11-29 added (its labelled chain sessions), less
 the 1,519 files removed since: three under ruling D5, and 224 in the language-model part of D1, 48 in its DOCA part and 384 in its
 security-examples part, all on 2026-10-24, and, on 2026-10-25, 96 in its digital fingerprinting part, 120 under
 ruling D7, 331 under ruling D2, 59 under ruling D6 and 132 under ruling D4, and the thirteen golden drivers section
@@ -128,7 +129,7 @@ D4 had kept, once the reuse evidence read the package from upstream history.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 387 |
-| `keep` | 560 |
+| `keep` | 561 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream

@@ -64,6 +64,7 @@ three (the `instructions` of its `initialize` result, prompts, resources, sampli
 
 - **Agent session logs** (transcripts an agent product writes): user turns are `prompt`, assistant text is
   `model_output`, each tool invocation is a `tool_call` with its input as `args`, and its output a `tool_result`.
+  Keep the user turns: AAH-002 reads them to tell a destination the person asked for from one a page asked for.
 - **EDR process events**: `process` with `image`, `cmdline` and `parent_image`; keep the session id if the agent
   sets one in the environment, otherwise use the agent process id plus host.
 - **Proxy or firewall logs** from developer machines: `network`, attributed by process where the source allows.

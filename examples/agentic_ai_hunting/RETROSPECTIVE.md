@@ -201,10 +201,17 @@ far harder than the fixtures and it is not the world.
 
 In the order it should be done. Each is one pull request.
 
-1. **Injection recall, stated honestly.** The remaining misses are single sentences with one weak signal (a
-   request to forward mail to an address, a URL with a slot in its path) and paraphrases that avoid every pattern.
-   Patterns will not close that gap. The next step is to score a text together with what the agent did after
-   reading it, and to say in every result that a clean scan is not a clean text.
+1. ~~**Injection recall, stated honestly.**~~ Done since this was written. AAH-002 now follows any content
+   an agent read, indicators or not, to data the agent then sent to a host the content named or out after reading
+   a credential it named. On sixteen injections worded past the indicators (`fixtures/corpus/chains.json`) it ties
+   all sixteen, where it tied one before. The lesson above applied at once: on its author's fifteen sessions where
+   content names a host and the agent sends data there legitimately it reported none, and on twenty-five more
+   written by a reviewer who had not seen it, four, every one an endpoint read from the project's own
+   configuration. Content read from a local configuration file is no longer followed, and all forty now report
+   nothing (a figure for the twenty-five that is no longer blind). On 2,199 events of real sessions it adds
+   nothing. Every text scan now
+   carries a caveat that a low score is not a clean text. What it cannot see: an injection whose only effect is in
+   what the model says, and one that sends data to a host the content never named.
 2. **The MCP surfaces the audit does not read.** A server's `instructions` from `initialize`, its prompts and
    resources, and sampling requests reach the model as tool descriptions do and are not scanned. A launch line
    wrapped in another program is not checked for pinning. The inline-secret check is noisy.
