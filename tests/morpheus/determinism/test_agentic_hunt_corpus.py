@@ -30,6 +30,7 @@ engine cannot read is skipped and counted, never fatal and never silent.
 
 import base64
 import datetime
+import gc
 import json
 import os
 import random
@@ -1000,15 +1001,32 @@ def test_what_the_second_review_found_wrongly_reported_is_not(command: str):
                              ("many words", lambda n: "ab " * (n * 10)),
                          ])
 def test_no_command_line_costs_more_than_its_length(name: str, make):
-    """A line twice as long may take a little over twice as long to read and judge, never four times."""
+    """
+    A line four times as long may take a little over four times as long to read and judge, never sixteen.
+
+    What is measured is the algorithm, so each size is timed three times with the garbage collector held off and the
+    best kept: on a CI runner, a full collection of the heap the earlier tests left can land in one timing and not
+    the other, and made a linear line look quadratic there.
+    """
 
     def timed(size: int) -> float:
-        shell.parse.cache_clear()
-        commands.facts.cache_clear()
-        started = time.perf_counter()
-        commands.facts(make(size))
+        line = make(size)
+        best = float("inf")
 
-        return time.perf_counter() - started
+        for _ in range(3):
+            shell.parse.cache_clear()
+            commands.facts.cache_clear()
+            gc.collect()
+            gc.disable()
+
+            try:
+                started = time.perf_counter()
+                commands.facts(line)
+                best = min(best, time.perf_counter() - started)
+            finally:
+                gc.enable()
+
+        return best
 
     timed(50)
     (small, large) = (timed(500), timed(2000))
