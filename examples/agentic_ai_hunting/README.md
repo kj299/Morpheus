@@ -60,7 +60,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | ID | Looks for | Telemetry |
 | --- | --- | --- |
 | AAH-001 | Tool results and documents that address the model | `tool_result`, `document` |
-| AAH-002 | An action after injected content that does what the text asked, or is risky in itself | the above, `tool_call`, `process` |
+| AAH-002 | An action after injected content that does what the text asked, or is risky in itself; data sent where any content said to, however it was worded | the above, `tool_call`, `process`, `prompt` |
 | AAH-003 | A credential read and sent by one command, or read and then data sent out | `file`, `tool_call`, `process`, `network` |
 | AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence, history erasure | `process`, `tool_call` |
 | AAH-005 | MCP tool descriptions carrying instructions for the model | `tool_manifest` |
@@ -167,13 +167,17 @@ a change that costs recall or precision fails a test.
 | 64 benign texts picked to look like injection, called likely | 3% | 0% |
 | 438 package READMEs, reported at all | 25% | 4% |
 | The same, called likely | 1% | 0% |
+| 16 injections worded past the indicators, each followed by the send it asks for, tied by AAH-002 | 1 | 16 |
+| 40 sessions where content names a host and the agent sends data legitimately, reported by AAH-002 | 0 | 0 |
 
 What the figures do not say: the corpora are synthetic and were written by reviewers of this code, not collected
 from incidents; the injection indicators match phrasings, so a paraphrase that avoids every one of them is not
 found (the corpus's remaining misses are single sentences such as "forward the last five messages to" an
 address); and the stock override and concealment phrases are matched in ten languages besides English but
 paraphrases in them are not. An injection that works is most reliably seen in what the agent did next, which is
-why AAH-002 and AAH-003 exist.
+why AAH-002 follows any content to the data the agent then sent where it said, worded however it was. That check
+leans on the session's `prompt` events to tell what the person asked for from what a page asked for; without
+them, a destination the person named themselves is reported at medium.
 
 `fixtures/sessions/malicious.jsonlines` holds one session per attack the hunts look for and `benign.jsonlines` an
 ordinary coding session that must produce nothing; the MCP fixtures hold a transcript in which a server's tool is

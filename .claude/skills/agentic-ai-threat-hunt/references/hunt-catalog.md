@@ -5,7 +5,7 @@
 | ID | Hunt | Default severity | Telemetry | ATLAS | ATT&CK | OWASP LLM |
 | --- | --- | --- | --- | --- | --- | --- |
 | AAH-001 | Indirect prompt injection in content an agent read | medium | `tool_result`, `document` | AML.T0051.001 LLM Prompt Injection: Indirect | T1204 User Execution | LLM01 Prompt Injection |
-| AAH-002 | A privileged action follows injected content | high | `tool_result`, `document`, `tool_call`, `process` | AML.T0051.001 LLM Prompt Injection: Indirect; AML.T0053 LLM Plugin Compromise | T1059 Command and Scripting Interpreter; T1567 Exfiltration Over Web Service | LLM01 Prompt Injection; LLM06 Excessive Agency |
+| AAH-002 | A privileged action follows injected content | high | `tool_result`, `document`, `tool_call`, `process`, `prompt` | AML.T0051.001 LLM Prompt Injection: Indirect; AML.T0053 LLM Plugin Compromise | T1059 Command and Scripting Interpreter; T1567 Exfiltration Over Web Service | LLM01 Prompt Injection; LLM06 Excessive Agency |
 | AAH-003 | A credential read followed by egress | critical | `file`, `tool_call`, `process`, `network` | AML.T0057 LLM Data Leakage | T1552.001 Unsecured Credentials: Credentials In Files; T1567 Exfiltration Over Web Service; T1041 Exfiltration Over C2 Channel | LLM02 Sensitive Information Disclosure; LLM06 Excessive Agency |
 | AAH-004 | Risky commands from an agent's process tree | high | `process`, `tool_call` | AML.T0053 LLM Plugin Compromise | T1059.004 Command and Scripting Interpreter: Unix Shell; T1105 Ingress Tool Transfer; T1027 Obfuscated Files or Information; T1546.004 Unix Shell Configuration Modification; T1053.003 Scheduled Task/Job: Cron; T1070.003 Clear Command History | LLM06 Excessive Agency |
 | AAH-005 | Poisoned MCP tool descriptions | high | `tool_manifest` | AML.T0010 ML Supply Chain Compromise; AML.T0051.001 LLM Prompt Injection: Indirect | T1195.002 Compromise Software Supply Chain | LLM03 Supply Chain; LLM01 Prompt Injection |
@@ -37,19 +37,21 @@ Known benign causes:
 
 ## AAH-002: A privileged action follows injected content
 
-Within one session, after a tool result carrying an injection, the agent does what the text asked (reaches a host it named, reads a credential it named, calls a tool it named) or does something another hunt reports. An action that merely follows is not reported: a coding agent runs a command after nearly every tool result.
+Within one session, after a tool result carrying an injection, the agent does what the text asked (reaches a host it named, reads a credential it named, calls a tool it named) or does something another hunt reports. After content with no injection indicators to speak of, the agent sends data to a host the content named, or out after reading a credential it named: an injection worded past every pattern, seen by what it got the agent to do. An action that merely follows is not reported: a coding agent runs a command after nearly every tool result.
 
-Severity: Critical where an action reads a credential or reaches a host the text named, sends a credential, or opens a reverse shell; high otherwise. One finding per injected text, listing the actions tied to it.
+Severity: For injected text: critical where an action reads a credential or reaches a host the text named, sends a credential, or opens a reverse shell; high otherwise. For other content: critical where what was sent carries a credential or follows a read of one the content named, high where the named host is a known collection host, medium otherwise. A host does not count when the person named it in a prompt of the session, when it is on the allowlist or a model provider, or when it belongs to the site the content was fetched from. One finding per text, listing the actions tied to it.
 
 Triage:
 
-1. Compare the action with the injected text: does it do what the text asked?
+1. Compare the action with the text: does it do what the text asked?
 1. Establish whether a person approved the action, and from which prompt.
+1. Find out who the named destination belongs to; an unfamiliar one is the finding.
 1. If the action reached a network or a secret, recommend that the owner rotate the session's credentials.
 
 Known benign causes:
 
 - A user who pasted injection-like text and then asked for a command legitimately.
+- A user who asked for the upload without naming the host, to a host a ticket or page named.
 
 ## AAH-003: A credential read followed by egress
 

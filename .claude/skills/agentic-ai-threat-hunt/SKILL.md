@@ -57,7 +57,10 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
 4. **Triage each finding** with `explain_hunt <id>`: how its severity is set, its triage steps and known benign
    causes. Severity follows what the finding rests on, so read low findings as lines in a timeline and not as
    alerts. Walk the session around the finding's `refs` (file and line of each event). For AAH-001/AAH-002 chains,
-   the hunt has already kept only the actions tied to the injected text; confirm the tie by reading both. Hand
+   the hunt has already kept only the actions tied to the text; confirm the tie by reading both. An AAH-002 finding
+   with `followed` set comes from content with no strong indicators: the evidence is that data went where the
+   content said, so ask who owns the destination and whether the person asked for it. The check reads the
+   session's `prompt` events to know what the person asked for; data without them makes it noisier. Hand
    suspicious text to the `prompt-injection-triage` skill and MCP configurations or manifests to
    `mcp-server-audit`.
 5. **Pivot.** For each confirmed finding, search the same indicator across other sessions and hosts: the same tool
@@ -72,7 +75,7 @@ MITRE ATLAS, ATT&CK and OWASP LLM Top 10 (2025), how its severity is set, triage
 | ID | Looks for |
 | --- | --- |
 | AAH-001 | Tool results and documents that address the model (indirect prompt injection) |
-| AAH-002 | An action after injected content, in the same session, that does what the text asked or is risky in itself |
+| AAH-002 | An action after injected content that does what the text asked or is risky in itself; data sent where any content said to |
 | AAH-003 | A credential read and sent by one command, or read and then data sent to the network |
 | AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence and history erasure from an agent's process tree |
 | AAH-005 | MCP tool descriptions carrying instructions for the model |
