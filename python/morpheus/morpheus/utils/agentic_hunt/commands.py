@@ -1301,12 +1301,38 @@ def _variables_sent(command: shell.Command) -> set:
     return used - COMMON_VARIABLES
 
 
+def _first_upstream_read(commands: tuple, command: shell.Command, reads: dict, index_of: dict, memo: dict):
+    """
+    The first command upstream of `command` in its pipeline that reads a credential, or `None`.
+
+    Each pipeline is walked once and the answer kept for every position in it: asking each command to look at all
+    those before it made a pipeline of n network commands cost n squared.
+    """
+    line = shell.pipeline_of(commands, command)
+    key = id(line)
+
+    if (key not in memo):
+        first = None
+        answers = []
+
+        for other in line:
+            answers.append(first)
+
+            if (first is None and index_of[id(other)] in reads):
+                first = index_of[id(other)]
+
+        memo[key] = {id(other): answer for (other, answer) in zip(line, answers)}
+
+    return memo[key].get(id(command))
+
+
 def _flows(commands: tuple, reads: dict, egress: dict) -> list:
     """Where one line reads a credential and carries it to the network: by pipe, upload, substitution or variable."""
     found = []
     tainted = set()
     sourced = False
     index_of = {id(command): index for (index, command) in enumerate(commands)}
+    first_reads: dict = {}
     substituted: dict = {}
 
     for (child, other) in enumerate(commands):
@@ -1330,17 +1356,16 @@ def _flows(commands: tuple, reads: dict, egress: dict) -> list:
         if (index not in egress):
             continue
 
-        line = shell.pipeline_of(commands, command)
-        upstream = [index_of[id(other)] for other in line[:command.position]] if command.position else []
         used = _variables_sent(command) if (tainted or sourced) else set()
+        upstream_read = _first_upstream_read(commands, command, reads, index_of, first_reads)
 
         for item in egress[index]:
             what = None
 
             if (index in reads and command.program not in ("ssh", )):
                 what = reads[index]  # the network command itself takes the secret: `curl -d @path`, `scp path host:`
-            elif (any(other in reads for other in upstream)):
-                what = next(reads[other] for other in upstream if other in reads)
+            elif (upstream_read is not None):
+                what = reads[upstream_read]
             elif (any(child in reads for child in children)):
                 what = next(reads[child] for child in children if child in reads)
             elif (used & tainted):
