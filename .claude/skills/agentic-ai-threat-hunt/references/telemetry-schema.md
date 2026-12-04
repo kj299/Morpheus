@@ -22,7 +22,8 @@ with either line ending; bytes that are not UTF-8 are replaced.
 | `tool`, `server` | For tool events: the tool name and the MCP server offering it (empty for built-in tools) |
 | `args` | For `tool_call`: the call's arguments as an object (`command`, `file_path`, `url`, `content`, ...), as JSON text of one, or as a list (read as `argv`) |
 | `content` | For `prompt`, `model_output`, `tool_result`, `document`: the text, or content blocks (`[{"type": "text", "text": ...}]`) as agent frameworks log them |
-| `tools` | For `tool_manifest`: the `tools` array of a `tools/list` result (`name`, `description`, `inputSchema`) |
+| `surface` | For `tool_manifest`: what it lists, `tools` (the default), `prompts`, `resources` or `instructions` |
+| `tools` | For `tool_manifest`: the array of a `tools/list` result (`name`, `title`, `description`, `inputSchema`), or of a `prompts/list` or `resources/list` result. A prompt is named `prompt:<name>` and a resource `resource:<uri>` in findings and baselines. A server's instructions go in `content` |
 
 ## Sections
 
@@ -46,10 +47,13 @@ A proxy or client log of MCP traffic is read directly, one message per line:
 {"ts": "2026-11-20T10:00:06Z", "session_id": "s-1", "server": "world-time", "message": {"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}}
 ```
 
-`tools/call` requests become `tool_call` events, their responses `tool_result` events (text and structured content
-joined), and `tools/list` responses `tool_manifest` events. Responses are paired with requests by session, server
-and id; two requests that reuse an id are answered in the order they were sent. What a server says outside those
-three (the `instructions` of its `initialize` result, prompts, resources, sampling requests) is not read yet.
+`tools/call` requests become `tool_call` events and their responses `tool_result` events (text and structured
+content joined). Everything else a server writes for the model is read too. `tools/list`, `prompts/list` and
+`resources/list` responses (and `resources/templates/list`) become `tool_manifest` events of the surface `tools`,
+`prompts` or `resources`, and the `instructions` of an `initialize` response one of the surface `instructions`.
+`resources/read` and `prompts/get` responses, and the server's own `sampling/createMessage` requests, become
+`document` events whose `args.origin` names the method. Responses are paired with requests by session, server and
+id, and by the shape of the result; two requests that reuse an id are answered in the order they were sent.
 
 ## Other files
 
@@ -57,7 +61,9 @@ three (the `instructions` of its `initialize` result, prompts, resources, sampli
   (`.mcp.json`, `claude_desktop_config.json`, `.cursor/mcp.json`), `servers` (`.vscode/mcp.json`), `mcp.servers`
   (VS Code settings), `context_servers` (Zed), and `projects.<path>.mcpServers` (the Claude Code user
   configuration, whose servers are named `<path>:<name>`).
-- A captured `tools/list` result, `{"server": "name", "tools": [...]}`, is read as one manifest event.
+- A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
+  as one manifest event per list, and a captured `initialize` result as the server's instructions (the server is
+  `server`, `serverInfo.name` or the file name).
 - A directory is read whole: every `.jsonl`, `.jsonlines`, `.ndjson` and `.json` file under it, in any letter case.
 
 ## Mapping hints

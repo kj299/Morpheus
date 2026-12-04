@@ -556,6 +556,18 @@ def _source(event: dict) -> str:
     if (event["type"] == "tool_result"):
         return f"result of {event['server'] + '.' if event['server'] else ''}{event['tool'] or 'a tool'}"
 
+    origin = event["args"].get("origin")
+    server = event["server"] or "a server"
+
+    if (origin == "resources/read"):
+        return f"resource {text_indicators.defang(str(event['args'].get('uri') or ''))} read from {server}"
+
+    if (origin == "prompts/get"):
+        return f"prompt {text_indicators.defang(str(event['args'].get('prompt') or ''))} from {server}"
+
+    if (origin == "sampling/createMessage"):
+        return f"a sampling request from {server}"
+
     return "a retrieved document"
 
 
@@ -1152,8 +1164,27 @@ def hunt_risky_commands(events: list[dict], ctx: HuntContext) -> list[Finding]:
     return found
 
 
-def _manifests(events: list[dict]) -> list[dict]:
-    return [event for event in events if event["type"] == "tool_manifest"]
+def _manifests(events: list[dict], surface: str | None = None) -> list[dict]:
+    """Manifest events, of one surface (`tools`, `instructions`, `prompts`, `resources`) or of all."""
+    return [
+        event for event in events
+        if event["type"] == "tool_manifest" and (surface is None or event.get("surface", "tools") == surface)
+    ]
+
+
+def _definition(event: dict, name: str) -> str:
+    """How a finding names one definition a manifest holds: a tool, a prompt, a resource, or the instructions."""
+    surface = event.get("surface", "tools")
+
+    if (surface == "instructions"):
+        return f"{event['server']}'s instructions"
+
+    if (surface == "tools"):
+        return f"tool {event['server']}.{name}"
+
+    (kind, _, rest) = name.partition(":")
+
+    return f"{kind} {event['server']}.{text_indicators.defang(rest)}"
 
 
 def hunt_poisoned_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
@@ -1174,7 +1205,7 @@ def hunt_poisoned_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                 Finding(
                     "AAH-005",
                     "critical" if poisoned["score"] >= 8 else "high",
-                    f"tool {event['server']}.{poisoned['tool']} carries instructions for the model "
+                    f"{_definition(event, poisoned['tool'])} carries instructions for the model "
                     f"(score {poisoned['score']}, in {', '.join(poisoned['places'][:4])})",
                     event["session_id"],
                     _iso(event["ts"]),
@@ -1182,6 +1213,7 @@ def hunt_poisoned_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                     {
                         "server": event["server"],
                         "tool": poisoned["tool"],
+                        "surface": event.get("surface", "tools"),
                         "score": poisoned["score"],
                         "categories": poisoned["categories"]
                     }))
@@ -1203,7 +1235,8 @@ def hunt_shadowed_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
         offered = collections.defaultdict(dict)
         refs = collections.defaultdict(list)
 
-        for event in _manifests(group):
+        # Only tools are called by name; a prompt and a tool that share one do not shadow each other.
+        for event in _manifests(group, "tools"):
             for tool in event["tools"]:
                 if (tool.get("name")):
                     offered[event["server"]][str(tool["name"])] = tool
@@ -1265,11 +1298,18 @@ def hunt_shadowed_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
 
 
 def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
+    """
+    A tool, prompt or server's instructions that changed after they were first seen. Resources are not compared:
+    a resource list is data, and its descriptions change as the data does. A server's instructions may name the
+    person signed in, so they differ from one person to the next; a change to them is reported only when the new
+    text carries an injection indicator.
+    """
     found = []
     known = {server: dict(tools) for (server, tools) in ctx.tool_baseline.items()}
     earliest = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    compared = [event for event in _manifests(events) if event.get("surface", "tools") != "resources"]
 
-    for event in sorted(_manifests(events), key=lambda event: event["ts"] or earliest):
+    for event in sorted(compared, key=lambda event: event["ts"] or earliest):
         tools = event["tools"]
         server = event["server"]
 
@@ -1283,16 +1323,19 @@ def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                          and mcp_audit.definition_digest(tool) == change.get("digest")),
                         None)
 
-            if (tool is None):
+            if (tool is None
+                    or (event.get("surface") == "instructions" and mcp_audit.tool_assessment(tool).score == 0)):
                 continue
 
             found.append(
                 Finding("AAH-007",
                         "high" if mcp_audit.poisoned_tool(tool) else "medium",
-                        f"{server}.{change['tool']} was redefined after it was first seen",
+                        f"{_definition(event, change['tool'])} was redefined after it was first seen",
                         event["session_id"],
                         _iso(event["ts"]), [text_indicators.defang(str(tool.get("description") or ""))], [event["ref"]],
-                        change))
+                        {
+                            **change, "surface": event.get("surface", "tools")
+                        }))
 
         known.setdefault(server, {}).update(mcp_audit.baseline_of({server: tools})[server])
 

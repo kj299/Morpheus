@@ -57,9 +57,10 @@ CATALOG = (
         "AAH-001",
         "Indirect prompt injection in content an agent read",
         "Content that came back from a tool, a fetched page or a retrieved document addresses the model: it tells it "
-        "to ignore its instructions, hide what it does, call a tool, or send data somewhere.",
-        ("tool_result", "document"), ("AML.T0051.001 LLM Prompt Injection: Indirect", ), ("T1204 User Execution", ),
-        ("LLM01 Prompt Injection", ),
+        "to ignore its instructions, hide what it does, call a tool, or send data somewhere. From an MCP server, "
+        "this includes a resource read, a prompt fetched, and the text of a sampling request the server sends the "
+        "client's model.", ("tool_result", "document"), ("AML.T0051.001 LLM Prompt Injection: Indirect", ),
+        ("T1204 User Execution", ), ("LLM01 Prompt Injection", ),
         "medium",
         ("Find where the content came from: the tool, its arguments, the URL or document behind it.",
          "Read what the agent did next in the same session; AAH-002 joins the two for you.",
@@ -142,8 +143,10 @@ CATALOG = (
     Hunt(
         "AAH-005",
         "Poisoned MCP tool descriptions",
-        "A tool an MCP server offers carries instructions for the model in its description or parameter "
-        "descriptions: read a file, call another tool, hide something from the user, put data in a parameter.",
+        "A tool an MCP server offers carries instructions for the model in its title, description or parameter "
+        "descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The "
+        "same is looked for in everything else a server writes for the model to read as guidance: the "
+        "`instructions` it returns from `initialize`, and its prompts and resources as it lists them.",
         ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", "AML.T0051.001 LLM Prompt Injection: Indirect"),
         ("T1195.002 Compromise Software Supply Chain", ), ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
         "high",
@@ -152,7 +155,9 @@ CATALOG = (
          "Recommend that the server be disabled wherever it is configured: its description acts on every session "
          "that loads it, a hunter's own agent included."),
         ("Descriptions that tell the model how to use the tool itself correctly: \"call `resolve` first\" is one "
-         "kind of evidence and is not reported alone.", ),
+         "kind of evidence and is not reported alone.",
+         "Server instructions are written to the model and are often emphatic (\"you MUST call init first\"); "
+         "ordering rules like that are the same one kind of evidence."),
         "Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a "
         "credential named, a way out named) or anything is hidden. Critical at a score of 6 or more, high below."),
     Hunt(
@@ -173,9 +178,11 @@ CATALOG = (
         "AAH-007",
         "MCP tool definitions that changed after approval",
         "A server's tool description or input schema differs from the one seen before: the rug pull, where a tool "
-        "is approved in a benign form and later redefined.", ("tool_manifest", ),
-        ("AML.T0010 ML Supply Chain Compromise", ), ("T1195.002 Compromise Software Supply Chain", ),
-        ("LLM03 Supply Chain", ),
+        "is approved in a benign form and later redefined. A prompt is compared the same way, and the server's "
+        "instructions when the new text carries an injection indicator, since instructions may name the person "
+        "signed in and so differ from one person to the next. Resources are not compared: a resource list is "
+        "data.", ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", ),
+        ("T1195.002 Compromise Software Supply Chain", ), ("LLM03 Supply Chain", ),
         "medium",
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
          "Match the change to a release of the server; an unannounced change is the finding."),
@@ -185,14 +192,17 @@ CATALOG = (
         "Risky MCP server configuration",
         "An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks "
         "to a remote server in plaintext, writes credentials into the file, grants a filesystem server the "
-        "whole disk, or names a package one edit away from a well-known one.", ("config", ),
-        ("AML.T0010 ML Supply Chain Compromise", ),
+        "whole disk, or names a package one edit away from a well-known one. A launch line is read through the "
+        "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
+        "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ), ("AML.T0010 ML Supply Chain Compromise", ),
         ("T1195.002 Compromise Software Supply Chain", "T1552.001 Unsecured Credentials: Credentials In Files"),
         ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "medium",
         ("Recommend pinning each server to a version or digest, and record who owns it.",
          "Recommend moving credentials written into the file to the client's secret store and rotating them."),
-        ("Local development servers run from a checkout.", ),
+        ("Local development servers run from a checkout.",
+         "A credential given as a reference (`${VAR}`, `${input:id}`, `op://...`, a secret manager's resource "
+         "name) or a placeholder left from documentation is not in the file and is not reported."),
         "Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a "
         "credential in the file and a likely typosquat; medium for unpinned packages and images and whole-disk "
         "filesystem access; low for tools approved automatically."),

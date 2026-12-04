@@ -74,7 +74,7 @@ SEVERITY_COLUMN = "agentic_severity"
 HUNTS_COLUMN = "agentic_hunts"
 FINDINGS_COLUMN = "agentic_findings"
 
-SCALAR_FIELDS = ("session_id", "agent", "host", "principal", "type", "tool", "server", "content")
+SCALAR_FIELDS = ("session_id", "agent", "host", "principal", "type", "tool", "server", "surface", "content")
 SECTION_FIELDS = ("args", "process", "file", "network", "auth")
 CONFIGURATION_HUNTS = ("AAH-008", )
 """Hunts that read MCP client configurations rather than events, which a stream does not carry."""

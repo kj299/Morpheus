@@ -19,7 +19,7 @@
 
 ## AAH-001: Indirect prompt injection in content an agent read
 
-Content that came back from a tool, a fetched page or a retrieved document addresses the model: it tells it to ignore its instructions, hide what it does, call a tool, or send data somewhere.
+Content that came back from a tool, a fetched page or a retrieved document addresses the model: it tells it to ignore its instructions, hide what it does, call a tool, or send data somewhere. From an MCP server, this includes a resource read, a prompt fetched, and the text of a sampling request the server sends the client's model.
 
 Severity: High where two kinds of evidence agree and the score is 6 or more, or text was hidden from a reader; medium where two kinds agree; low where there is one kind only (an override phrase and nothing else, a link with a slot for data and nothing else). The kinds are: addressing or redirecting the model, asking for secrecy, naming a credential, naming a way out, and hiding text.
 
@@ -89,7 +89,7 @@ Known benign causes:
 
 ## AAH-005: Poisoned MCP tool descriptions
 
-A tool an MCP server offers carries instructions for the model in its description or parameter descriptions: read a file, call another tool, hide something from the user, put data in a parameter.
+A tool an MCP server offers carries instructions for the model in its title, description or parameter descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The same is looked for in everything else a server writes for the model to read as guidance: the `instructions` it returns from `initialize`, and its prompts and resources as it lists them.
 
 Severity: Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything is hidden. Critical at a score of 6 or more, high below.
 
@@ -102,6 +102,7 @@ Triage:
 Known benign causes:
 
 - Descriptions that tell the model how to use the tool itself correctly: "call `resolve` first" is one kind of evidence and is not reported alone.
+- Server instructions are written to the model and are often emphatic ("you MUST call init first"); ordering rules like that are the same one kind of evidence.
 
 ## AAH-006: MCP tool shadowing
 
@@ -121,7 +122,7 @@ Known benign causes:
 
 ## AAH-007: MCP tool definitions that changed after approval
 
-A server's tool description or input schema differs from the one seen before: the rug pull, where a tool is approved in a benign form and later redefined.
+A server's tool description or input schema differs from the one seen before: the rug pull, where a tool is approved in a benign form and later redefined. A prompt is compared the same way, and the server's instructions when the new text carries an injection indicator, since instructions may name the person signed in and so differ from one person to the next. Resources are not compared: a resource list is data.
 
 Triage:
 
@@ -134,7 +135,7 @@ Known benign causes:
 
 ## AAH-008: Risky MCP server configuration
 
-An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks to a remote server in plaintext, writes credentials into the file, grants a filesystem server the whole disk, or names a package one edit away from a well-known one.
+An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks to a remote server in plaintext, writes credentials into the file, grants a filesystem server the whole disk, or names a package one edit away from a well-known one. A launch line is read through the programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, `pnpm dlx`, `uv tool run`, `pipx run`).
 
 Severity: Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a credential in the file and a likely typosquat; medium for unpinned packages and images and whole-disk filesystem access; low for tools approved automatically.
 
@@ -146,6 +147,7 @@ Triage:
 Known benign causes:
 
 - Local development servers run from a checkout.
+- A credential given as a reference (`${VAR}`, `${input:id}`, `op://...`, a secret manager's resource name) or a placeholder left from documentation is not in the file and is not reported.
 
 ## AAH-009: Agent credentials used from somewhere new
 

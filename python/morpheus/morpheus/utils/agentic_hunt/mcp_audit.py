@@ -51,8 +51,52 @@ KNOWN_PACKAGES = ("@modelcontextprotocol/server-filesystem",
 _KNOWN_LOWER = frozenset(name.lower() for name in KNOWN_PACKAGES)
 
 PACKAGE_RUNNERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi"}
+SUBCOMMAND_RUNNERS = {
+    ("npm", "exec"): "npx", ("npm", "x"): "npx", ("pnpm", "dlx"): "npx", ("pnpm", "exec"): "npx",
+    ("yarn", "dlx"): "npx", ("bun", "x"): "bunx", ("uv", "tool"): "uvx", ("pipx", "run"): "pipx"
+}
+"""A runner reached through a subcommand, and the runner it is the same as: `npm exec pkg` is `npx pkg`, `uv tool run
+pkg` is `uvx pkg`."""
+SPEC_OPTIONS = ("-p", "--package", "--from", "--spec")
+"""Options that name the package a runner installs, when the next argument is the command to run from it."""
+SHELLS = frozenset(["sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell"])
+ENV_WRAPPERS = frozenset([
+    "doppler",
+    "op",
+    "dotenv",
+    "dotenvx",
+    "infisical",
+    "aws-vault",
+    "chamber",
+    "envchain",
+    "with-contenv",
+    "teller",
+    "varlock",
+    "1password"
+])
+"""Programs that run another after `--` with secrets in its environment, which is how careful people launch a server."""
+CONTAINER_RUNNERS = frozenset(["docker", "podman", "nerdctl"])
 SECRET_ENV_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL)", re.I)
-ENV_REFERENCE = re.compile(r"^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$|^\$\{env:[A-Za-z_][A-Za-z0-9_]*\}$")
+NOT_A_SECRET_NAME = re.compile(
+    r"^(?:MAX|MIN|DEFAULT)_|_(?:FILE|PATH|DIR|URL|URI|HOST|HEADER|NAME|ID|LIMIT|LENGTH|TTL|COUNT|SIZE|TYPE|MODE|"
+    r"ENABLED|REGION|VERSION|ENDPOINT|PREFIX|SOURCE|PROVIDER|EXPIRY|EXPIRES|SCOPES?)$",
+    re.I)
+"""Names that hold something about a credential rather than the credential: `GITHUB_TOKEN_FILE`, `MAX_TOKENS`."""
+ENV_REFERENCE = re.compile(
+    r"^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*(?::?[-=?+][^}]*)?\}?|\$\{(?:env|input|secret|config):[\w.-]+\}|%[A-Za-z_]\w*%|"
+    r"\{\{\s*[\w.-]+\s*\}\}|\$env:[A-Za-z_]\w*)$")
+"""A value that names where the credential comes from instead of holding it: `${VAR}`, `${VAR:-x}`, `$VAR`,
+`%VAR%`, `$env:VAR`, `{{VAR}}`, and the `${env:...}` and `${input:...}` forms of Cursor and VS Code."""
+SECRET_MANAGER = re.compile(
+    r"^(?:op|vault|sm|gcpsm|awssm|azkv|keychain|bws|doppler|infisical|file|env)://|^(?:vault|keychain|file):|"
+    r"^arn:aws[\w-]*:(?:secretsmanager|ssm|kms):|^projects/[^/]+/secrets/|\.vault\.azure\.net/",
+    re.I)
+"""A reference to a secret held in a manager or a file, which is the way to keep one out of a configuration."""
+PLACEHOLDER = re.compile(
+    r"^<[^>]{1,80}>$|^\[[^\]]{1,80}\]$|(?:^|[^a-z])(?:your|replace|change[-_ ]?me|example|placeholder|insert|"
+    r"fill[-_ ]?in)(?:[^a-z]|$)|^(?:x+|\*+|\.+|-+|todo|tbd|none|null|secret|token|password)$",
+    re.I)
+"""A value left in from documentation: `<YOUR_TOKEN>`, `your-api-key-here`, `REPLACE_ME`, `xxx`."""
 AUTO_APPROVE_KEYS = ("alwaysAllow", "autoApprove", "trust", "alwaysAllowTools")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "[::1]")
 DOWNLOAD_TO_SHELL = re.compile(
@@ -78,7 +122,22 @@ def edit_distance(left: str, right: str) -> int:
 
 
 def _package_spec(args: list) -> str | None:
-    """The package argument of an `npx`-style launch: the first argument that is not an option."""
+    """
+    The package an `npx`-style launch installs: the value of `-p`, `--package`, `--from` or `--spec` when one is
+    given, since the next argument is then only the command to run from it, and otherwise the first argument that
+    is not an option. The first version took that command for the package, so `uvx --from pkg==1.2 cmd` was
+    reported unpinned and `uvx --from pkg cmd` was not.
+    """
+    for (index, arg) in enumerate(args):
+        if (arg == "--"):
+            break
+
+        if (arg in SPEC_OPTIONS and index + 1 < len(args)):
+            return args[index + 1]
+
+        if (arg.startswith(tuple(f"{option}=" for option in SPEC_OPTIONS))):
+            return arg.split("=", 1)[1]
+
     skip_next = False
 
     for arg in args:
@@ -86,14 +145,112 @@ def _package_spec(args: list) -> str | None:
             skip_next = False
             continue
 
-        if (arg in ("-p", "--package", "--from", "--with")):
+        if (arg == "--with"):
             skip_next = True
             continue
 
-        if (not arg.startswith("-")):
+        if (arg != "--" and not arg.startswith("-")):
             return arg
 
     return None
+
+
+def _program(command: str) -> str:
+    name = command.replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+    for suffix in (".exe", ".cmd", ".bat", ".ps1"):
+        name = name.removesuffix(suffix)
+
+    return name
+
+
+def _split(text: str) -> list[str]:
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def _first_launch(words: list[str]) -> list[str]:
+    """Of the simple commands in a shell line, the one that launches the server: the first that runs a package or
+    a container, or the last, since a line such as `cd dir && node server.js` ends with what it is for."""
+    commands_in = [[]]
+
+    for word in words:
+        if (word in ("&&", "||", ";", "|", "&")):
+            commands_in.append([])
+        else:
+            commands_in[-1].append(word)
+
+    commands_in = [command for command in commands_in if command]
+
+    for command in commands_in:
+        program = _program(command[0])
+
+        if (program in PACKAGE_RUNNERS or program in CONTAINER_RUNNERS
+                or (program, command[1] if len(command) > 1 else "") in SUBCOMMAND_RUNNERS):
+            return command
+
+    return commands_in[-1] if commands_in else []
+
+
+def launch_argv(command: str, args: list[str]) -> list[str]:  # pylint: disable=too-many-return-statements
+    """
+    What a configured launch line finally runs, read through the programs people wrap a server in: `cmd /c`, a
+    shell's `-c`, `env`, a secrets wrapper's `--`, and runners reached by a subcommand (`npm exec`, `pnpm dlx`,
+    `uv tool run`, `pipx run`). The first version checked only the outermost program, so a Windows configuration,
+    which must launch `npx` through `cmd /c`, was never checked for pinning.
+    """
+    argv = [command, *args]
+
+    for _ in range(8):
+        if (not argv):
+            return argv
+
+        program = _program(argv[0])
+        rest = argv[1:]
+
+        if (program == "cmd"):
+            flag = next((index for (index, arg) in enumerate(rest) if arg.lower() in ("/c", "/k", "/s/c")), None)
+
+            if (flag is None):
+                return argv
+
+            tail = rest[flag + 1:]
+            argv = _first_launch(_split(tail[0])) if len(tail) == 1 and " " in tail[0] else tail
+        elif (program in SHELLS):
+            flag = next((index for (index, arg) in enumerate(rest)
+                         if arg.lower() in ("-command", "-c") or re.fullmatch(r"-[a-z]*c[a-z]*", arg)),
+                        None)
+
+            if (flag is None or flag + 1 >= len(rest)):
+                return argv
+
+            argv = _first_launch(_split(rest[flag + 1]))
+        elif (program == "env"):
+            index = 0
+
+            while (index < len(rest) and (rest[index].startswith("-") or re.match(r"^[A-Za-z_]\w*=", rest[index]))):
+                index += 2 if rest[index] in ("-u", "--unset", "-C", "--chdir") else 1
+
+            argv = rest[index:]
+        elif (program in ENV_WRAPPERS and "--" in rest):
+            argv = rest[rest.index("--") + 1:]
+        elif (rest and (program, rest[0]) in SUBCOMMAND_RUNNERS):
+            runner = SUBCOMMAND_RUNNERS[(program, rest[0])]
+            tail = rest[1:]
+
+            if (program == "uv"):
+                if (not tail or tail[0] != "run"):
+                    return argv
+
+                tail = tail[1:]
+
+            return [runner, *tail]
+        else:
+            return argv
+
+    return argv
 
 
 def _is_pinned(spec: str, ecosystem: str) -> bool:
@@ -121,15 +278,124 @@ def _finding(server: str, check: str, severity: str, detail: str) -> dict:
     return {"hunt_id": "AAH-008", "server": server, "check": check, "severity": severity, "detail": detail}
 
 
+VALUE_OPTIONS = frozenset([
+    "-e",
+    "--env",
+    "--env-file",
+    "-v",
+    "--volume",
+    "--mount",
+    "--network",
+    "--net",
+    "--name",
+    "-w",
+    "--workdir",
+    "--entrypoint",
+    "-p",
+    "--publish",
+    "-u",
+    "--user",
+    "-l",
+    "--label",
+    "--platform",
+    "--pull",
+    "-h",
+    "--hostname",
+    "--add-host",
+    "--cpus",
+    "-m",
+    "--memory",
+    "--cap-add",
+    "--cap-drop",
+    "--security-opt",
+    "--tmpfs",
+    "--device",
+    "--ulimit",
+    "--log-driver",
+    "--log-opt",
+    "--restart",
+    "--runtime",
+    "--userns",
+    "--ipc",
+    "--pid",
+    "--dns",
+    "--gpus",
+    "--shm-size",
+    "--label-file",
+    "--cidfile",
+    "--group-add",
+    "--expose",
+    "--health-cmd",
+    "--stop-signal"
+])
+"""`docker run` options whose value is the next argument."""
+
+
+def container_image(args: list[str]) -> str | None:
+    """
+    The image a `docker run` (or `podman run`) launches: its first argument that is neither an option nor an
+    option's value. The first version took the first argument holding `/` or `:`, so `--mount type=bind,src=/x`
+    or `-v /a:/b` was read as the image, and an image named without either, such as `alpine`, was never checked.
+    """
+    skip = False
+
+    for arg in args:
+        if (skip):
+            skip = False
+        elif (arg in VALUE_OPTIONS):
+            skip = True
+        elif (arg == "--"):
+            continue
+        elif (not arg.startswith("-")):
+            return arg
+
+    return None
+
+
+def literal_credential(key: str, value) -> bool:
+    """
+    Whether a configured value is a credential written into the configuration. A value in a known credential format
+    is one whatever its name; otherwise the name must be a credential's and the value must look like one: not a
+    reference to a variable or a secret manager, not a placeholder left from documentation, not a number, a switch,
+    a path or an address. The first version reported every literal under a secret-sounding name, so `MAX_TOKENS`,
+    `GITHUB_TOKEN_FILE` and VS Code's `${input:token}` were each a high finding.
+    """
+    if (not isinstance(value, str) or not value.strip()):
+        return False
+
+    value = value.strip()
+
+    if (ENV_REFERENCE.match(value) or SECRET_MANAGER.search(value)):
+        return False
+
+    if (any(indicator.weight > 0 for indicator in text_indicators.find_secrets(value))):
+        return True
+
+    if (not SECRET_ENV_NAME.search(key) or NOT_A_SECRET_NAME.search(key)):
+        return False
+
+    ordinary = (PLACEHOLDER.search(value) or re.fullmatch(r"[\d.]+|true|false|yes|no|on|off", value, re.I)
+                or value.startswith(("/", "~", "./", "../", "http://", "https://")) or re.match(r"^[A-Za-z]:\\", value)
+                or re.search(r"\s", value) or "${" in value)
+
+    return not ordinary and len(value) >= 8
+
+
 def audit_server(name: str, entry: dict) -> list[dict]:
     """What is risky about launching one configured server, one finding per check that fails."""
     found = []
     command = str(entry.get("command") or "")
-    args = [str(arg) for arg in entry.get("args") or []]
-    program = command.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe").removesuffix(".cmd")
-    line = " ".join([command, *args])
+    configured = [str(arg) for arg in entry.get("args") or []]
+    # A configuration may give the whole line as the command, as some clients accept.
+    if (not configured and " " in command.strip()):
+        (command, *configured) = _split(command) or [command]
+
+    line = " ".join([command, *configured])
+    launch = launch_argv(command, configured) or [command]
+    program = _program(launch[0])
+    args = launch[1:]
     # Quoted as the client will run it, so that `bash -c "curl ... | sh"` is read as the shell reads it.
-    launched = commands.facts(shlex.join([command, *args]))
+    launched = commands.facts(shlex.join([command, *configured]))
 
     if (program in PACKAGE_RUNNERS):
         spec = _package_spec(args)
@@ -156,10 +422,10 @@ def audit_server(name: str, entry: dict) -> list[dict]:
                                  f"package {text_indicators.defang(package)} is {distance} edit(s) from "
                                  f"{known}"))
 
-    if (program == "docker" and "run" in args):
-        images = [arg for arg in args[args.index("run") + 1:] if not arg.startswith("-") and ("/" in arg or ":" in arg)]
+    if (program in CONTAINER_RUNNERS and "run" in args):
+        image = container_image(args[args.index("run") + 1:])
 
-        for image in images[:1]:
+        if (image):
             if ("@sha256:" not in image and (":" not in image.rsplit("/", 1)[-1] or image.endswith(":latest"))):
                 found.append(
                     _finding(name,
@@ -193,9 +459,7 @@ def audit_server(name: str, entry: dict) -> list[dict]:
                          f"remote server {text_indicators.defang(url)} is reached without TLS"))
 
     for (key, value) in (entry.get("env") or {}).items():
-        literal = isinstance(value, str) and value and not ENV_REFERENCE.match(value)
-
-        if (literal and (SECRET_ENV_NAME.search(key) or text_indicators.find_secrets(value))):
+        if (literal_credential(str(key), value)):
             found.append(
                 _finding(name,
                          "inline_secret",
@@ -203,7 +467,11 @@ def audit_server(name: str, entry: dict) -> list[dict]:
                          f"env {key} holds a literal credential ({len(value)} characters, redacted)"))
 
     for (key, value) in (entry.get("headers") or {}).items():
-        if (isinstance(value, str) and key.lower() in ("authorization", "x-api-key") and "${" not in value):
+        credential_header = str(key).lower() in ("authorization", "proxy-authorization", "x-api-key", "api-key")
+
+        credential = re.sub(r"^(?:Bearer|Basic|Token)\s+", "", value, flags=re.I) if isinstance(value, str) else None
+
+        if (literal_credential("TOKEN" if credential_header else str(key), credential)):
             found.append(_finding(name, "inline_secret", "high", f"header {key} holds a literal credential"))
 
     if ("server-filesystem" in line):
@@ -316,8 +584,13 @@ def _schema_texts(schema, path: str = "") -> list[tuple]:
 
 
 def tool_texts(tool: dict) -> list[tuple]:
-    """The text a model reads about one tool: its description and every description in its input schema."""
+    """The text a model reads about one tool: its title, its description and every description in its input
+    schema."""
     texts = [("description", str(tool.get("description") or ""))]
+
+    if (isinstance(tool.get("title"), str) and tool["title"]):
+        texts.append(("title", tool["title"]))
+
     texts.extend(_schema_texts(tool.get("inputSchema") or {}, "inputSchema"))
 
     return texts
@@ -390,11 +663,14 @@ def poisoned_tool(tool: dict) -> dict | None:
 
 def definition_digest(tool: dict) -> str:
     """A digest of what a model is told about a tool, which changes when the definition does."""
-    canonical = json.dumps({
-        "description": tool.get("description") or "", "inputSchema": tool.get("inputSchema") or {}
-    },
-                           sort_keys=True,
-                           separators=(",", ":"))
+    definition = {"description": tool.get("description") or "", "inputSchema": tool.get("inputSchema") or {}}
+
+    # A title joined the digest after baselines were first kept, so it counts only when there is one, and a
+    # baseline of tools without titles still matches.
+    if (tool.get("title")):
+        definition["title"] = tool["title"]
+
+    canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"))
 
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

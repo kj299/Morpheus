@@ -19,8 +19,10 @@ The files a hunt is pointed at, sorted by what they are.
   (`events.read_lines`).
 - `.json` holding MCP servers in any of the shapes clients use (`mcp_audit.servers_in`): an MCP client
   configuration.
-- `.json` holding `tools`: a captured `tools/list` result, read as one tool manifest event. The server is the
-  document's `server` field, or the file name without its extension.
+- `.json` holding `tools`, `prompts`, `resources` or `resourceTemplates`: a captured `tools/list`, `prompts/list`
+  or `resources/list` result, read as one manifest event per list; and a captured `initialize` result holding
+  `instructions`, read as the server's instructions. The server is the document's `server` field (or its
+  `serverInfo.name`), or the file name without its extension.
 - A directory: every such file under it.
 
 A file that cannot be read is skipped and reported, with every other file still hunted; `strict` makes it an
@@ -44,20 +46,36 @@ class InputError(ValueError):
     """A file a hunt cannot read."""
 
 
-def _manifest_event(document: dict, path: str) -> dict:
-    name = os.path.basename(path)
-    server = str(document.get("server") or os.path.splitext(name)[0])
+MANIFEST_KEYS = {"tools": "tools", "prompts": "prompts", "resources": "resources", "resourceTemplates": "resources"}
+"""The lists a captured MCP response holds, and the manifest surface each describes."""
 
-    return events.normalize(
-        {
-            "type": "tool_manifest",
-            "server": server,
-            "session_id": document.get("session_id"),
-            "ts": document.get("ts"),
-            "tools": document.get("tools")
-        },
-        name,
-        f"(no session id; file {name})")
+
+def _manifest_events(document: dict, path: str) -> list[dict]:
+    name = os.path.basename(path)
+    info = document.get("serverInfo") if isinstance(document.get("serverInfo"), dict) else {}
+    server = str(document.get("server") or info.get("name") or os.path.splitext(name)[0])
+    base = {
+        "type": "tool_manifest", "server": server, "session_id": document.get("session_id"), "ts": document.get("ts")
+    }
+    session = f"(no session id; file {name})"
+    found = [
+        events.normalize({
+            **base, "surface": surface, "tools": document[key]
+        }, name, session) for (key, surface) in MANIFEST_KEYS.items() if isinstance(document.get(key), list)
+    ]
+
+    if (isinstance(document.get("instructions"), str) and document["instructions"]):
+        found.append(
+            events.normalize({
+                **base, "surface": "instructions", "content": document["instructions"]
+            }, name, session))
+
+    return found
+
+
+def _is_manifest(document) -> bool:
+    return isinstance(document, dict) and (any(isinstance(document.get(key), list) for key in MANIFEST_KEYS)
+                                           or isinstance(document.get("instructions"), str))
 
 
 def expand(paths: list[str]) -> list[str]:
@@ -132,9 +150,9 @@ def load(paths: list[str], strict: bool = False) -> tuple:
 
         if (mcp_audit.servers_in(document)):
             configs.append((name, document))
-        elif (isinstance(document, dict) and isinstance(document.get("tools"), list)):
+        elif (_is_manifest(document)):
             try:
-                found.append(_manifest_event(document, path))
+                found.extend(_manifest_events(document, path))
             except (ValueError, TypeError, OverflowError, RecursionError) as error:
                 refuse(name, f"a tool manifest that could not be read ({type(error).__name__})")
         else:

@@ -212,9 +212,18 @@ In the order it should be done. Each is one pull request.
    nothing. Every text scan now
    carries a caveat that a low score is not a clean text. What it cannot see: an injection whose only effect is in
    what the model says, and one that sends data to a host the content never named.
-2. **The MCP surfaces the audit does not read.** A server's `instructions` from `initialize`, its prompts and
-   resources, and sampling requests reach the model as tool descriptions do and are not scanned. A launch line
-   wrapped in another program is not checked for pinning. The inline-secret check is noisy.
+2. ~~**The MCP surfaces the audit does not read.**~~ Done since this was written. A server's `instructions`, its
+   prompts and its resources are now graded as tool descriptions are, and what it serves (a resource read, a prompt
+   fetched, a sampling request) is scanned as a tool result is. Placed in each surface, the 110 injections are
+   found as often as in the surface each is graded like (60 and 64), where none were found before. A launch line
+   is read through `cmd /c`, a shell, `env`, a secrets wrapper and a runner's subcommand, and on twenty risky
+   configurations the audit finds all twenty where it found eight. A credential is told from a reference, a
+   placeholder or a setting. On forty benign configurations written by a reviewer who had not seen the audit, the
+   first version reported twenty. The new one reported one, an image pinned by digest whose `--mount` value had
+   been read as the image; that was fixed after it was seen, so the 0 now is no longer a blind figure. Thirty benign
+   servers' instructions, prompts and resources, and eleven real servers' instructions (not in the repository),
+   report nothing. Still not read: a package installed inside a container, one added by `uv run --with`, and
+   elicitation requests.
 3. **The stage as a stream.** Its cost per batch grows with the length of a session, because the session is hunted
    again with every batch. Replayed rows are hunted again and counted twice. A chain that grows without growing
    more severe is not written again. The learned tool baseline is global, so two releases of one server in a fleet
