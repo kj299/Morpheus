@@ -74,13 +74,13 @@ MITRE ATLAS, ATT&CK and OWASP LLM Top 10 (2025), how its severity is set, triage
 
 | ID | Looks for |
 | --- | --- |
-| AAH-001 | Tool results and documents that address the model (indirect prompt injection) |
+| AAH-001 | Tool results, documents, and MCP resources, prompts and sampling requests that address the model (indirect prompt injection) |
 | AAH-002 | An action after injected content that does what the text asked or is risky in itself; data sent where any content said to |
 | AAH-003 | A credential read and sent by one command, or read and then data sent to the network |
 | AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence and history erasure from an agent's process tree |
-| AAH-005 | MCP tool descriptions carrying instructions for the model |
+| AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model |
 | AAH-006 | One tool name offered by two servers, or a description steering another server's tool |
-| AAH-007 | MCP tool definitions that changed after they were first seen or approved |
+| AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved |
 | AAH-008 | MCP client configurations: unpinned or typosquatted packages, pipes to a shell, plaintext remotes, inline secrets, whole-disk filesystem access |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, and runaway call rates |

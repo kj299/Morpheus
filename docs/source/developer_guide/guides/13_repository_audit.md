@@ -81,7 +81,7 @@ together.
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,092 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,093 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -129,7 +129,7 @@ D4 had kept, once the reuse evidence read the package from upstream history.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 387 |
-| `keep` | 561 |
+| `keep` | 562 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream

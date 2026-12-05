@@ -15,7 +15,7 @@
         "@modelcontextprotocol/server-githbu"
       ],
       "env": {
-        "GITHUB_PERSONAL_ACCESS_TOKEN": "example-literal-token-value-0000"
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "lit-7c1d9e04b2a85f36"
       }
     },
     "remote-tools": {

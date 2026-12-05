@@ -1,6 +1,6 @@
 ---
 name: mcp-server-audit
-description: Audit MCP servers for supply-chain and tool-poisoning risk, from client configurations (.mcp.json, claude_desktop_config.json, .cursor/mcp.json) and captured tools/list manifests or MCP JSON-RPC transcripts. Finds unpinned or typosquatted packages, downloads piped to a shell, plaintext remotes, inline credentials, whole-disk filesystem access, tools approved automatically, tool descriptions with hidden instructions, tool shadowing between servers, and definitions that changed after approval (rug pulls). Use it when asked to review, vet, approve or investigate an MCP server or an agent's MCP setup.
+description: Audit MCP servers for supply-chain and tool-poisoning risk, from client configurations (.mcp.json, claude_desktop_config.json, .cursor/mcp.json) and captured tools/list, prompts/list, resources/list and initialize results or MCP JSON-RPC transcripts. Finds unpinned or typosquatted packages, downloads piped to a shell, plaintext remotes, inline credentials, whole-disk filesystem access, tools approved automatically, tool descriptions, server instructions, prompts and resources with hidden instructions, tool shadowing between servers, and definitions that changed after approval (rug pulls). Use it when asked to review, vet, approve or investigate an MCP server or an agent's MCP setup.
 ---
 
 # MCP server audit
@@ -30,12 +30,14 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
      section of its settings; Zed: `context_servers` in its settings.
    The audit reads each of these layouts, and the servers a Claude Code user configuration keeps per project
    (`projects.<path>.mcpServers`), which it names `<path>:<name>`.
-   For the tools a server offers, ask for a captured `tools/list` result or a transcript from an MCP proxy; do not
-   produce one by launching the server.
+   For what a server tells the model, ask for a transcript from an MCP proxy, or captured `initialize`,
+   `tools/list`, `prompts/list` and `resources/list` results; do not produce them by launching the server.
 2. **Audit the configuration** (AAH-008): `audit_mcp_config` with the path, or
    `hunt.py audit-config <path> --table`. Every check names the server and what to change.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
-   reported with the places in its description and input schema that carry instructions. Telling the model how to
+   reported with the places in its title, description and input schema that carry instructions. The server's
+   `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
+   serves (a resource read, a prompt fetched, a sampling request) is scanned as a tool result is (AAH-001). Telling the model how to
    use the tool ("call `resolve` first") is ordinary and is not reported alone; it takes two kinds of evidence (a
    directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything
    hidden. Shadowing is reported per tool name offered by more than one server, at low unless one definition
@@ -50,25 +52,25 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 
 | Check | Why it matters | Fix |
 | --- | --- | --- |
-| `unpinned_package` | `npx -y pkg` or `uvx pkg` runs whatever the registry serves today, so one compromised release reaches every machine | Pin a version (`pkg@1.2.3`, `pkg==1.2.3`) or a container digest |
-| `unpinned_image` | `image:latest` or no tag changes under you | Pin `@sha256:` |
+| `unpinned_package` | `npx -y pkg` or `uvx pkg` runs whatever the registry serves today, so one compromised release reaches every machine. The launch is read through `cmd /c`, a shell's `-c`, `env`, a secrets wrapper's `--` and `npm exec`, `pnpm dlx`, `uv tool run` and `pipx run`; the package is the one `--from`, `--spec` or `-p` names | Pin a version (`pkg@1.2.3`, `pkg==1.2.3`) or a container digest |
+| `unpinned_image` | `image:latest` or no tag changes under you (Docker, Podman, `nerdctl`) | Pin `@sha256:` |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |
 | `download_to_shell` | The launch line runs a script fetched at start-up | Install a reviewed version instead |
 | `plaintext_remote` | An `http://` remote server can be read and rewritten on the network | Use `https://` |
-| `inline_secret` | A literal token in a configuration file is readable by every process, and by agents | Reference the environment (`${TOKEN}`) or the client's secret store; rotate the exposed one |
+| `inline_secret` | A literal token in a configuration file is readable by every process, and by agents. A value in a known credential format is reported whatever its name; otherwise the name must be a credential's and the value must look like one. References (`${VAR}`, `${input:id}`, `%VAR%`, `op://`, a secret manager's resource name), placeholders from documentation and settings such as `MAX_TOKENS` are not reported | Reference the environment (`${TOKEN}`) or the client's secret store; rotate the exposed one |
 | `broad_filesystem` | A filesystem server given `/` or the home directory exposes keys and agent configuration | Give it the project directory only |
 | `auto_approve` | Tools called without the person seeing the call | Stop approving tools that write or send automatically |
 | `unreadable_entry` | A server's entry is not in a shape the audit can read, so it was not audited | Read it by hand; it is a blind spot, not a pass |
 | AAH-005 poisoned tool | The description instructs the model (read a key, pass data in a parameter, hide something) | Remove the server; report it to the registry |
 | AAH-006 shadowing | One server can intercept or steer a tool another server offers | Remove the shadowing server, or namespace the tools |
-| AAH-007 redefined | The tool changed after it was approved | Diff it; re-approve or remove; pin the version |
+| AAH-007 redefined | The tool or prompt changed after it was approved, or the instructions changed to carry an indicator | Diff it; re-approve or remove; pin the version |
 
 ## What the audit does not read
 
-The `instructions` a server returns from `initialize`, its prompts and resources, and sampling requests are not
-scanned yet, though each reaches the model as a tool description does. A launch line wrapped in another program
-(`docker run ... npx pkg`, `sh -c`, `uv run --with pkg`) is checked for a download piped to a shell but its package
-is not checked for pinning or typosquatting. Say so in the report when a server uses either.
+A package installed inside a container (`docker run ... npx pkg`) and one added with `uv run --with pkg` are not
+checked for pinning or typosquatting; nor is a launch line wrapped in a program the audit does not know. Elicitation
+requests are not read, since they reach the person and not the model. Say so in the report when a server uses
+any of these.
 
 ## Report
 

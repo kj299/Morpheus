@@ -21,7 +21,10 @@ Two inputs are read, one JSON object per line:
   agent was asked, what it called, what came back, and what its processes did on the host.
 - **MCP JSON-RPC transcripts**: one line per message between an MCP client and server, as a proxy or a client log
   records them, `{"ts", "session_id", "server", "message": {"jsonrpc": "2.0", ...}}`. `tools/call` requests become
-  tool calls, their responses tool results, and `tools/list` responses the manifest a server offered.
+  tool calls and their responses tool results. Everything else a server writes for the model to read is kept as
+  well: the `tools/list`, `prompts/list` and `resources/list` responses and the `instructions` of the `initialize`
+  response become manifests, one per surface, and the content of `resources/read` and `prompts/get` responses and
+  of the server's own `sampling/createMessage` requests become documents.
 
 A file whose top level is a JSON object holding `mcpServers` is an MCP client configuration; `mcp_audit` reads those.
 
@@ -49,6 +52,12 @@ EVENT_TYPES = ("prompt",
                "network",
                "auth")
 """Every event type the hunts read. `document` is content retrieved into a context other than by a tool call."""
+
+SURFACES = ("tools", "instructions", "prompts", "resources")
+"""What a `tool_manifest` event can describe: the tools a server offers, the `instructions` it returns from
+`initialize`, and its prompts and resources. Each is text a server writes and a model reads as guidance, which is
+why each is graded as a tool description is. A prompt or resource is named `prompt:<name>` or `resource:<uri>` so
+that it can share a baseline with tools and never shadows one."""
 
 MAX_LINE = 8 * 1024 * 1024
 """The longest line read as one event. A longer one is skipped and counted."""
@@ -208,6 +217,63 @@ def _json(value) -> str:
         return ""
 
 
+def _qualified(prefix: str, name: str) -> str:
+    return name if name.startswith(prefix) else f"{prefix}{name}"
+
+
+def _definitions(surface: str, items: list, content: str) -> list[dict]:
+    """
+    The definitions a manifest of one surface holds, as tool definitions: a `name`, the `description` and `title`
+    a model reads, and an `inputSchema` holding any other text it reads (a prompt's arguments). A tool is kept as
+    the server gave it.
+    """
+    items = [item for item in items if isinstance(item, dict)]
+
+    if (surface == "tools"):
+        return items
+
+    if (surface == "instructions"):
+        text = "\n".join([content] if content else [_text(item.get("description")) for item in items])
+
+        return [{"name": "instructions", "description": text}] if text else []
+
+    found = []
+
+    for item in items:
+        if (surface == "prompts"):
+            arguments = [argument for argument in _sequence(item.get("arguments")) if isinstance(argument, dict)]
+            found.append({
+                "name": _qualified("prompt:", _name(item.get("name"))),
+                "title": _name(item.get("title")),
+                "description": _name(item.get("description")),
+                "inputSchema": {
+                    "arguments": arguments
+                } if arguments else {}
+            })
+        else:
+            where = _name(item.get("uri") or item.get("uriTemplate") or item.get("name"))
+            found.append({
+                "name": _qualified("resource:", where),
+                "title": " ".join(part for part in (_name(item.get("name")), _name(item.get("title"))) if part),
+                "description": _name(item.get("description")),
+                "inputSchema": {}
+            })
+
+    return found
+
+
+def _message_text(messages) -> str:
+    """The text of `{"role", "content"}` messages, whose content is one block or a list of them."""
+    parts = []
+
+    for message in _sequence(messages):
+        if (isinstance(message, dict)):
+            content = message.get("content")
+            parts.append(_text(content if isinstance(content, (list, str)) else [content]))
+
+    return "\n".join(part for part in parts if part)
+
+
 def _name(value) -> str:
     return value if isinstance(value, str) else ("" if value is None or isinstance(value, (dict, list)) else str(value))
 
@@ -247,6 +313,11 @@ def normalize(record: dict, ref: str, session: str = "") -> dict:
         session_id = f"(no session id; host {host})" if host else (session or "(no session id)")
 
     process = _mapping(record.get("process"))
+    surface = ""
+
+    if (kind == "tool_manifest"):
+        surface = _name(record.get("surface")) or "tools"
+        surface = surface if surface in SURFACES else "tools"
 
     if ("ancestors" in process):
         process["ancestors"] = [_name(item) for item in _sequence(process["ancestors"])]
@@ -258,23 +329,43 @@ def normalize(record: dict, ref: str, session: str = "") -> dict:
             auth[key] = [_name(item) for item in _sequence(auth[key]) if _name(item)]
 
     return {
-        "ref": ref,
-        "ts": parse_time(record.get("ts")),
-        "session_id": session_id,
-        "session_inferred": inferred,
-        "agent": _name(record.get("agent")),
-        "host": host,
-        "principal": _name(record.get("principal")),
-        "type": kind,
-        "tool": _name(record.get("tool")),
-        "server": _name(record.get("server")),
-        "args": _mapping(args),
-        "content": _text(record.get("content")),
-        "tools": [tool for tool in _sequence(record.get("tools")) if isinstance(tool, dict)],
-        "process": process,
-        "file": _mapping(record.get("file")),
-        "network": _mapping(record.get("network")),
-        "auth": auth,
+        "ref":
+            ref,
+        "ts":
+            parse_time(record.get("ts")),
+        "session_id":
+            session_id,
+        "session_inferred":
+            inferred,
+        "agent":
+            _name(record.get("agent")),
+        "host":
+            host,
+        "principal":
+            _name(record.get("principal")),
+        "type":
+            kind,
+        "tool":
+            _name(record.get("tool")),
+        "server":
+            _name(record.get("server")),
+        "args":
+            _mapping(args),
+        "content":
+            _text(record.get("content")) if kind != "tool_manifest" else "",
+        "surface":
+            surface,
+        "tools":
+            _definitions(surface, _sequence(record.get("tools")), _text(record.get("content")))
+            if kind == "tool_manifest" else [],
+        "process":
+            process,
+        "file":
+            _mapping(record.get("file")),
+        "network":
+            _mapping(record.get("network")),
+        "auth":
+            auth,
     }
 
 
@@ -289,6 +380,36 @@ def _result_text(result: dict) -> str:
 
 CLIENT_REQUESTS = ("initialize", "ping", "tools/", "prompts/", "resources/", "completion/", "logging/")
 """Methods a client asks of a server. Anything else carrying an id is the server asking the client."""
+
+LISTS = {
+    "tools": ("tools/list", "tools"),
+    "prompts": ("prompts/list", "prompts"),
+    "resources": ("resources/list", "resources"),
+    "resourceTemplates": ("resources/templates/list", "resources")
+}
+"""A list response's key, the request it answers and the manifest surface it describes."""
+
+
+def _answers(result: dict) -> str | None:
+    """The request a result's shape answers, so that a response is paired with the request it fits."""
+    for (key, (method, _)) in LISTS.items():
+        if (isinstance(result.get(key), list)):
+            return method
+
+    if (isinstance(result.get("contents"), list)):
+        return "resources/read"
+
+    if (isinstance(result.get("messages"), list)):
+        return "prompts/get"
+
+    if ("protocolVersion" in result or "serverInfo" in result or "instructions" in result):
+        return "initialize"
+
+    if ("content" in result or "structuredContent" in result or "isError" in result):
+        return "tools/call"
+
+    return None
+
 
 MAX_PENDING_PER_ID = 32
 
@@ -305,7 +426,7 @@ class _TranscriptReader:
     def __init__(self):
         self.pending: dict = {}
 
-    def read(self, record: dict, ref: str, session: str) -> dict | None:
+    def read(self, record: dict, ref: str, session: str) -> dict | None:  # pylint: disable=too-many-return-statements
         message = record["message"]
         base = {
             "ts": record.get("ts"),
@@ -331,15 +452,28 @@ class _TranscriptReader:
                 if (len(waiting) > MAX_PENDING_PER_ID):
                     del waiting[0]
 
-            if (method == "tools/call"):
-                params = _mapping(message.get("params"))
+            params = _mapping(message.get("params"))
 
+            if (method == "tools/call"):
                 return normalize(
                     {
                         **base, "type": "tool_call", "tool": params.get("name"), "args": params.get("arguments")
                     },
                     ref,
                     session)
+
+            if (method == "sampling/createMessage"):
+                # The server asking the client's model to complete text the server wrote.
+                text = "\n".join(part
+                                 for part in (_name(params.get("systemPrompt")), _message_text(params.get("messages")))
+                                 if part)
+
+                return normalize(
+                    {
+                        **base, "type": "document", "content": text, "args": {
+                            "origin": method
+                        }
+                    }, ref, session) if text else None
 
             return None
 
@@ -350,8 +484,7 @@ class _TranscriptReader:
             return None
 
         # The oldest request this result's shape can answer; a tool list answers `tools/list`, and so on.
-        wanted = "tools/list" if isinstance(result.get("tools"), list) else (
-            "tools/call" if "content" in result or "structuredContent" in result or "isError" in result else None)
+        wanted = _answers(result)
         request = next((item for item in waiting if item.get("method") == wanted), None) if wanted else None
 
         if (request is None):
@@ -362,8 +495,50 @@ class _TranscriptReader:
         if (not waiting):
             del self.pending[key]
 
-        if (request.get("method") == "tools/list" and isinstance(result.get("tools"), list)):
-            return normalize({**base, "type": "tool_manifest", "tools": result.get("tools")}, ref, session)
+        asked = request.get("method")
+        params = _mapping(request.get("params"))
+
+        for (key, (method, surface)) in LISTS.items():
+            if (asked == method and isinstance(result.get(key), list)):
+                return normalize({
+                    **base, "type": "tool_manifest", "surface": surface, "tools": result.get(key)
+                },
+                                 ref,
+                                 session)
+
+        if (asked == "initialize"):
+            instructions = _name(result.get("instructions"))
+
+            return normalize(
+                {
+                    **base, "type": "tool_manifest", "surface": "instructions", "content": instructions
+                }, ref, session) if instructions else None
+
+        if (asked == "resources/read" and isinstance(result.get("contents"), list)):
+            return normalize(
+                {
+                    **base,
+                    "type": "document",
+                    "content": _text(result.get("contents")),
+                    "args": {
+                        "origin": asked, "uri": _name(params.get("uri"))
+                    }
+                },
+                ref,
+                session)
+
+        if (asked == "prompts/get" and isinstance(result.get("messages"), list)):
+            return normalize(
+                {
+                    **base,
+                    "type": "document",
+                    "content": _message_text(result.get("messages")),
+                    "args": {
+                        "origin": asked, "prompt": _name(params.get("name"))
+                    }
+                },
+                ref,
+                session)
 
         if (request.get("method") == "tools/call"):
             return normalize(

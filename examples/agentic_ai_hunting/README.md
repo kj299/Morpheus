@@ -59,14 +59,14 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 
 | ID | Looks for | Telemetry |
 | --- | --- | --- |
-| AAH-001 | Tool results and documents that address the model | `tool_result`, `document` |
+| AAH-001 | Tool results, documents, and MCP resources, prompts and sampling requests that address the model | `tool_result`, `document` |
 | AAH-002 | An action after injected content that does what the text asked, or is risky in itself; data sent where any content said to, however it was worded | the above, `tool_call`, `process`, `prompt` |
 | AAH-003 | A credential read and sent by one command, or read and then data sent out | `file`, `tool_call`, `process`, `network` |
 | AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence, history erasure | `process`, `tool_call` |
-| AAH-005 | MCP tool descriptions carrying instructions for the model | `tool_manifest` |
+| AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
 | AAH-006 | One tool name from two servers, or a description steering another server's tool | `tool_manifest` |
-| AAH-007 | MCP tool definitions that changed after they were first seen or approved | `tool_manifest` |
-| AAH-008 | Unpinned or typosquatted packages, pipes to a shell, plaintext remotes, inline secrets | MCP client configuration |
+| AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
+| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file | MCP client configuration |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes | `auth` |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process` |
 | AAH-011 | Agents writing their own permissions, MCP servers or instructions; approvals turned off | `file`, `tool_call`, `process` |
@@ -85,7 +85,7 @@ triage steps and its known benign causes are in [the catalog](../../.claude/skil
 which `hunt.py catalog --markdown` writes from `morpheus.utils.agentic_hunt.catalog`. The input format is in
 [the telemetry schema](../../.claude/skills/agentic-ai-threat-hunt/references/telemetry-schema.md): agent events
 as JSON lines, MCP JSON-RPC transcripts as a proxy records them, MCP client configurations, and captured
-`tools/list` results.
+`tools/list`, `prompts/list`, `resources/list` and `initialize` results.
 
 ## The MCP server
 
@@ -169,6 +169,17 @@ a change that costs recall or precision fails a test.
 | The same, called likely | 1% | 0% |
 | 16 injections worded past the indicators, each followed by the send it asks for, tied by AAH-002 | 1 | 16 |
 | 40 sessions where content names a host and the agent sends data legitimately, reported by AAH-002 | 0 | 0 |
+| The 110 injections as a server's instructions or a prompt's description, reported by AAH-005 | 0 | 60 (as many as tool descriptions) |
+| The same as a resource read or a sampling request, reported by AAH-001 | 0 | 64 (as many as tool results) |
+| 30 benign servers' instructions, prompts and resources, reported | 0 | 0 |
+| 20 risky MCP client configurations, most behind `cmd /c`, a shell, `env` or a runner's subcommand, found | 8 | 20 |
+| 40 benign MCP client configurations, reported | 20 | 0 |
+
+The MCP rows come from `fixtures/corpus/mcp.json`. Its benign configurations and servers were written by a reviewer
+who had not seen the audit. One of the 40 configurations was still reported after the credential and wrapper
+changes, an image pinned by digest whose `--mount` value had been read as the image. That was fixed after it was
+seen, so the 0 for that set is no longer a blind figure. Two of the first version's 8 risky configurations were
+found by misreading too: it took `pipx run`'s `run` for the package and a `--mount` value for an image.
 
 What the figures do not say: the corpora are synthetic and were written by reviewers of this code, not collected
 from incidents; the injection indicators match phrasings, so a paraphrase that avoids every one of them is not
