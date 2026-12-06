@@ -462,8 +462,7 @@ def test_what_was_written_to_agent_configuration_sets_the_severity(event: dict, 
         ("other-tool --always-approve", None),
     ])
 def test_each_agent_cli_s_own_approvals_off_flag_is_read(command: str, flag):
-    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
-                            hunt_ids=["AAH-011"])
+    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})], hunt_ids=["AAH-011"])
 
     assert [finding.details.get("flag") for finding in found] == ([flag] if flag else [])
 
@@ -533,9 +532,8 @@ def test_every_siem_port_of_aah_011_carries_the_flags_the_python_hunt_reads():
         # A value no other option takes (danger-full-access) may stand alone, which covers -s as well as
         # --sandbox; "never" and "yolo" may not, so those must be written with their option.
         missing += [
-            f"{option} {value}" for (option, value) in sorted(values)
-            if f"{option} {value}" not in text and f"{option}[ =]{value}" not in text and not ("-" in value
-                                                                                                and value in text)
+            f"{option} {value}" for (option, value) in sorted(values) if f"{option} {value}" not in text
+            and f"{option}[ =]{value}" not in text and not ("-" in value and value in text)
         ]
 
         assert not missing, f"{name} lacks {missing}"
