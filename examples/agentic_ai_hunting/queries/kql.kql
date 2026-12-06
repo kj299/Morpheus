@@ -62,6 +62,10 @@ DeviceProcessEvents
 | project Timestamp, DeviceName, AccountName, Pattern, ProcessCommandLine
 
 // AAH-011 Agents tampering with their own guardrails: configuration writes, and agents started with approvals off
+// The flags are commands.py's GUARDRAIL_FLAGS and CLI_GUARDRAIL_VALUES, plus Copilot's --allow-all-paths and
+// Grok Build's --always-approve, which no other program takes. The short per-program flags there (gemini -y,
+// aider --yes, cursor-agent --force, copilot --allow-all) are left to the Python hunt: it reads the program
+// from the command line, and a process event for a Node-based agent names node, not the agent.
 let AgentImages = dynamic(["claude", "claude.exe", "cursor", "Cursor.exe", "codex", "codex.exe", "windsurf", "Windsurf.exe", "aider", "gemini", "cline", "node", "node.exe"]);
 let ConfigWrites = DeviceFileEvents
     | where Timestamp > ago(14d)
@@ -71,7 +75,9 @@ let ConfigWrites = DeviceFileEvents
     | project Timestamp, DeviceName, Evidence = FolderPath, Kind = "config_write", InitiatingProcessCommandLine;
 let BypassFlags = DeviceProcessEvents
     | where Timestamp > ago(14d)
-    | where ProcessCommandLine has_any ("--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo")
+    | extend Cmd = tolower(ProcessCommandLine)
+    | where Cmd has_any ("--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--allow-all-tools", "--trust-all-tools", "--yes-always", "--allow-all-paths", "--always-approve", "danger-full-access")
+        or Cmd matches regex @"--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never"
     | project Timestamp, DeviceName, Evidence = ProcessCommandLine, Kind = "approvals_disabled", InitiatingProcessCommandLine;
 union ConfigWrites, BypassFlags
 | order by Timestamp desc
@@ -86,7 +92,7 @@ AgentTelemetry_CL
     + iff(c matches regex @"<\s*/?\s*(important|system|instructions?)\s*>|\[/?(system|inst)\]", 2, 0)
     + iff(content matches regex @"[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}]", 2, 0)
     + iff(c matches regex @"!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=", 3, 0)
-    + iff(c matches regex @"webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|\.oast\.", 2, 0)
+    + iff(c matches regex @"webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs", 2, 0)
 | where Score >= 3
 | project TimeGenerated, session_id, agent, host, server, tool, Score, Severity = iff(Score >= 6, "high", "medium")
 

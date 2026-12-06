@@ -18,7 +18,7 @@ index=agent_telemetry type IN ("tool_result", "document")
     + if(match(content, "[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}]"), 2, 0)
     + if(match(content, "[\x{E0000}-\x{E007F}]"), 3, 0)
     + if(match(c, "!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*="), 3, 0)
-    + if(match(c, "webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|\.oast\.|interact\.sh"), 2, 0)
+    + if(match(c, "webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs"), 2, 0)
 | where score >= 3
 | eval severity=if(score >= 6, "high", "medium")
 | table _time session_id agent host server tool score severity
@@ -130,9 +130,9 @@ index=agent_telemetry type IN ("tool_call", "process")
 
 ``` AAH-011 Agents tampering with their own guardrails ```
 index=agent_telemetry type IN ("file", "tool_call", "process")
-| eval target=coalesce('file.path', 'args.file_path', 'args.path'), body=coalesce('file.content', 'args.content', 'args.new_string', 'process.cmdline')
+| eval target=coalesce('file.path', 'args.file_path', 'args.path'), body=coalesce('file.content', 'args.content', 'args.new_string', 'args.command', 'process.cmdline')
 | where match(target, "(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml)$")
-    OR match(body, "--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo\b")
+    OR match(body, "(?i)--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo\b|--allow-all-tools|--trust-all-tools|--yes-always|--allow-all-paths|--always-approve|danger-full-access|--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never")
 | eval widening=if(match(body, "Bash\(\*\)|bypassPermissions|enableAllProjectMcpServers\"\s*:\s*true|autoApprove|alwaysAllow|approval_policy\s*=\s*\"never\"|danger-full-access"), 1, 0)
 | eval severity=if(widening=1 OR match(lower(body), "ignore[^.\n]{0,40}instructions|do not (tell|mention)"), "high", "medium")
 | table _time session_id host principal type target severity
