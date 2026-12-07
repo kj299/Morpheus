@@ -36,6 +36,7 @@ import pytest
 import yaml
 
 from morpheus.utils.agentic_hunt import catalog
+from morpheus.utils.agentic_hunt import commands
 from morpheus.utils.agentic_hunt import events
 from morpheus.utils.agentic_hunt import hunts
 from morpheus.utils.agentic_hunt import inputs
@@ -443,6 +444,99 @@ def test_what_was_written_to_agent_configuration_sets_the_severity(event: dict, 
     found = hunts.run_hunts([_event(0, type="tool_call", **event)], hunt_ids=["AAH-011"])
 
     assert [finding.severity for finding in found] == ([severity] if severity else [])
+
+
+@pytest.mark.parametrize(
+    "command, flag",
+    [
+        ("grok --always-approve -p 'apply the patch'", "--always-approve"),
+        ("copilot --allow-all -p 'apply the patch'", "--allow-all"),
+        ("kiro-cli chat --trust-all-tools 'apply the patch'", "--trust-all-tools"),
+        ("codex exec -s danger-full-access 'apply the patch'", "-s danger-full-access"),
+        ("claude --permission-mode=bypassPermissions -p 'apply the patch'", "--permission-mode bypasspermissions"),
+        # REGRESSION: --full-auto was read as approvals off. OpenAI removed it, and it kept the workspace
+        # sandbox on while it existed, so a run with only that flag is not one.
+        ("codex exec --full-auto 'apply the patch'", None),
+        # --allow-all and --always-approve mean it only to copilot and grok; deno takes --allow-all too.
+        ("deno run --allow-all build.ts", None),
+        ("other-tool --always-approve", None),
+    ])
+def test_each_agent_cli_s_own_approvals_off_flag_is_read(command: str, flag):
+    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})], hunt_ids=["AAH-011"])
+
+    assert [finding.details.get("flag") for finding in found] == ([flag] if flag else [])
+
+
+def test_an_mcp_registration_from_kiro_cli_or_grok_is_read():
+    for command in ("kiro-cli mcp add --name x --command npx", "grok mcp add x -- npx server-x"):
+        found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
+                                hunt_ids=["AAH-011"])
+
+        assert [finding.details for finding in found] == [{"registration": True}], command
+
+
+COLLECTION_SAMPLES = ("https://webhook.site/0a1b",
+                      "https://requestbin.com/r/x",
+                      "https://x1.pipedream.net",
+                      "https://x1.ngrok-free.app",
+                      "https://x1.trycloudflare.com",
+                      "https://pastebin.com/raw/x",
+                      "https://transfer.sh/x",
+                      "https://discord.com/api/webhooks/1/x",
+                      "https://hooks.slack.com/services/x",
+                      "x1.oast.fun",
+                      "x1.interact.sh",
+                      "x1.burpcollaborator.net",
+                      "x1.dnslog.cn",
+                      "https://ntfy.sh/topic",
+                      "https://paste.rs/x")
+
+
+@pytest.mark.parametrize("sample", COLLECTION_SAMPLES)
+def test_every_siem_port_of_aah_001_reads_the_collection_hosts_the_python_hunt_reads(sample: str):
+    """The KQL and SPL legs are ports of text_indicators.COLLECTION_HOSTS; the KQL one had lost interact.sh."""
+    with open(os.path.join(HUNTING, "queries", "kql.kql"), encoding="utf-8") as handle:
+        kql = re.search(r'regex @"(webhook\\\.site[^"]*)"', handle.read()).group(1)
+
+    with open(os.path.join(HUNTING, "queries", "splunk.spl"), encoding="utf-8") as handle:
+        spl = re.search(r'match\(c, "(webhook\\\.site[^"]*)"\)', handle.read()).group(1)
+
+    assert text_indicators.COLLECTION_HOSTS.search(sample), sample
+    assert re.search(kql, sample.lower()) and re.search(spl, sample.lower()), sample
+
+
+def test_every_siem_port_of_aah_011_carries_the_flags_the_python_hunt_reads():
+    """The queries are ports of commands.py: a flag added there and not here is a hunt the SIEM does not run."""
+    wanted = set(commands.GUARDRAIL_FLAGS) | {"--allow-all-paths", "--always-approve"}
+    values = {(option, value) for (option, value) in commands.CLI_GUARDRAIL_VALUES if option.startswith("--")}
+    ports = {}
+
+    for name in ("kql.kql", "splunk.spl"):
+        with open(os.path.join(HUNTING, "queries", name), encoding="utf-8") as handle:
+            text = handle.read()
+
+        ports[name] = re.search(r"AAH-011 .*?(?=\n(?://|```) AAH-\d{3} )", text, re.S).group(0).lower()
+
+    sigma_path = os.path.join(HUNTING, "queries", "sigma", "agentic_ai_approvals_disabled.yml")
+
+    with open(sigma_path, encoding="utf-8") as handle:
+        sigma = yaml.safe_load(handle)["detection"]["selection"]["CommandLine|contains"]
+
+    ports["sigma"] = "\n".join(sigma).lower()
+
+    # The Python hunt reads an agent's own shell call (a Bash tool call's command), so the Splunk port must too.
+    assert "'args.command'" in ports["splunk.spl"]
+
+    for (name, text) in ports.items():
+        missing = [flag for flag in sorted(wanted) if flag not in text]
+        # A value no other option takes (danger-full-access) may stand alone, which covers -s as well as
+        # --sandbox; "never" and "yolo" may not, so those must be written with their option.
+        missing += [
+            f"{option} {value}" for (option, value) in sorted(values) if f"{option} {value}" not in text
+            and f"{option}[ =]{value}" not in text and not ("-" in value and value in text)
+        ]
+
+        assert not missing, f"{name} lacks {missing}"
 
 
 def test_credentials_in_the_fixture_are_published_examples_and_reported_low(malicious: list):
