@@ -128,18 +128,36 @@ CATALOG = (
          "T1027 Obfuscated Files or Information",
          "T1546.004 Unix Shell Configuration Modification",
          "T1053.003 Scheduled Task/Job: Cron",
+         "T1053.002 Scheduled Task/Job: At",
+         "T1037 Boot or Logon Initialization Scripts",
+         "T1547 Boot or Logon Autostart Execution",
+         "T1546 Event Triggered Execution",
+         "T1543 Create or Modify System Process",
+         "T1197 BITS Jobs",
+         "T1564 Hide Artifacts",
          "T1070.003 Clear Command History"), ("LLM06 Excessive Agency", ),
         "high",
         ("Pull the full command line and the agent prompt or tool result that preceded it.",
          "Record the address of whatever was downloaded and hand it to malware analysis; do not fetch it from the "
          "machine the hunt runs on.",
-         "Check the host for the persistence the command would have written."),
+         "Check the host for the persistence the command would have written: the key, task, job, service, "
+         "subscription or file the finding's command names, and what it points at."),
         ("Installers documented as `curl ... | sh` that a developer asked the agent to run.",
-         "A tool's own initializer added to a shell profile, which is reported at low."),
+         "A tool's own initializer added to a shell profile, which is reported at low.",
+         "A developer installing a service, an init script or a scheduled task they built and asked for."),
         "Critical for a reverse shell; high for download and run, decode and run, persistence and erased history; "
         "low for a unit that exists being enabled and for a `PATH` entry, alias or well-known initializer added to "
         "a shell profile. A command is judged on what it runs: text that is only written, searched for or "
-        "committed is not a command."),
+        "committed is not a command. Persistence is read from the place written or the command run: a cron, "
+        "systemd, init, `rc.local`, xinetd, login-message or SSH login script file, `/etc/ld.so.preload`, a job "
+        "handed to `at`, a Windows Startup folder, a PowerShell profile, a task, a service, a BITS job given a "
+        "command, a WMI event consumer, a logon-screen accessibility program replaced by a copy of another, and "
+        "the registry keys Windows loads from at boot or logon, whether `reg add` or a PowerShell "
+        "`Set-ItemProperty` writes them; a scheduled task hidden by replacing its `SD` value is reported with "
+        "them. A udev rule and an apt setting are reported only where what was written runs a command (`RUN+=`, "
+        "`Post-Invoke`). Listing or deleting any of these is not reported. A PowerShell script handed over as "
+        "`-EncodedCommand` is reported as decode and run and is not read further, so what it sets up is not "
+        "named."),
     Hunt(
         "AAH-005",
         "Poisoned MCP tool descriptions",

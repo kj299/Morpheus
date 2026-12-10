@@ -239,6 +239,18 @@ In the order it should be done. Each is one pull request.
    not been checked against the current releases.
 7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
    flags now, and none has a baseline behind its default.
+8. **Persistence the engine does not name.** Run on the sixty commands that plant persistence in CyberStrike's
+   two persistence files (`fixtures/persistence/cyberstrike_installs.json`), the engine named seven. It now names
+   forty-nine: the registry keys Windows loads from, written by `reg add` or by `Set-ItemProperty`; a service, a
+   BITS job, a WMI consumer, a Startup folder, a PowerShell profile and a replaced accessibility program; and on
+   Linux an init script, `rc.local`, an SSH login script, a job handed to `at`, xinetd, the login message,
+   `ld.so.preload`, a udev rule and an apt hook. Still not named, each with its reason in the file: a COM class
+   registered for the user, the DSRM logon setting, a profile written by a `cmd` line that opens with `echo #`, a
+   destination built by `Join-Path`, a BITS job made by `Start-BitsTransfer`, a path held in a `for` loop
+   variable, a Git hook found at run time, a `logrotate` script and a linker search path. Beyond that file: a
+   script handed over as `-EncodedCommand` is reported as decode and run and never read, cmdlets that tool does
+   not use (`New-Service`, `Register-ScheduledTask`) are not read, a rule or unit file copied into place is
+   judged by its path alone, and nothing here was captured from a run of the tool.
 
 Smaller gaps the review found that are not yet closed: `git push` of a credential file to a new remote and a
 `git reset --hard` followed by `git clean -fdx` are not reported, and the repository's copyright checker does not
@@ -267,3 +279,11 @@ python -m pytest tests/morpheus/determinism/test_agentic_hunt_corpus.py -q
 
 runs the corpus and fails if recall or precision falls below the floors. The first version's figures come from the
 same corpus run against the engine as it stood at the merge before this revision.
+
+```bash
+python -m pytest tests/morpheus/determinism/test_agentic_hunt.py -q -k persistence
+```
+
+runs the persistence commands in `fixtures/persistence/cyberstrike_installs.json` and fails if any is named
+differently from what the file records. Its "before" figure is the engine as it stood at the merge before the
+file was added, run on the same commands.

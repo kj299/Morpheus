@@ -77,6 +77,8 @@ WINDOWS_LINE = re.compile(
     r"|\b(?:get|set|remove|invoke|new|copy|move|start|add|out)"
     r"-[a-z]{3,20}\b")
 """A line written for Windows, where a backslash separates a path and escapes nothing."""
+CMD_REST = re.compile(r"(?is)\s/[ckr]\s{1,8}(\S.{0,400000})$")
+"""What follows the `/c` of a `cmd` command, as it was written."""
 MAX_COMMANDS = 2000
 
 SHELLS = frozenset(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"])
@@ -476,7 +478,8 @@ class _Reader:
                         index = run.end()
                     elif (text[index] == "\\" and index + 1 < length):
                         # Inside double quotes a backslash escapes only these; before anything else it is itself.
-                        if (text[index + 1] not in '$`"\\\n'):
+                        # On a Windows line it escapes only the quote: `"HKLM:\...\$guid"` keeps its backslash.
+                        if (text[index + 1] not in '$`"\\\n' or self.windows and text[index + 1] != '"'):
                             word.append("\\")
 
                         if (text[index + 1] != "\n"):
@@ -885,7 +888,11 @@ def _inline(reader: _Reader, commands: list) -> None:  # pylint: disable=too-man
                         elif (producer is not None and producer.program == "cat" and producer.heredoc):
                             reader.nested(producer.heredoc, "pipe", index - 1)
         elif (program == "cmd" and command.args[:1] and command.args[0].lower() in ("/c", "/k", "/r")):
-            reader.nested(" ".join(command.args[1:]), "-c", index - 1)
+            # `cmd /c` runs the rest of its line as written, so the rest is read as written: joining the words
+            # again would drop the quotes around a key or a path with a space in it, and split it. One quoted word
+            # is the whole command, with its own quotes already taken off.
+            rest = CMD_REST.search(command.raw) if len(command.args) > 2 else None
+            reader.nested(rest.group(1) if rest is not None else " ".join(command.args[1:]), "-c", index - 1)
         elif (program == "eval"):
             for (_, kind, grandchildren) in command.whole_words:
                 for child in grandchildren:

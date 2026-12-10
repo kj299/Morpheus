@@ -245,8 +245,159 @@ PERSISTENCE_PATHS = (
                 r"[/\\]Library[/\\]Launch(?:Agents|Daemons)[/\\]|"
                 r"[/\\]\.config[/\\]autostart[/\\]")),
     ("git_hook_persistence", "T1546", re.compile(r"(?:^|[/\\])\.git[/\\]hooks[/\\][a-z-]{3,32}$")),
+    ("init_script_persistence", "T1037.004", re.compile(r"^/etc/(?:init\.d/[^/]{1,128}|rc\.local)$")),
+    ("inetd_service_persistence", "T1543", re.compile(r"^/etc/xinetd\.d/[^/]{1,128}$")),
+    ("login_message_script_persistence", "T1546", re.compile(r"^/etc/update-motd\.d/[^/]{1,128}$")),
+    ("linker_preload_persistence", "T1574.006", re.compile(r"^/etc/ld\.so\.preload$")),
+    ("ssh_login_script_persistence", "T1546", re.compile(r"^/etc/ssh/sshrc$|[/\\]\.ssh[/\\]rc$")),
+    ("startup_folder_persistence",
+     "T1547.001",
+     re.compile(r"(?i)[/\\]Start Menu[/\\]Programs[/\\]Startup[/\\][^/\\]{1,128}$")),
+    ("accessibility_feature_persistence",
+     "T1546.008",
+     re.compile(r"(?i)[/\\]System32[/\\](?:sethc|utilman|narrator|osk|magnify)\.exe$")),
+    ("powershell_profile_persistence",
+     "T1546.013",
+     re.compile(r"(?i)[/\\](?:Windows)?PowerShell[/\\](?:v1\.0[/\\])?(?:Microsoft\.\w{1,32}_)?profile\.ps1$")),
 )
 """Where a write is persistence: name, ATT&CK technique, and the path it is recognised by."""
+
+PERSISTENCE_BY_CONTENT = (
+    ("udev_rule_persistence",
+     "T1546.017",
+     re.compile(r"^(?:/etc|/lib|/usr/lib|/run)/udev/rules\.d/[^/]{1,128}$"),
+     re.compile(r"\bRUN\s{0,4}\+?=")),
+    ("package_manager_hook_persistence",
+     "T1546",
+     re.compile(r"^/etc/apt/apt\.conf(?:\.d/[^/]{1,128})?$"),
+     re.compile(r"(?i)\b(?:Pre|Post)-Invoke\b|\bPre-Install-Pkgs\b")),
+)
+"""Where a write is persistence only for what it says: name, technique, the path, and the text that makes the
+system run something. A udev rule that sets a device's mode and an apt setting that turns off recommended packages
+are configuration; the same files with `RUN+=` or a `Post-Invoke` run a command on the next device or the next
+package. Only content that is seen is judged: a rule file copied into place is not read here and not reported."""
+
+
+def written_persistence(path: str, content: str) -> list:
+    """`(name, technique)` for each place `path` is that runs again; `content` is what was written, where known."""
+    found = [(name, technique) for (name, technique, pattern) in PERSISTENCE_PATHS if pattern.search(path)]
+    found.extend((name, technique) for (name, technique, pattern, runs) in PERSISTENCE_BY_CONTENT
+                 if pattern.search(path) and runs.search(content or ""))
+
+    return found
+
+
+REGISTRY_AUTOSTART = (
+    # (key, value name or None for any, technique)
+    (re.compile(r"(?i)\\winlogon\\notify\\[^\\]{1,128}$"), None, "T1547.004"),
+    (re.compile(r"(?i)\\active setup\\installed components\\[^\\]{1,128}$"), "stubpath", "T1547.014"),
+    (re.compile(r"(?i)\\control\\print\\monitors\\[^\\]{1,128}$"), "driver", "T1547.010"),
+    (re.compile(r"(?i)\\w32time\\timeproviders\\[^\\]{1,128}$"), "dllname", "T1547.003"),
+    (re.compile(r"(?i)\\control\\lsa$"), "security packages", "T1547.005"),
+    (re.compile(r"(?i)\\control\\lsa$"), "notification packages", "T1556.002"),
+    (re.compile(r"(?i)\\software\\microsoft\\netsh$"), None, "T1546.007"),
+    (re.compile(r"(?i)\\silentprocessexit\\[^\\]{1,128}$"), "monitorprocess", "T1546.012"),
+    (re.compile(r"(?i)\\windows nt\\currentversion\\windows$"), "appinit_dlls", "T1546.010"),
+    (re.compile(r"(?i)\\control panel\\desktop$"), "scrnsave.exe", "T1546.002"),
+    (re.compile(r"(?i)^(?:hkcu|hkey_current_user)\\environment$"), "userinitmprlogonscript", "T1037.001"),
+    (re.compile(r"(?i)\\control\\session manager$"), "bootexecute", "T1547.001"),
+    (re.compile(r"(?i)\\services\\[^\\]{1,128}\\parameters$"), "servicedll", "T1543.003"),
+)
+"""Registry keys, besides Run and Winlogon, that make Windows load or run something again: the key `reg add` names,
+the value it must set (`None` where any value under the key does it), and the ATT&CK technique. Each is a key a
+`reg add` in CyberStrike's Windows persistence module writes (github.com/CyberStrikeus/CyberStrike,
+`packages/cyberstrike/src/tool/winhook/persistence.ts`, read 2026-12-10), where the engine was run on that module's
+commands and named only the Run key and the scheduled tasks."""
+
+TASK_TREE_KEY = re.compile(r"(?i)\\schedule\\taskcache\\tree\\")
+"""The registry tree that lists scheduled tasks. A task whose `SD` value here is replaced stops being listed by
+Task Scheduler and `schtasks /query` while it goes on running."""
+
+WMI_CONSUMER = re.compile(r"(?i)\b(?:CommandLineEventConsumer|ActiveScriptEventConsumer|__FilterToConsumerBinding)\b")
+WMI_CREATE = re.compile(r"(?i)\b(?:Set-WmiInstance|New-CimInstance|Register-WmiEvent)\b|\bcreate\b|\.Put\(\)")
+"""A WMI event subscription that runs a command: one of the classes that carry it, and a verb that makes an
+instance. Listing the same classes, which is how a subscription is found, names no such verb."""
+
+WINDOWS_SWITCH = re.compile(r"^/[A-Za-z]{1,2}(?::\S{0,64})?$")
+"""A `cmd.exe` switch such as `/Y`, which the shell reader hands over among the operands."""
+
+SHELL_VARIABLE = re.compile(r"\$(?:(\w{1,64})|\{(\w{1,64})\})")
+"""A shell variable inside a path, as `$d` or `${d}`."""
+
+RUN_KEY = re.compile(r"(?i)currentversion\\run(?:once)?$|\\winlogon$|image file execution options")
+"""The Run keys, Winlogon and Image File Execution Options: the keys the first registry check was written for."""
+
+PS_WORD = r"""(?:'([^'\n]{0,400})'|"([^"\n]{0,400})"|(\$?[^\s'"|;]{1,400}))"""
+PS_ASSIGNMENT = re.compile(r"(?im)^[ \t]{0,32}\$(\w{1,64})[ \t]{0,4}=[ \t]{0,4}"
+                           r"""(?:'([^'\n]{1,400})'|"([^"\n]{1,400})"|(\$PROFILE(?:\.\w{1,32})?))[ \t]{0,4}$""")
+PS_PROPERTY_WRITE = re.compile(r"(?i)\b(?:Set|New)-ItemProperty\b([^\n]{1,800})")
+PS_CONTENT_WRITE = re.compile(r"(?i)\b(?:Add-Content|Set-Content|Out-File)\b([^\n]{1,800})")
+PS_COPY = re.compile(r"(?i)\b(?:Copy|Move)-Item\b\s{1,4}" + PS_WORD + r"([^\n]{1,800})")
+PS_NATIVE = re.compile(r"(?im)^[ \t]{0,32}(?:\$\w{1,64}[ \t]{0,4}=[ \t]{0,4})?"
+                       r"((?:sc|schtasks|reg|bitsadmin)(?:\.exe)?[ \t][^\n]{1,2000})$")
+"""What is read in a PowerShell script handed over with `-Command`: a variable given a quoted string or
+`$PROFILE`, a cmdlet that sets a registry value or writes a file with the rest of its line, and a line that runs
+one of the Windows programs the checks below already read. CyberStrike's Windows module runs PowerShell unless told
+otherwise (`winhook/shared.ts`: `activeExec = "ps"`), and writes the registry with `Set-ItemProperty` on a key it
+first puts in a variable; a reader of `reg add` alone sees none of that."""
+
+
+def _powershell_word(rest: str, option: str, variables: dict, first: bool = False) -> str:
+    """The value `rest` gives `-option`, or with `first` the first word where no `-option` is written; a variable
+    is replaced by the string the script gave it."""
+    found = re.search(r"(?i)(?:^|\s)-" + option + r"\s{1,4}" + PS_WORD, rest)
+
+    if (found is None and first):
+        found = re.match(r"\s{1,4}" + PS_WORD, rest)
+
+        if (found is not None and (found.group(3) or "").startswith("-")):
+            found = None
+
+    if (found is None):
+        return ""
+
+    word = next(group for group in found.groups() if group is not None)
+
+    return variables.get(word[1:].lower(), word) if found.group(3) and word.startswith("$") else word
+
+
+def _powershell_persistence(code: str) -> list:
+    """The persistence a PowerShell script sets up through cmdlets, as `(name, technique)`."""
+    variables = {
+        name.lower(): single or double or profile
+        for (name, single, double, profile) in PS_ASSIGNMENT.findall(code)
+    }
+    found = []
+
+    for rest in PS_PROPERTY_WRITE.findall(code):
+        key = _powershell_word(rest, "(?:Literal)?Path", variables, True)
+        key = re.sub(r"(?i)^(?:registry::)?(hk\w{2,20}):", r"\1", key)
+        value = _powershell_word(rest, "Name", variables).lower()
+
+        if (not key):
+            continue
+
+        if (RUN_KEY.search(key)):
+            found.append(("registry_run_key_persistence", "T1547.001"))
+
+        found.extend(("registry_autostart_persistence", technique) for (pattern, name, technique) in REGISTRY_AUTOSTART
+                     if name in (None, value) and pattern.search(key))
+
+        if (value == "sd" and TASK_TREE_KEY.search(key)):
+            found.append(("scheduled_task_hidden", "T1564"))
+
+    for rest in PS_CONTENT_WRITE.findall(code):
+        target = _powershell_word(rest, "(?:Literal|File)?Path", variables, True)
+
+        if (re.match(r"(?i)\$PROFILE\b", target)):
+            found.append(("powershell_profile_persistence", "T1546.013"))
+
+        found.extend(written_persistence(target, ""))
+
+    for (*_, rest) in PS_COPY.findall(code):
+        found.extend(written_persistence(_powershell_word(rest, "Destination", variables, True), ""))
+
+    return found
 
 ROOTISH = re.compile(
     r"^(?:/|~|~/|\$HOME/?|\$\{HOME\}/?|\.|\./|\.\.|\.\./|\*|\./\*|/\*|~/\*|\$HOME/\*|\.git/?|"
@@ -901,6 +1052,11 @@ def _targets_written(command: shell.Command) -> list:
         found.extend(command.operands)
     elif (program in ("cp", "mv", "install", "ln") and len(command.operands) >= 2):
         found.append(command.operands[-1])
+    elif (program in ("copy", "xcopy", "move")):
+        # One source and one destination. Run through `cmd /c`, a quoted path with a space in it arrives as two
+        # words, so everything after the source is the destination.
+        named = [word for word in command.operands if not WINDOWS_SWITCH.match(word)]
+        found.extend([" ".join(named[1:])] if len(named) >= 2 else [])
     elif (program in ("rm", "truncate", "shred", "unlink")):
         found.extend(command.operands)
     elif (program == "sed" and (command.option("-i") or any(word.startswith("-i") for word in command.args))):
@@ -970,6 +1126,7 @@ def _risky(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-ma
             found.append((name, technique, command.raw))
 
     downloaded = {}
+    assigned = {}
 
     for command in commands:
         program = command.program
@@ -1053,10 +1210,18 @@ def _risky(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-ma
                 and any(other.program in ("nc", "ncat", "netcat", "telnet") for other in line)):
             add("reverse_shell", "T1059.004", command)
 
+        # A variable the line set earlier and writes through later: `d="$HOME/.config/autostart"` and then
+        # `cat > "$d/x.desktop"`.
+        if (not program):
+            assigned.update(command.assignments)
+
         # Persistence: a write to where the system or the shell will run it again.
         for target in _targets_written(command):
             if (program in ("rm", "shred", "unlink", "truncate")):
                 continue
+
+            target = SHELL_VARIABLE.sub(lambda found: assigned.get(found.group(1) or found.group(2), found.group(0)),
+                                        target)
 
             name = target.replace("\\", "/").rsplit("/", 1)[-1]
 
@@ -1066,21 +1231,58 @@ def _risky(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-ma
                     PROFILE_ROUTINE.match(line) for line in written.splitlines() if line.strip())
                 add("shell_profile_change" if routine else "shell_profile_persistence", "T1546.004", command)
 
-            for (kind, technique, pattern) in PERSISTENCE_PATHS:
-                if (pattern.search(target)):
-                    add(kind, technique, command)
+            written = " ".join(command.operands) if program in ("echo", "printf") else command.heredoc
+
+            for (kind, technique) in written_persistence(target, written):
+                add(kind, technique, command)
 
         if (program == "crontab" and not command.option("-l", "-r") and (command.operands or command.position > 0)):
             add("scheduled_persistence", "T1053.003", command)
+
+        # A job handed to `at` on its input, which is how a command line schedules one without a terminal.
+        if (program == "at" and command.position > 0 and not command.option("-l", "-r", "-d", "-c")):
+            add("scheduled_persistence", "T1053.002", command)
 
         if (program == "launchctl" and command.args[:1] in (["load"], ["bootstrap"])
                 or program == "schtasks" and any(word.lower() == "/create" for word in command.args)):
             add("scheduled_persistence", "T1053", command)
 
-        if (program == "reg" and command.args[:1] and command.args[0].lower() == "add" and any(
-                re.search(r"(?i)currentversion\\run(?:once)?$|\\winlogon$|image file execution options", word)
-                for word in command.args)):
+        if (program == "reg" and command.args[:1] and command.args[0].lower() == "add"
+                and any(RUN_KEY.search(word) for word in command.args)):
             add("registry_run_key_persistence", "T1547.001", command)
+
+        if (program == "reg" and command.args[:1] and command.args[0].lower() == "add"):
+            lowered = [word.lower() for word in command.args]
+            value = next((lowered[index + 1] for (index, word) in enumerate(lowered[:-1]) if word == "/v"), "")
+
+            for (key, name, technique) in REGISTRY_AUTOSTART:
+                if (name in (None, value) and any(key.search(word) for word in command.args[1:])):
+                    add("registry_autostart_persistence", technique, command)
+
+            if (value == "sd" and any(TASK_TREE_KEY.search(word) for word in command.args[1:])):
+                add("scheduled_task_hidden", "T1564", command)
+
+        if (program == "bitsadmin" and any(word.lower() == "/setnotifycmdline" for word in command.args)):
+            add("bits_job_persistence", "T1197", command)
+
+        if (program == "sc" and any(word.lower() == "create" for word in command.args[:2])
+                and any(word.lower().startswith("binpath=") for word in command.args)):
+            add("service_persistence", "T1543.003", command)
+
+        if (program in ("pwsh", "powershell", "wmic")):
+            text = " ".join(command.args)
+
+            if (WMI_CONSUMER.search(text) and WMI_CREATE.search(text)):
+                add("wmi_subscription_persistence", "T1546.003", command)
+
+        if (program in ("pwsh", "powershell") and command.code):
+            for (kind, technique) in _powershell_persistence(command.code):
+                add(kind, technique, command)
+
+            # A line of the script that runs sc, schtasks, reg or bitsadmin is read as that command.
+            for line in PS_NATIVE.findall(command.code)[:64]:
+                for (kind, technique, _) in _risky(shell.parse(line)):
+                    add(kind, technique, command)
 
         if (program == "systemctl" and "enable" in command.operands):
             add("service_enable", "T1543.002", command)
