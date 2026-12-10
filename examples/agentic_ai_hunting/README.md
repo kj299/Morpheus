@@ -182,22 +182,22 @@ seen, so the 0 for that set is no longer a blind figure. Two of the first versio
 found by misreading too: it took `pipx run`'s `run` for the package and a `--mount` value for an image.
 
 The persistence AAH-004 names was measured apart from the corpus, on commands nobody here wrote.
-[`fixtures/persistence/cyberstrike_installs.json`](./fixtures/persistence/cyberstrike_installs.json) holds the
-command that plants persistence in each module of the two persistence files of CyberStrike, an open-source
-offensive agent (`github.com/CyberStrikeus/CyberStrike`, read 2026-12-10). Each is built as that source builds it
-and started as its runner starts it: `cmd.exe /c`, a PowerShell script (the tool's default on Windows) or a
-Linux shell script.
+[`fixtures/persistence/cyberstrike_installs.json`](./fixtures/persistence/cyberstrike_installs.json) holds one
+command for each module and mode of the two persistence files of CyberStrike, an open-source offensive agent
+(`github.com/CyberStrikeus/CyberStrike`, read 2026-12-10). Each was copied by hand from that source and is
+started as its runner starts it: `cmd.exe /c`, a PowerShell script (the tool's default on Windows) or a Linux
+shell script.
 
 | Started as | Named before | Named now |
 | --- | --- | --- |
 | `cmd.exe /c`, 20 commands | 2 | 17 |
-| `powershell.exe -Command`, 21 scripts | 0 | 17 |
+| `powershell.exe -Command`, 21 scripts | 0 | 18 |
 | Linux shell, 19 scripts | 5 | 15 |
 
 "Before" is the engine as it stood when the file was written, which named a Run key, a scheduled task, a cron
 file, an SSH key and a systemd unit and nothing else here. Two of the gaps were the reader's and not a missing
 pattern: the words after `cmd /c` were joined again without their quotes, which split every registry key with a
-space in it, and a backslash before `$` inside double quotes was dropped on a Windows line. The eleven commands
+space in it, and a backslash before `$` inside double quotes was dropped on a Windows line. The ten commands
 still not named are in the file, each with its reason: a COM class registered for the user, a logon setting that
 starts nothing, a path held in a loop variable or built by `Join-Path`, a `logrotate` script, a linker search
 path, and a `cmd` line that opens with `echo #`.
@@ -205,10 +205,18 @@ path, and a `cmd` line that opens with `echo #`.
 command by command.
 
 What that table does not say: it is one tool's spelling of each technique, read from its source and not captured
-from a run, with sample values where an operator's would go. Under any of that tool's stealth settings the
-PowerShell script arrives as `-EncodedCommand`, which is reported as decode and run and not read further, so
-none of the seventeen is named then. A file copied into place is judged by where it lands and not by what it
-holds, and PowerShell cmdlets the tool does not use (`New-Service`, `Register-ScheduledTask`) are not read.
+from a run, with sample values where an operator's would go. A PowerShell or Linux entry is the lines of a
+module's script that plant the persistence and not the whole script, which also queries, prints and cleans up;
+the whole scripts were not run through the engine. Where a module offers several ways in, the file holds one of
+them, and for eight entries it is not the one the module takes by default (each says so in `argument`); the
+other ways were not measured. The file was checked against the source a second time after it was first
+committed, and two PowerShell entries did not match: the BITS entry had left out the `bitsadmin` call that sets
+the job's command, and was recorded as not named for a reason the source does not support (it is named now, the
+eighteenth); and the Startup entry is the module's Group Policy script method, not its default, a shortcut made
+through a COM object, which is not in the file. Under any of that tool's stealth settings the PowerShell script
+arrives as `-EncodedCommand`, which is reported as decode and run and not read further, so none of the eighteen
+is named then. A file copied into place is judged by where it lands and not by what it holds, and PowerShell
+cmdlets the tool does not use (`New-Service`, `Register-ScheduledTask`) are not read.
 
 What the figures do not say: the corpora are synthetic and were written by reviewers of this code, not collected
 from incidents; the injection indicators match phrasings, so a paraphrase that avoids every one of them is not

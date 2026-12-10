@@ -447,8 +447,9 @@ def _installs() -> list:
 
 def test_each_persistence_module_of_an_attack_tool_is_named_as_the_fixture_records():
     """The README's figure is this file: one command for each module and mode of CyberStrike's two persistence
-    files, run as its runner starts it, with what AAH-004 names it. A command recorded as not named must stay not
-    named until its reason is dealt with, so the count in the README cannot drift up or down unseen."""
+    files, copied by hand from its source and run as its runner starts it, with what AAH-004 names it. A command
+    recorded as not named must stay not named until its reason is dealt with, so the count in the README cannot
+    drift up or down unseen. An entry that is not a module's default way in says which way it is."""
     entries = _installs()
     named = [entry for entry in entries if entry["named"]]
 
@@ -456,9 +457,13 @@ def test_each_persistence_module_of_an_attack_tool_is_named_as_the_fixture_recor
         assert _persistence_named(entry["command"]) == entry["named"], (entry["mode"], entry["module"])
         assert bool(entry["named"]) != bool(entry.get("why_not")), (entry["mode"], entry["module"])
 
-    assert (len(named), len(entries)) == (49, 60)
+    assert (len(named), len(entries)) == (50, 60)
     assert {mode: sum(1 for entry in named if entry["mode"] == mode) for mode in ("cmd", "powershell", "linux")} \
-        == {"cmd": 17, "powershell": 17, "linux": 15}
+        == {"cmd": 17, "powershell": 18, "linux": 15}
+    assert sorted((entry["mode"], entry["module"]) for entry in entries if "argument" in entry) == [
+        ("cmd", "dsrmAbuse"), ("cmd", "ifeoPersist"), ("cmd", "winlogonPersist"), ("powershell", "dsrmAbuse"),
+        ("powershell", "ifeoPersist"), ("powershell", "sspPersist"), ("powershell", "startupPersist"),
+        ("powershell", "winlogonPersist")]
 
 
 def test_a_cmd_line_is_read_as_written_and_a_windows_path_keeps_its_backslashes():
