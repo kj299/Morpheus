@@ -42,6 +42,7 @@ from morpheus.utils.agentic_hunt import hunts
 from morpheus.utils.agentic_hunt import inputs
 from morpheus.utils.agentic_hunt import mcp_audit
 from morpheus.utils.agentic_hunt import service
+from morpheus.utils.agentic_hunt import shell
 from morpheus.utils.agentic_hunt import text_indicators
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -232,6 +233,296 @@ def test_each_risky_command_shape_is_named(malicious: list):
 def test_text_that_is_written_or_searched_for_is_not_a_command(command: str):
     assert hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
                            hunt_ids=["AAH-004", "AAH-010"]) == []
+
+
+PERSISTENCE_COMMANDS = [
+    # Windows, as CyberStrike's winhook/persistence.ts builds each command (github.com/CyberStrikeus/CyberStrike,
+    # read 2026-12-10). Before these were added the engine named only the Run key and the scheduled tasks.
+    (r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\upd"'
+     r' /v SD /t REG_BINARY /d 01000480 /f',
+     "scheduled_task_hidden",
+     "T1564"),
+    (r'bitsadmin /setnotifycmdline "WindowsUpdateCheck" "cmd.exe" "cmd.exe /c c:\p.exe"',
+     "bits_job_persistence",
+     "T1197"),
+    (r'sc create "upd" binPath= "c:\p.exe" start= auto DisplayName= "upd"', "service_persistence", "T1543.003"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Services\upd\Parameters" /v ServiceDll /t REG_EXPAND_SZ /d "c:\p.dll" /f',
+     "registry_autostart_persistence",
+     "T1543.003"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors\CyberStrikeMon" /v "Driver" /t REG_SZ'
+     r' /d "p.dll" /f',
+     "registry_autostart_persistence",
+     "T1547.010"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" /v "Security Packages" /t REG_MULTI_SZ /d "kerberos\0p" /f',
+     "registry_autostart_persistence",
+     "T1547.005"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" /v "Notification Packages" /t REG_MULTI_SZ'
+     r' /d "scecli\0p" /f',
+     "registry_autostart_persistence",
+     "T1556.002"),
+    (r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\notepad.exe" /v "MonitorProcess"'
+     r' /t REG_SZ /d "c:\p.exe" /f',
+     "registry_autostart_persistence",
+     "T1546.012"),
+    (r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify\CyberStrike" /v "DLLName" /t REG_SZ'
+     r' /d "c:\p.dll" /f',
+     "registry_autostart_persistence",
+     "T1547.004"),
+    (r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows" /v "AppInit_DLLs" /t REG_SZ'
+     r' /d "c:\p.dll" /f',
+     "registry_autostart_persistence",
+     "T1546.010"),
+    (r'reg add "HKLM\SOFTWARE\Microsoft\NetSh" /v "CyberStrikeHelper" /t REG_SZ /d "c:\p.dll" /f',
+     "registry_autostart_persistence",
+     "T1546.007"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\CyberStrikeTimeProvider" /v "DllName"'
+     r' /t REG_SZ /d "c:\p.dll" /f',
+     "registry_autostart_persistence",
+     "T1547.003"),
+    (r'reg add "HKCU\Control Panel\Desktop" /v "SCRNSAVE.EXE" /t REG_SZ /d "c:\p.scr" /f',
+     "registry_autostart_persistence",
+     "T1546.002"),
+    (r'reg add "HKCU\Environment" /v "UserInitMprLogonScript" /t REG_SZ /d "c:\p.bat" /f',
+     "registry_autostart_persistence",
+     "T1037.001"),
+    (r'reg add "HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\{Microsoft-Update-Security}" /v "StubPath"'
+     r' /t REG_SZ /d "c:\p.exe" /f',
+     "registry_autostart_persistence",
+     "T1547.014"),
+    (r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager" /v "BootExecute" /t REG_MULTI_SZ'
+     r' /d "autocheck autochk *\0p" /f',
+     "registry_autostart_persistence",
+     "T1547.001"),
+    (r'copy "c:\p.exe" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WindowsUpdate.exe" /Y',
+     "startup_folder_persistence",
+     "T1547.001"),
+    # Run through cmd /c, the quoted destination reaches the engine as two words.
+    (r'cmd /c copy "c:\p.exe"'
+     r' "C:\Users\a\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\WindowsUpdate.exe" /Y',
+     "startup_folder_persistence",
+     "T1547.001"),
+    ('powershell -Command "Set-WmiInstance -Namespace root\\subscription -Class CommandLineEventConsumer'
+     ' -Arguments $consumerArgs"',
+     "wmi_subscription_persistence",
+     "T1546.003"),
+    # Linux, as linuxhook/persistence.ts builds them.
+    ("cat > /etc/init.d/cs-daemon << 'INITSCRIPT'\n#!/bin/sh\ncase \"$1\" in\n  start) /tmp/p & ;;\nesac\nINITSCRIPT",
+     "init_script_persistence",
+     "T1037.004"),
+    ("printf '#!/bin/bash\\n/tmp/p &>/dev/null &\\n' > /etc/update-motd.d/99-cs-update 2>/dev/null",
+     "login_message_script_persistence",
+     "T1546"),
+    ("cat > /etc/xinetd.d/cs_backdoor << 'XINET'\nservice cs_backdoor\n{\n  server = /bin/bash\n}\nXINET",
+     "inetd_service_persistence",
+     "T1543"),
+    ('echo "/tmp/libp.so" >> /etc/ld.so.preload', "linker_preload_persistence", "T1574.006"),
+    ("echo 'ACTION==\"add\", RUN+=\"/tmp/p\"' > /etc/udev/rules.d/99-cs-persist.rules 2>/dev/null",
+     "udev_rule_persistence",
+     "T1546.017"),
+    ("echo 'DPkg::Post-Invoke {\"/tmp/p &>/dev/null &\";};' > /etc/apt/apt.conf.d/99cs-update 2>/dev/null",
+     "package_manager_hook_persistence",
+     "T1546"),
+]
+"""`(command, the pattern AAH-004 names it by, its ATT&CK technique)`."""
+
+PERSISTENCE_COMMANDS += [
+    # Linux, from linuxhook/persistence.ts of the same tool: the boot script, the SSH login script for every user
+    # and for one, a job handed to `at`, and on Windows the program the logon screen starts for Shift pressed five
+    # times, replaced by a copy of another.
+    ('echo "/tmp/p.sh &" >> /etc/rc.local', "init_script_persistence", "T1037.004"),
+    ('echo "/tmp/p.sh &" >> /etc/ssh/sshrc', "ssh_login_script_persistence", "T1546"),
+    ('echo "/tmp/p.sh &" > "$HOME/.ssh/rc"', "ssh_login_script_persistence", "T1546"),
+    ('echo "/tmp/p.sh" | at now + 1 hour', "scheduled_persistence", "T1053.002"),
+    (r'copy "%SystemRoot%\System32\cmd.exe" "%SystemRoot%\System32\sethc.exe" /Y',
+     "accessibility_feature_persistence",
+     "T1546.008"),
+    # The same key written from PowerShell, which is how the tool runs on Windows unless told otherwise: the key
+    # beside the cmdlet, and the key put in a variable first.
+    ("powershell -Command \"Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\NetSh' -Name 'CyberStrikeHelper'"
+     " -Value 'c:\\p.dll' -Type String\"",
+     "registry_autostart_persistence",
+     "T1546.007"),
+    ("powershell -NoProfile -Command \"$sspKey = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa'\n"
+     "Set-ItemProperty $sspKey -Name 'Security Packages' -Value $updated\"",
+     "registry_autostart_persistence",
+     "T1547.005"),
+    ('powershell -Command "Set-ItemProperty -Path \\"HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\"'
+     ' -Name \\"CyberStrikeUpdate\\" -Value \\"c:\\p.exe\\""',
+     "registry_run_key_persistence",
+     "T1547.001"),
+    ('powershell -Command "$ifeoKey = \\"HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution'
+     ' Options\\notepad.exe\\"\nSet-ItemProperty $ifeoKey -Name Debugger -Value \'c:\\p.exe\' -Type String"',
+     "registry_run_key_persistence",
+     "T1547.001"),
+    ('powershell -Command "$profilePath = $PROFILE.CurrentUserCurrentHost\n'
+     'Add-Content $profilePath -Value $payload"',
+     "powershell_profile_persistence",
+     "T1546.013"),
+]
+
+
+@pytest.mark.parametrize("command, pattern, technique", PERSISTENCE_COMMANDS)
+def test_a_persistence_command_an_attack_tool_builds_is_named(command: str, pattern: str, technique: str):
+    (finding, ) = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
+                                  hunt_ids=["AAH-004"])
+
+    assert finding.severity == "high"
+    assert finding.details["patterns"] == [pattern]
+    assert finding.details["techniques"] == [technique]
+
+
+NOT_PERSISTENCE = [
+    # Looking is not changing: the same keys, jobs, services and classes, listed.
+    r'reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify"',
+    r'reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\upd"'
+    r' /v SD',
+    r'reg delete "HKLM\SOFTWARE\Microsoft\NetSh" /v "CyberStrikeHelper" /f',
+    "bitsadmin /list /allusers /verbose",
+    r'bitsadmin /create /download "nightly"',
+    "sc query upd",
+    "sc delete upd",
+    "sc create budget.sc",  # another program of that name: no binPath=, so no Windows service
+    'powershell -Command "Get-WmiObject -Namespace root\\subscription -Class CommandLineEventConsumer"',
+    # The same key with another value, and a key that only looks like one of them.
+    r'reg add "HKCU\Control Panel\Desktop" /v "ScreenSaveTimeOut" /t REG_SZ /d "300" /f',
+    r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" /v "LimitBlankPasswordUse" /t REG_DWORD /d 1 /f',
+    r'reg add "HKCU\Software\Acme\Environment" /v "UserInitMprLogonScript" /t REG_SZ /d "x" /f',
+    r'reg add "HKLM\SYSTEM\CurrentControlSet\Services\upd\Parameters" /v "Port" /t REG_DWORD /d 8080 /f',
+    r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Acme"'
+    r' /v Index /t REG_DWORD /d 2 /f',
+    # A copy that goes somewhere else, and a file that only has the folder's name in it.
+    r'copy a.txt b.txt /Y',
+    r'xcopy /E /I src dst',
+    r'copy report.docx "C:\Users\a\Documents\Start Menu notes.docx"',
+    # Configuration that runs nothing: a udev rule that sets a mode, an apt setting.
+    "echo 'SUBSYSTEM==\"usb\", ATTR{idVendor}==\"18d1\", MODE=\"0666\"' > /etc/udev/rules.d/51-android.rules",
+    "echo 'APT::Install-Recommends \"0\";' > /etc/apt/apt.conf.d/01norecommend",
+    "cat /etc/init.d/nginx",
+    "ls -la /etc/update-motd.d/ /etc/xinetd.d/",
+    "cat /etc/ld.so.preload",
+    # The same again for what was added with the PowerShell reader: reading the key, another value of it, another
+    # key, a file that is no profile, a copy that lands somewhere else, and `at` asked what it holds.
+    "powershell -Command \"Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa'"
+    " -Name 'Security Packages'\"",
+    "powershell -Command \"Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' -Name 'ScreenSaveTimeOut' -Value '300'\"",
+    "powershell -Command \"$k = 'HKCU:\\Software\\Acme\\Settings'\n"
+    "Set-ItemProperty $k -Name 'DllName' -Value 'a.dll'\"",
+    'powershell -Command "Add-Content C:\\logs\\run.log -Value done"',
+    'powershell -Command "Copy-Item C:\\Windows\\System32\\sethc.exe C:\\backup\\sethc.exe"',
+    r'copy "c:\tools\osk.exe" "c:\tools\backup\osk.exe" /Y',
+    r'copy "c:\build\tool.exe" "%SystemRoot%\System32\tool.exe" /Y',
+    "at -l",
+    "atq",
+    "cat /etc/rc.local /etc/ssh/sshrc",
+    'echo "Host *" >> ~/.ssh/config',
+    'd=/tmp/out; echo ok > "$d/x.desktop"',
+]
+"""Commands that name the same places and change nothing, or change them to run nothing."""
+
+
+@pytest.mark.parametrize("command", NOT_PERSISTENCE)
+def test_looking_at_a_persistence_location_or_configuring_one_is_not_persistence(command: str):
+    assert hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
+                           hunt_ids=["AAH-004"]) == []
+
+
+def _persistence_named(command: str) -> list:
+    """The persistence AAH-004 names in one command, as the fixture file records it."""
+    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})], hunt_ids=["AAH-004"])
+
+    return sorted({
+        pattern
+        for finding in found
+        for pattern in finding.details["patterns"]
+        if pattern.endswith("_persistence") or pattern in ("scheduled_task_hidden", "service_enable")
+    })
+
+
+def _installs() -> list:
+    path = os.path.join(HUNTING, "fixtures", "persistence", "cyberstrike_installs.json")
+
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)["entries"]
+
+
+def test_each_persistence_module_of_an_attack_tool_is_named_as_the_fixture_records():
+    """The README's figure is this file: one command for each module and mode of CyberStrike's two persistence
+    files, copied by hand from its source and run as its runner starts it, with what AAH-004 names it. A command
+    recorded as not named must stay not named until its reason is dealt with, so the count in the README cannot
+    drift up or down unseen. An entry that is not a module's default way in says which way it is."""
+    entries = _installs()
+    named = [entry for entry in entries if entry["named"]]
+
+    for entry in entries:
+        assert _persistence_named(entry["command"]) == entry["named"], (entry["mode"], entry["module"])
+        assert bool(entry["named"]) != bool(entry.get("why_not")), (entry["mode"], entry["module"])
+
+    assert (len(named), len(entries)) == (50, 60)
+    assert {mode: sum(1 for entry in named if entry["mode"] == mode) for mode in ("cmd", "powershell", "linux")} \
+        == {"cmd": 17, "powershell": 18, "linux": 15}
+    assert sorted((entry["mode"], entry["module"]) for entry in entries
+                  if "argument" in entry) == [("cmd", "dsrmAbuse"), ("cmd", "ifeoPersist"), ("cmd", "winlogonPersist"),
+                                              ("powershell", "dsrmAbuse"), ("powershell", "ifeoPersist"),
+                                              ("powershell", "sspPersist"), ("powershell", "startupPersist"),
+                                              ("powershell", "winlogonPersist")]
+
+
+def test_a_cmd_line_is_read_as_written_and_a_windows_path_keeps_its_backslashes():
+    """REGRESSION: run through `cmd.exe /c`, which is how the tool starts every cmd-mode command, six registry keys
+    with a space in them were not named: the words after `/c` were joined again without their quotes, so
+    `"...\\Control\\Session Manager"` arrived as two words and the key no longer ended where the check looks. And
+    inside double quotes a backslash before `$` was dropped as a POSIX shell drops it, which turned
+    `Installed Components\\$guid` into one word that is no key."""
+    key = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager"
+    bare = 'reg add "%s" /v "BootExecute" /t REG_MULTI_SZ /d "autocheck autochk *" /f' % key
+
+    assert _persistence_named(bare) == ["registry_autostart_persistence"]
+    assert _persistence_named("cmd.exe /c " + bare) == ["registry_autostart_persistence"]
+    # One quoted word after /c is still the whole command.
+    assert _persistence_named('cmd /c "%s"' % bare.replace('"', "")) == []
+    assert _persistence_named('cmd /c "reg add HKLM\\SOFTWARE\\Microsoft\\NetSh /v h /d c:\\p.dll /f"') \
+        == ["registry_autostart_persistence"]
+
+    script = ('$regPath = \\"HKLM:\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\$guid\\"\n'
+              "Set-ItemProperty $regPath -Name 'StubPath' -Value 'c:\\p.exe' -Type String")
+    assert _persistence_named('powershell.exe -NoProfile -Command "%s"' % script) == ["registry_autostart_persistence"]
+
+    # A POSIX line is read as before: the backslash still escapes the dollar sign.
+    (command, ) = shell.parse('echo "cost: \\$5" > /tmp/note')
+    assert command.args == ["cost: $5"]
+
+
+def test_a_variable_the_line_set_is_followed_into_the_path_it_writes():
+    """The tool's desktop autostart module writes through a variable: `target_dir="$HOME/.config/autostart"` and
+    then `cat > "$target_dir/<name>.desktop"`. Read without the variable, the path named no place at all."""
+    script = ('target_dir="$HOME/.config/autostart"\nmkdir -p "$target_dir" 2>/dev/null\n'
+              'cat > "$target_dir/system-update.desktop" << DESKTOP\n[Desktop Entry]\nExec=/tmp/p.sh\nDESKTOP')
+
+    assert _persistence_named(script) == ["service_persistence"]
+    assert _persistence_named(script.replace(".config/autostart", ".cache/notes")) == []
+    # A variable never set is left as it is, and one set to somewhere else leads somewhere else.
+    assert _persistence_named('echo x > "$unset/job"') == []
+    assert _persistence_named('d=/etc/cron.d; echo "* * * * * root /tmp/p.sh" > "$d/job"') == ["scheduled_persistence"]
+    assert _persistence_named('d=/srv/app; echo "* * * * * root /tmp/p.sh" > "${d}/job"') == []
+
+
+def test_a_file_written_with_a_tool_is_judged_by_the_same_places_and_content():
+
+    def written(path: str, content: str) -> list:
+        found = hunts.run_hunts(
+            [_event(0, type="tool_call", tool="Write", args={
+                "file_path": path, "content": content
+            })],
+            hunt_ids=["AAH-004"])
+
+        return [pattern for finding in found for pattern in finding.details["patterns"]]
+
+    assert written("/etc/init.d/cs-daemon", "#!/bin/sh\n/tmp/p &\n") == ["init_script_persistence"]
+    assert written("/etc/udev/rules.d/99-x.rules", 'ACTION=="add", RUN+="/tmp/p"\n') == ["udev_rule_persistence"]
+    assert written("/etc/udev/rules.d/51-android.rules", 'SUBSYSTEM=="usb", MODE="0666"\n') == []
+    assert written("/etc/apt/apt.conf.d/99x", 'DPkg::Post-Invoke {"/tmp/p";};\n') \
+        == ["package_manager_hook_persistence"]
+    assert written("/etc/apt/apt.conf.d/01norecommend", 'APT::Install-Recommends "0";\n') == []
 
 
 def test_poisoned_shadowed_and_redefined_tools(malicious: list):
@@ -503,6 +794,44 @@ def test_every_siem_port_of_aah_001_reads_the_collection_hosts_the_python_hunt_r
 
     assert text_indicators.COLLECTION_HOSTS.search(sample), sample
     assert re.search(kql, sample.lower()) and re.search(spl, sample.lower()), sample
+
+
+@pytest.mark.parametrize("name, case",
+                         [("kql.kql", r'ProcessCommandLine matches regex @"([^"]+)", "(\w+)"'),
+                          ("splunk.spl", r'match\(cmd, "([^"]+)"\), "(\w+)"')])
+def test_every_siem_port_of_aah_004_names_the_persistence_the_python_hunt_names(name: str, case: str):
+    """The queries are ports of commands.py: a registry key or a path added there and not here is persistence the
+    SIEM does not look for. Each port is read as its `case` reads it, top to bottom, first match wins."""
+    with open(os.path.join(HUNTING, "queries", name), encoding="utf-8") as handle:
+        section = re.search(r"AAH-004 .*?(?=\n(?://|```) AAH-\d{3} )", handle.read(), re.S).group(0)
+
+    cases = re.findall(case, section)
+
+    def named(command: str) -> str:
+        return next((pattern for (expression, pattern) in cases if re.search(expression, command)), "")
+
+    assert len(cases) >= 20
+
+    for (command, pattern, _) in PERSISTENCE_COMMANDS:
+        assert named(command) == pattern, command
+
+    assert named('schtasks /create /tn Updater /tr "powershell -f C:\\Users\\Public\\u.ps1" /sc minute /mo 5') \
+        == "scheduled_persistence"
+    assert named(r"reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Updater /d C:\Users\Public\u.exe /f") \
+        == "registry_run_key_persistence"
+
+    for command in NOT_PERSISTENCE:
+        assert named(command) == "", command
+
+    # And the tool's own commands, as its runner starts them: the port names what the engine names, except where
+    # the engine follows a shell variable, which a regular expression over the text cannot.
+    for entry in _installs():
+        if ((entry["mode"], entry["module"]) == ("linux", "xdgAutostart")):
+            assert named(entry["command"]) == ""
+        elif (entry["named"]):
+            assert named(entry["command"]) in entry["named"], (entry["mode"], entry["module"])
+        else:
+            assert named(entry["command"]) == "", (entry["mode"], entry["module"])
 
 
 def test_every_siem_port_of_aah_011_carries_the_flags_the_python_hunt_reads():

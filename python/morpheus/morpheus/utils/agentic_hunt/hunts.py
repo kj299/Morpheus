@@ -1118,8 +1118,7 @@ def _written_persistence(event: dict) -> list:
                 commands.PROFILE_ROUTINE.match(line) for line in content.splitlines() if line.strip())
             found.append(("shell_profile_change" if routine else "shell_profile_persistence", "T1546.004"))
 
-        found.extend(
-            (name, technique) for (name, technique, pattern) in commands.PERSISTENCE_PATHS if pattern.search(path))
+        found.extend(commands.written_persistence(path, content))
 
     return found
 
