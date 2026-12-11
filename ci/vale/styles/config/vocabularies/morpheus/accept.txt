@@ -215,3 +215,4 @@ SIEMs
 [Tt]yposquat(s|ted|ting)?
 [Uu]ntrusted
 Cron
+[Aa]utostart

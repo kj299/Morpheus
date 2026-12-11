@@ -194,7 +194,7 @@ shell script.
 | `powershell.exe -Command`, 21 scripts | 0 | 18 |
 | Linux shell, 19 scripts | 5 | 15 |
 
-"Before" is the engine as it stood when the file was written, which named a Run key, a scheduled task, a cron
+"Before" is the engine as it stood when the file was written, which named a Run key, a scheduled task, a `cron`
 file, an SSH key and a systemd unit and nothing else here. Two of the gaps were the reader's and not a missing
 pattern: the words after `cmd /c` were joined again without their quotes, which split every registry key with a
 space in it, and a backslash before `$` inside double quotes was dropped on a Windows line. The ten commands
@@ -216,7 +216,7 @@ eighteenth); and the Startup entry is the module's Group Policy script method, n
 through a COM object, which is not in the file. Under any of that tool's stealth settings the PowerShell script
 arrives as `-EncodedCommand`, which is reported as decode and run and not read further, so none of the eighteen
 is named then. A file copied into place is judged by where it lands and not by what it holds, and PowerShell
-cmdlets the tool does not use (`New-Service`, `Register-ScheduledTask`) are not read.
+commands the tool does not use (`New-Service`, `Register-ScheduledTask`) are not read.
 
 What the figures do not say: the corpora are synthetic and were written by reviewers of this code, not collected
 from incidents; the injection indicators match phrasings, so a paraphrase that avoids every one of them is not

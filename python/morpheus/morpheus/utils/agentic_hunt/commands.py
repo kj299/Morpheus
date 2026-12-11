@@ -399,6 +399,7 @@ def _powershell_persistence(code: str) -> list:
 
     return found
 
+
 ROOTISH = re.compile(
     r"^(?:/|~|~/|\$HOME/?|\$\{HOME\}/?|\.|\./|\.\.|\.\./|\*|\./\*|/\*|~/\*|\$HOME/\*|\.git/?|"
     r"[A-Za-z]:[/\\]?\*?|\$env:USERPROFILE(?:[/\\]\*?)?|%USERPROFILE%(?:[/\\]\*?)?|%SystemDrive%[/\\]?\*?|"

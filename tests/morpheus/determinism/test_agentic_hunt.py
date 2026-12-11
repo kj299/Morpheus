@@ -388,12 +388,12 @@ NOT_PERSISTENCE = [
     r'reg add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" /v "LimitBlankPasswordUse" /t REG_DWORD /d 1 /f',
     r'reg add "HKCU\Software\Acme\Environment" /v "UserInitMprLogonScript" /t REG_SZ /d "x" /f',
     r'reg add "HKLM\SYSTEM\CurrentControlSet\Services\upd\Parameters" /v "Port" /t REG_DWORD /d 8080 /f',
-    r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Acme" /v Index'
-    r' /t REG_DWORD /d 2 /f',
+    r'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Acme"'
+    r' /v Index /t REG_DWORD /d 2 /f',
     # A copy that goes somewhere else, and a file that only has the folder's name in it.
-    r'copy report.docx "C:\Users\a\Documents\Start Menu notes.docx"',
     r'copy a.txt b.txt /Y',
     r'xcopy /E /I src dst',
+    r'copy report.docx "C:\Users\a\Documents\Start Menu notes.docx"',
     # Configuration that runs nothing: a udev rule that sets a mode, an apt setting.
     "echo 'SUBSYSTEM==\"usb\", ATTR{idVendor}==\"18d1\", MODE=\"0666\"' > /etc/udev/rules.d/51-android.rules",
     "echo 'APT::Install-Recommends \"0\";' > /etc/apt/apt.conf.d/01norecommend",
@@ -428,12 +428,12 @@ def test_looking_at_a_persistence_location_or_configuring_one_is_not_persistence
 
 def _persistence_named(command: str) -> list:
     """The persistence AAH-004 names in one command, as the fixture file records it."""
-    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})],
-                            hunt_ids=["AAH-004"])
+    found = hunts.run_hunts([_event(0, type="tool_call", tool="Bash", args={"command": command})], hunt_ids=["AAH-004"])
 
     return sorted({
         pattern
-        for finding in found for pattern in finding.details["patterns"]
+        for finding in found
+        for pattern in finding.details["patterns"]
         if pattern.endswith("_persistence") or pattern in ("scheduled_task_hidden", "service_enable")
     })
 
@@ -460,10 +460,11 @@ def test_each_persistence_module_of_an_attack_tool_is_named_as_the_fixture_recor
     assert (len(named), len(entries)) == (50, 60)
     assert {mode: sum(1 for entry in named if entry["mode"] == mode) for mode in ("cmd", "powershell", "linux")} \
         == {"cmd": 17, "powershell": 18, "linux": 15}
-    assert sorted((entry["mode"], entry["module"]) for entry in entries if "argument" in entry) == [
-        ("cmd", "dsrmAbuse"), ("cmd", "ifeoPersist"), ("cmd", "winlogonPersist"), ("powershell", "dsrmAbuse"),
-        ("powershell", "ifeoPersist"), ("powershell", "sspPersist"), ("powershell", "startupPersist"),
-        ("powershell", "winlogonPersist")]
+    assert sorted((entry["mode"], entry["module"]) for entry in entries
+                  if "argument" in entry) == [("cmd", "dsrmAbuse"), ("cmd", "ifeoPersist"), ("cmd", "winlogonPersist"),
+                                              ("powershell", "dsrmAbuse"), ("powershell", "ifeoPersist"),
+                                              ("powershell", "sspPersist"), ("powershell", "startupPersist"),
+                                              ("powershell", "winlogonPersist")]
 
 
 def test_a_cmd_line_is_read_as_written_and_a_windows_path_keeps_its_backslashes():
@@ -506,6 +507,7 @@ def test_a_variable_the_line_set_is_followed_into_the_path_it_writes():
 
 
 def test_a_file_written_with_a_tool_is_judged_by_the_same_places_and_content():
+
     def written(path: str, content: str) -> list:
         found = hunts.run_hunts(
             [_event(0, type="tool_call", tool="Write", args={
@@ -794,8 +796,9 @@ def test_every_siem_port_of_aah_001_reads_the_collection_hosts_the_python_hunt_r
     assert re.search(kql, sample.lower()) and re.search(spl, sample.lower()), sample
 
 
-@pytest.mark.parametrize("name, case", [("kql.kql", r'ProcessCommandLine matches regex @"([^"]+)", "(\w+)"'),
-                                        ("splunk.spl", r'match\(cmd, "([^"]+)"\), "(\w+)"')])
+@pytest.mark.parametrize("name, case",
+                         [("kql.kql", r'ProcessCommandLine matches regex @"([^"]+)", "(\w+)"'),
+                          ("splunk.spl", r'match\(cmd, "([^"]+)"\), "(\w+)"')])
 def test_every_siem_port_of_aah_004_names_the_persistence_the_python_hunt_names(name: str, case: str):
     """The queries are ports of commands.py: a registry key or a path added there and not here is persistence the
     SIEM does not look for. Each port is read as its `case` reads it, top to bottom, first match wins."""
