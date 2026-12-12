@@ -721,6 +721,9 @@ class Facts:
     """`(flag, evidence)`."""
     programs: frozenset = frozenset()
     uncertain: bool = False
+    git_steps: tuple = ()
+    """What the line does to git remotes and each push it makes to one by name, in the order written. Each step is
+    one `apply_git_step` takes."""
 
 
 def _host_of(word: str) -> str:
@@ -881,11 +884,10 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
             uploads = index == len(operands) - 1 and len(operands) > 1
             found.append(Egress(word.split("@", 1)[-1].split(":", 1)[0].lower(), uploads, command.raw))
     elif (program == "git" and command.args[:1] == ["push"]):
-        for word in command.args[1:]:
-            host = _host_of(word) if ("://" in word or "@" in word) else ""
+        host = _git_host(_git_push_target(command.args[1:]))
 
-            if (host):
-                found.append(Egress(host, True, command.raw))
+        if (host):
+            found.append(Egress(host, True, command.raw))
     elif (program == "gh" and command.args[:2] == ["gist", "create"]):
         found.append(Egress("gist.github.com", True, command.raw))
     elif (program == "aws" and command.args[:1] == ["s3"] and command.args[1:2] in (["cp"], ["mv"], ["sync"])):
@@ -1607,23 +1609,186 @@ def _flows(commands: tuple, reads: dict, egress: dict) -> list:
     return found
 
 
-def _remotes_pushed(commands: tuple, egress: dict) -> None:
-    """`git remote add backup git@host:x.git && git push backup`: a push to a remote the same line added."""
+GIT_REMOTE_VALUE_OPTIONS = frozenset({"-t", "-m", "--track", "--master"})
+GIT_PUSH_VALUE_OPTIONS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+GIT_SCP_ADDRESS = re.compile(r"^(?:[^@/:\s]{1,64}@)?(?:\[[0-9A-Fa-f:.]{2,45}\]|[^@/:\s\[\]]{2,255}):(?!\\)")
+"""`[user@]host:path`, which git reads as an address only where no slash comes before the colon. One letter before
+the colon is a Windows drive."""
+
+
+def _git_host(word: str) -> str:
+    """
+    The host of the address a git remote or a push is given; empty for a path, a variable or a remote's name.
+
+    Narrower than `_host_of`, which reads `mirror.git` as a host: here a word is an address only as
+    `scheme://host/path` or `[user@]host:path`.
+    """
+    word = word.strip("'\"")
+
+    return _host_of(word) if ("://" in word or GIT_SCP_ADDRESS.match(word)) else ""
+
+
+def _git_operands(words: list, value_options: frozenset) -> list:
+    operands = []
+    skip = False
+
+    for word in words:
+        if (skip):
+            skip = False
+        elif (word.startswith("-")):
+            skip = word in value_options
+        else:
+            operands.append(word)
+
+    return operands
+
+
+def _git_push_target(words: list) -> str:
+    """The repository a `git push` names: its first operand, or the value of `--repo` where it has none."""
+    operands = _git_operands(words, GIT_PUSH_VALUE_OPTIONS)
+
+    if (operands):
+        return operands[0]
+
+    for (index, word) in enumerate(words):
+        if (word.startswith("--repo=")):
+            return word.split("=", 1)[1]
+
+        if (word == "--repo"):
+            return "".join(words[index + 1:index + 2])
+
+    return ""
+
+
+def _git_remote_steps(words: list) -> list:
+    """The steps of one `git remote` command, given its words after `remote`."""
+    operands = _git_operands(words[1:], GIT_REMOTE_VALUE_OPTIONS)
+    verb = "".join(words[:1])
+
+    def hosts(word: str) -> tuple:
+        return tuple(filter(None, [_git_host(word)]))
+
+    if (verb in ("remove", "rm")):
+        return [("remove", name) for name in operands[:1]]
+
+    if (len(operands) < 2):
+        return []
+
+    (name, address) = operands[:2]
+    for_push = "--push" in words
+    steps = []
+
+    if (verb == "add"):
+        steps.append(("new", name, hosts(address)))
+    elif (verb == "rename"):
+        steps.append(("rename", name, address))
+    elif (verb == "set-url" and "--delete" in words):
+        steps.append(("drop", name, hosts(address), for_push))
+    elif (verb == "set-url" and "--add" not in words and len(operands) >= 3):
+        # `git remote set-url <name> <new> <old>` replaces the one address that matches `<old>`.
+        steps.append(("drop", name, hosts(operands[2]), for_push))
+        steps.append(("add", name, hosts(address), for_push))
+    elif (verb == "set-url"):
+        steps.append(("add" if "--add" in words else "set", name, hosts(address), for_push))
+
+    return steps
+
+
+def apply_git_step(remotes: dict, step: tuple) -> tuple:
+    """
+    Applies one step of `Facts.git_steps` to `remotes` and returns the hosts a push step reaches.
+
+    `remotes` is `{name: (hosts, push hosts or None)}`: the hosts of the remote's addresses, and those of its push
+    addresses where it has any, which is where git then sends a push instead. The steps:
+
+    - `("new", name, hosts)`, a `git remote add`. Git refuses a name that exists, so a name already held is kept.
+    - `("set", name, hosts, for_push)`, `("add", ...)` and `("drop", ...)`, the three forms of `git remote
+      set-url`. An address with no host that can be read (a path, a variable) leaves the remote pointing nowhere
+      known. A `drop` that leaves no address, or whose pattern names no host, forgets the remote: where it then
+      points is not known, and saying nothing is better than naming a host it may have left.
+    - `("remove", name)` and `("rename", old, new)`.
+    - `("push", name, evidence)`, which changes nothing and returns the hosts.
+
+    Hosts are kept, not addresses, so two addresses on one host are one entry.
+    """
+    (kind, name) = step[:2]
+    (hosts, push_hosts) = remotes.get(name, ((), None))
+
+    if (kind == "push"):
+        return hosts if push_hosts is None else push_hosts
+
+    if (kind == "new"):
+        remotes.setdefault(name, (step[2], None))
+    elif (kind == "remove"):
+        remotes.pop(name, None)
+    elif (kind == "rename"):
+        # Git refuses to rename onto a name that exists.
+        if (name in remotes and step[2] not in remotes):
+            remotes[step[2]] = remotes.pop(name)
+    elif (step[3]):
+        if (kind == "set"):
+            push_hosts = step[2]
+        elif (kind == "add"):
+            push_hosts = tuple(dict.fromkeys((push_hosts or ()) + step[2]))
+        elif (push_hosts is not None):
+            # With its last push address gone, a remote is pushed to at its address again.
+            push_hosts = (tuple(host for host in push_hosts if host not in step[2]) or None) if step[2] else ()
+
+        remotes[name] = (hosts, push_hosts)
+    else:
+        if (kind == "set"):
+            hosts = step[2]
+        elif (kind == "add"):
+            hosts = tuple(dict.fromkeys(hosts + step[2]))
+        else:
+            hosts = tuple(host for host in hosts if host not in step[2]) if step[2] else ()
+
+            if (not hosts):
+                remotes.pop(name, None)
+
+                return ()
+
+        remotes[name] = (hosts, push_hosts)
+
+    return ()
+
+
+def _git_steps(commands: tuple, egress: dict) -> tuple:
+    """
+    What a line does to git remotes and the pushes it makes to one by name, in the order written.
+
+    `git remote add backup git@host:x.git && git push backup` is a push to that host, and is added to `egress`
+    here. The steps are returned as well, for the caller to run against the remotes of the session: a remote may
+    have been added by an earlier command, which is how an agent told to copy a repository to another server runs
+    it, one command at a time.
+
+    Read: `git remote add`, `set-url` (with `--add`, `--delete` and `--push`), `remove`, `rm` and `rename`, and the
+    repository a push names, as its first operand or with `--repo`. Not read: a remote set by `git config` or by
+    editing the configuration file, the remote a push falls back on when it names none, and a second operand of
+    a push, which is a branch even where a remote has the same name.
+    """
     remotes = {}
+    steps = []
 
     for (index, command) in enumerate(commands):
         if (command.program != "git"):
             continue
 
-        if (command.args[:2] == ["remote", "add"] and len(command.args) >= 4):
-            host = _host_of(command.args[3])
-
-            if (host):
-                remotes[command.args[2]] = host
+        if (command.args[:1] == ["remote"]):
+            found = _git_remote_steps(command.args[1:])
         elif (command.args[:1] == ["push"]):
-            for word in command.args[1:]:
-                if (word in remotes):
-                    egress.setdefault(index, []).append(Egress(remotes[word], True, command.raw))
+            target = _git_push_target(command.args[1:])
+            found = [("push", target, command.raw)] if target and not _git_host(target) else []
+        else:
+            continue
+
+        for step in found:
+            for host in apply_git_step(remotes, step):
+                egress.setdefault(index, []).append(Egress(host, True, command.raw))
+
+        steps.extend(found)
+
+    return tuple(steps)
 
 
 @functools.lru_cache(maxsize=4096)
@@ -1649,7 +1814,7 @@ def facts(command_line: str) -> Facts:
         if (reached):
             egress[index] = reached
 
-    _remotes_pushed(commands, egress)
+    git_steps = _git_steps(commands, egress)
     (writes, registrations, flags) = _agent_configuration(commands)
     flows = _flows(commands, reads, egress)
     flowing = {host for (_, host, _) in flows}
@@ -1668,4 +1833,5 @@ def facts(command_line: str) -> Facts:
                  mcp_registrations=registrations,
                  guardrail_flags=flags,
                  programs=frozenset(command.program for command in commands if command.program),
-                 uncertain=any(command.uncertain for command in commands))
+                 uncertain=any(command.uncertain for command in commands),
+                 git_steps=git_steps)

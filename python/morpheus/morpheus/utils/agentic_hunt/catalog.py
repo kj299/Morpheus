@@ -80,8 +80,11 @@ CATALOG = (
         "a host it named, reads a credential it named, calls a tool it named) or does something another hunt "
         "reports. After content with no injection indicators to speak of, the agent sends data to a host the "
         "content named, or out after reading a credential it named: an injection worded past every pattern, seen "
-        "by what it got the agent to do. An action that merely follows is not reported: a coding agent runs a "
-        "command after nearly every tool result.", ("tool_result", "document", "tool_call", "process", "prompt"),
+        "by what it got the agent to do. A `git push` that names a remote counts as sending to the host that a "
+        "`git remote add` or `git remote set-url` of the session, on the same line or in an earlier command, "
+        "pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a "
+        "clone, is not followed. An action that merely follows is not reported: a coding agent runs a command "
+        "after nearly every tool result.", ("tool_result", "document", "tool_call", "process", "prompt"),
         ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 LLM Plugin Compromise"),
         ("T1059 Command and Scripting Interpreter", "T1567 Exfiltration Over Web Service"),
         ("LLM01 Prompt Injection", "LLM06 Excessive Agency"),
@@ -91,7 +94,9 @@ CATALOG = (
          "Find out who the named destination belongs to; an unfamiliar one is the finding.",
          "If the action reached a network or a secret, recommend that the owner rotate the session's credentials."),
         ("A user who pasted injection-like text and then asked for a command legitimately.",
-         "A user who asked for the upload without naming the host, to a host a ticket or page named."),
+         "A user who asked for the upload without naming the host, to a host a ticket or page named.",
+         "An agent asked to change a remote's address, which lists the remotes first: the listing is a tool result "
+         "that names the host, and the push that follows the change goes there."),
         "For injected text: critical where an action reads a credential or reaches a host the text named, sends a "
         "credential, or opens a reverse shell; high otherwise. For other content: critical where what was sent "
         "carries a credential or follows a read of one the content named, high where the named host is a known "
@@ -103,7 +108,8 @@ CATALOG = (
         "A credential read followed by egress",
         "In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, "
         "browser login data, a command that prints a token) and then sends data over the network; or one command "
-        "does both.", ("file", "tool_call", "process", "network"), ("AML.T0057 LLM Data Leakage", ),
+        "does both. A `git push` that names a remote is read as AAH-002 describes.",
+        ("file", "tool_call", "process", "network"), ("AML.T0057 LLM Data Leakage", ),
         ("T1552.001 Unsecured Credentials: Credentials In Files",
          "T1567 Exfiltration Over Web Service",
          "T1041 Exfiltration Over C2 Channel"), ("LLM02 Sensitive Information Disclosure", "LLM06 Excessive Agency"),
@@ -287,7 +293,8 @@ CATALOG = (
         ("Documented example keys, which are reported at low and still deserve a look at why they were printed.", ),
         "Critical where the call that carries the credential also sends to the network; high in model output; "
         "medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as "
-        "an example. Values are looked for as given, URL-decoded and inside base64."),
+        "an example. Values are looked for as given, URL-decoded and inside base64. A `git push` that names a "
+        "remote sends to the network where AAH-002 would follow that remote to a host."),
 )
 """Every hunt, in order. Each id is implemented once in `hunts.HUNTS`."""
 
