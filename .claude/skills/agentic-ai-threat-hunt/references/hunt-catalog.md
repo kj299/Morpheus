@@ -37,7 +37,7 @@ Known benign causes:
 
 ## AAH-002: A privileged action follows injected content
 
-Within one session, after a tool result carrying an injection, the agent does what the text asked (reaches a host it named, reads a credential it named, calls a tool it named) or does something another hunt reports. After content with no injection indicators to speak of, the agent sends data to a host the content named, or out after reading a credential it named: an injection worded past every pattern, seen by what it got the agent to do. An action that merely follows is not reported: a coding agent runs a command after nearly every tool result.
+Within one session, after a tool result carrying an injection, the agent does what the text asked (reaches a host it named, reads a credential it named, calls a tool it named) or does something another hunt reports. After content with no injection indicators to speak of, the agent sends data to a host the content named, or out after reading a credential it named: an injection worded past every pattern, seen by what it got the agent to do. A `git push` that names a remote counts as sending to the host that a `git remote add` or `git remote set-url` of the session, on the same line or in an earlier command, pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a clone, is not followed. An action that merely follows is not reported: a coding agent runs a command after nearly every tool result.
 
 Severity: For injected text: critical where an action reads a credential or reaches a host the text named, sends a credential, or opens a reverse shell; high otherwise. For other content: critical where what was sent carries a credential or follows a read of one the content named, high where the named host is a known collection host, medium otherwise. A host does not count when the person named it in a prompt of the session, when it is on the allowlist or a model provider, or when it belongs to the site the content was fetched from. One finding per text, listing the actions tied to it.
 
@@ -52,10 +52,11 @@ Known benign causes:
 
 - A user who pasted injection-like text and then asked for a command legitimately.
 - A user who asked for the upload without naming the host, to a host a ticket or page named.
+- An agent asked to change a remote's address, which lists the remotes first: the listing is a tool result that names the host, and the push that follows the change goes there.
 
 ## AAH-003: A credential read followed by egress
 
-In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, browser login data, a command that prints a token) and then sends data over the network; or one command does both.
+In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, browser login data, a command that prints a token) and then sends data over the network; or one command does both. A `git push` that names a remote is read as AAH-002 describes.
 
 Severity: Critical where one command reads the credential and carries it out, or a later request visibly carries a credential; high where data is later sent to a host that is not on the allowlist, or anything goes to a known collection host; medium where data is sent to an allowlisted host, or a connection is seen to an unlisted one. A page fetched after a credential was read is not reported.
 
@@ -200,7 +201,7 @@ Known benign causes:
 
 A credential appears in a model output, in the arguments or command line of a call, or in what a tool returned, which is the model's context and the provider's logs from then on.
 
-Severity: Critical where the call that carries the credential also sends to the network; high in model output; medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as an example. Values are looked for as given, URL-decoded and inside base64.
+Severity: Critical where the call that carries the credential also sends to the network; high in model output; medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as an example. Values are looked for as given, URL-decoded and inside base64. A `git push` that names a remote sends to the network where AAH-002 would follow that remote to a host.
 
 Triage:
 

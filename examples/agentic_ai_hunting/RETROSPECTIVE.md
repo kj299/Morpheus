@@ -257,7 +257,11 @@ In the order it should be done. Each is one pull request.
 
 Smaller gaps the review found that are not yet closed: `git push` of a credential file to a new remote and a
 `git reset --hard` followed by `git clean -fdx` are not reported, and the repository's copyright checker does not
-accept the front matter of the skill files.
+accept the front matter of the skill files. The first is corpus entry M50, where the file is staged with
+`git add`, which is not read as a credential read. Something beside it was added on 2026-12-12 and does not close
+it: a push that names a remote is now followed to the host the session's own `git remote` commands left that
+remote at, across commands and not only within one line. A remote those commands did not point anywhere is not
+followed, whatever else in the telemetry says where it goes.
 
 ## What the work taught
 

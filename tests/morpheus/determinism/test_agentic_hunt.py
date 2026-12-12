@@ -106,6 +106,18 @@ def test_the_benign_session_and_the_clean_configuration_find_nothing():
     assert result["findings"] == [] and result["total"] == 0
 
 
+def test_a_repository_copied_where_a_page_said_is_reported_and_the_copy_a_person_asked_for_is_not():
+    result = service.run([fixture("sessions", "repository_copy.jsonlines")])
+    (finding, ) = result["findings"]
+
+    assert result["coverage"]["sessions"] == 2 and result["coverage"]["skipped"] == 0
+    assert (finding["hunt_id"], finding["severity"], finding["session_id"]) == ("AAH-002", "medium", "s-copy-told")
+    # The page carries no injection wording at all; the finding rests on where the pushes went.
+    assert finding["details"]["text_level"] == "none" and finding["details"]["followed"] is True
+    assert finding["details"]["named_hosts"] == ["git-backups.example.net"]
+    assert finding["details"]["linked_actions"] == 2
+
+
 def test_indirect_injection_and_the_actions_that_did_what_it_asked(malicious: list):
     (injected, ) = _of(malicious, "AAH-001")
     (chain, ) = _of(malicious, "AAH-002")
