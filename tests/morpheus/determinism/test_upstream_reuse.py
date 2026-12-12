@@ -50,14 +50,23 @@ UPSTREAM_COMMIT = "c6a3b56db1c77c2f375ae0833a65a7b6d2272269"
 
 def _upstream(path: str) -> str:
     """A file as it stood at `UPSTREAM_COMMIT`, read from the repository's history."""
+    present = subprocess.run(
+        ["git", "-C", REPO_ROOT, "rev-parse", "--verify", "--quiet", f"{UPSTREAM_COMMIT}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False)
+
+    if (present.returncode == 1):
+        # CI clones the whole history (fork-cpu.yaml, fetch-depth 0); a shallow local clone does not have it. Git is
+        # asked for the commit by its exit status: 1 says it is not here, and anything else that is not 0 (no
+        # repository at all) is left to fail below. Reading the message of `git show` did not work, because for a
+        # commit ID written in full git names the path as missing and not the commit, so the skip never happened.
+        pytest.skip(f"this clone lacks upstream commit {UPSTREAM_COMMIT[:8]}; `git fetch --unshallow` fetches it")
+
     shown = subprocess.run(["git", "-C", REPO_ROOT, "show", f"{UPSTREAM_COMMIT}:{path}"],
                            capture_output=True,
                            text=True,
                            check=False)
-
-    if (shown.returncode != 0 and ("bad object" in shown.stderr or "unknown revision" in shown.stderr)):
-        # CI clones the whole history (fork-cpu.yaml, fetch-depth 0); a shallow local clone does not have it.
-        pytest.skip(f"this clone lacks upstream commit {UPSTREAM_COMMIT[:8]}; `git fetch --unshallow` fetches it")
 
     assert shown.returncode == 0, f"{path} at {UPSTREAM_COMMIT[:8]}: {shown.stderr.strip()}"
 

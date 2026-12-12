@@ -47,7 +47,7 @@ QUOTED_RUN = re.compile(r"[^\"\\$`]+")
 RESERVED_PREFIXES = frozenset(["do", "then", "else", "elif", "if", "while", "until", "!", "{", "("])
 GLOBAL_VALUE_OPTIONS = {
     "git":
-        frozenset(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]),
+        frozenset(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]),
     "aws":
         frozenset([
             "--profile",
