@@ -306,6 +306,10 @@ checkout of this repository, by `scripts/export_behaviors.py --refresh-morpheus`
 repository's tests compare the two only when `MORPHEUS_DIR` names a checkout. After changing a hunt here, take the
 snapshot again there.
 
+The `agentic-detection-engineering` skill carries the same guidance for an agent, in
+[a reference](../../.claude/skills/agentic-detection-engineering/references/portable-behavior-list.md) on what a
+record carries, when to use it, and how far to trust it.
+
 ## The MCP server
 
 ```bash

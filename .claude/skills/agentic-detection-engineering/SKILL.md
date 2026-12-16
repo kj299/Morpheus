@@ -17,6 +17,11 @@ Where the telemetry already flows through a Morpheus pipeline, `AgenticHuntStage
 stream, with no port to keep in step; its output columns can feed the SIEM directly. Prefer it to a port when
 the pipeline exists.
 
+For a platform `queries/` does not cover, or an organization that runs none of this package's tools, `kj299/siem_fun`
+publishes these hunts in a portable list of behaviors, beside the detections it writes for an attacker's agent seen
+from outside. [The portable behavior list](references/portable-behavior-list.md) says what a record carries, when to
+use one, and how far to trust it.
+
 The Python engine is the reference implementation. A query that disagrees with `hunt.py` on the fixtures is the one
 that is wrong. The ports were written against the engine's first version, which matched command lines as text; the
 engine now reads them as a shell does and grades severity by what a command touches, so expect a port to be noisier
