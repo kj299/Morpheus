@@ -66,6 +66,8 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
 5. **Pivot.** For each confirmed finding, search the same indicator across other sessions and hosts: the same tool
    result source, MCP server, destination host, identity or command shape.
 6. **Report** (template below). If the hunt should become a detection, hand it to `agentic-detection-engineering`.
+   When a finding needs a second source, that skill's reference on the portable behavior list shows how to find the
+   detections in web, proxy, authentication and cloud logs that share the finding's ATT&CK techniques.
 
 ## The hunts
 
