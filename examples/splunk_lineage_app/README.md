@@ -438,6 +438,24 @@ at search time and every query silently matches nothing. Seed test events with a
 (`| eval _raw=json_object(...)`) including an `event_time` field, exactly as the Morpheus pipeline
 emits them.
 
+## Agentic-intrusion rules built on this app
+
+[kj299/siem_fun](https://github.com/kj299/siem_fun) ships four saved searches that read this app's
+sourcetypes and add rules for machine-speed intrusions by AI agents. They are in
+[`splunk-morpheus-native.conf`](https://github.com/kj299/siem_fun/blob/main/examples/agentic-ai-attacks/splunk-morpheus-native.conf):
+
+| Search | Reads | Built on |
+| --- | --- | --- |
+| `R-D-AGT-001-M` | `morpheus:score:l7` | R-D-L7-005, plus a non-browser user-agent family |
+| `R-B-AGT-002-M` | `morpheus:score:l3` | R-B-L3-002's regularity, without its size condition |
+| `R-B-AGT-005-M` | `morpheus:score:l7` | R-B-L7-004, narrowed to web-server parents |
+| `R-C-AGT-003-M` | `morpheus:score:l6` and `morpheus:score:l3` | R-C-002's shape, aimed at large language model APIs |
+
+They write to `behavior_risk`, so "Chain assembly - cross-layer risk" picks them up beside this app's own rules.
+They are not part of this app, and nothing in this repository tests them. `kj299/siem_fun` says every field they read is
+in this app's contract (`python/morpheus/morpheus/utils/siem_sourcetypes.py`), except `dst_port` on layer 3, and
+gives a field check to run before enabling them.
+
 ## Relationship to the design guide
 
 The stanzas here are the normative copies of the fragments quoted in the guide's Part 4. When the

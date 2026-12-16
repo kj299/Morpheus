@@ -272,6 +272,24 @@ working against you. Those hunts are in
 written for Splunk and Microsoft Sentinel, with import instructions of their own. A hunter that watches both sides
 loads both.
 
+Most of those SIEM rules started in this repository, though not in this package. `kj299/siem_fun` built its
+agentic-intrusion rules on the behavioral pipeline of the
+[design guide](../../docs/source/developer_guide/guides/11_predictive_behavioral_analytics_osi.md), and took
+three things from it:
+
+- **How an entity is judged:** against its own baseline, after a warm-up (the `_mature` flags), with first-seen
+  novelty (`ValueNoveltyTracker`), distinct counts in a window (`DistinctWindowTracker`), timing regularity as a
+  coefficient of variation (`ArrivalRegularityTracker`), the user-agent family (`utils/user_agent.py`) and
+  ordered chains over the `behavior_risk` index.
+- **Rules ported one for one:** R-D-L7-005, R-B-L3-002, R-B-L7-004, R-P-L7-010 and R-D-L5-009, and the
+  envelope of `tc7_saas`, rewritten for Splunk CIM data and Sentinel tables.
+- **Four rules that read this repository's output:** they read the per-layer score sourcetypes of the
+  [Splunk app](../splunk_lineage_app/README.md) and write to `behavior_risk`.
+
+The [README of `kj299/siem_fun`](https://github.com/kj299/siem_fun/blob/main/README.md#what-the-hunts-took-from-kj299morpheus)
+lists which rule came from which. None of it came from the hunts in this package, which read a different source
+of data.
+
 ## The MCP server
 
 ```bash
