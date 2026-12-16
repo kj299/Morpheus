@@ -456,6 +456,9 @@ They are not part of this app, and nothing in this repository tests them. `kj299
 in this app's contract (`python/morpheus/morpheus/utils/siem_sourcetypes.py`), except `dst_port` on layer 3, and
 gives a field check to run before enabling them.
 
+The four are also in the [behavior list](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment) that `kj299/siem_fun` publishes as CSV and JSON,
+as records of the kind `morpheus_rule`, beside the rules for estates that do not run this pipeline.
+
 ## Relationship to the design guide
 
 The stanzas here are the normative copies of the fragments quoted in the guide's Part 4. When the

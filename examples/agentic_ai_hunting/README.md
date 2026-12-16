@@ -290,6 +290,22 @@ The [README of `kj299/siem_fun`](https://github.com/kj299/siem_fun/blob/main/REA
 lists which rule came from which. None of it came from the hunts in this package, which read a different source
 of data.
 
+### Both halves as one portable list
+
+`kj299/siem_fun` publishes every behavior both repositories look for, the hunts of this package included, as one
+[CSV file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.csv) and one [JSON file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.json), for an organization that runs neither repository's tools. Each record
+gives the pattern in prose, the log sources it needs named without reference to any product, and its ATT&CK
+IDs. A hunt from this package also carries its ATLAS and OWASP mappings, triage steps and how a finding's severity
+is set, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so a
+team can see which of its agents' records it would need to collect. The
+[porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment) are in that repository's README.
+
+The list holds a snapshot of this package's catalog, and names the commit of this repository it was taken from.
+A change to `morpheus.utils.agentic_hunt.catalog` reaches the list only when the snapshot is taken again, from a
+checkout of this repository, by `scripts/export_behaviors.py --refresh-morpheus` in `kj299/siem_fun`; that
+repository's tests compare the two only when `MORPHEUS_DIR` names a checkout. After changing a hunt here, take the
+snapshot again there.
+
 ## The MCP server
 
 ```bash
