@@ -68,7 +68,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
 | AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file | MCP client configuration |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes | `auth` |
-| AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process` |
+| AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process`, `file` |
 | AAH-011 | Agents writing their own permissions, MCP servers or instructions; approvals turned off | `file`, `tool_call`, `process` |
 | AAH-012 | Credentials in model output, in arguments or command lines, or in tool output | `model_output`, `tool_call`, `tool_result`, `process` |
 
@@ -272,8 +272,8 @@ working against you. Those hunts are in
 written for Splunk and Microsoft Sentinel, with import instructions of their own. A hunter that watches both sides
 loads both.
 
-Most of those SIEM rules started in this repository, though not in this package. `kj299/siem_fun` built its
-agentic-intrusion rules on the behavioral pipeline of the
+Some of those SIEM rules started in this repository, though not in this package. `kj299/siem_fun` built the
+rules its README names on the behavioral pipeline of the
 [design guide](../../docs/source/developer_guide/guides/11_predictive_behavioral_analytics_osi.md), and took
 three things from it:
 
@@ -292,13 +292,16 @@ of data.
 
 ### Both halves as one portable list
 
-`kj299/siem_fun` publishes every behavior both repositories look for, the hunts of this package included, as one
-[CSV file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.csv) and one [JSON file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.json), for an organization that runs neither repository's tools. Each record
-gives the pattern in prose, the log sources it needs named without reference to any product, and its ATT&CK
-IDs. A hunt from this package also carries its ATLAS and OWASP mappings, triage steps and how a finding's severity
-is set, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so a
-team can see which of its agents' records it would need to collect. The
-[porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment) are in that repository's README.
+`kj299/siem_fun` publishes every behavior its agentic pack looks for, with the hunts of this package, as one
+[CSV file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.csv) and one
+[JSON file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.json), for an
+organization that runs neither repository's tools. Each record gives the pattern in prose, the log sources it needs
+(named by what the log is, not by a product's table name), and its ATT&CK IDs where it has any. A hunt from this package
+also carries its OWASP mapping and triage steps, and its ATLAS mapping and how a finding's severity is set where the
+catalog gives them, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so
+a team can see which of its agents' records it would need to collect. The
+[porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment)
+are in that repository's README.
 
 The list holds a snapshot of this package's catalog, and names the commit of this repository it was taken from.
 A change to `morpheus.utils.agentic_hunt.catalog` reaches the list only when the snapshot is taken again, from a
