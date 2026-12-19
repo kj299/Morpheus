@@ -296,10 +296,10 @@ of data.
 [CSV file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.csv) and one
 [JSON file](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.json), for an
 organization that runs neither repository's tools. Each record gives the pattern in prose, the log sources it needs
-(named by what the log is, not by a SIEM's table), and its ATT&CK IDs where it has any. A hunt from this package also
-carries its OWASP mapping and triage steps, and its ATLAS mapping and how a finding's severity is set where the catalog
-gives them, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so a team
-can see which of its agents' records it would need to collect. The
+(named by what the log is, not by a product's table name), and its ATT&CK IDs where it has any. A hunt from this package
+also carries its OWASP mapping and triage steps, and its ATLAS mapping and how a finding's severity is set where the
+catalog gives them, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so
+a team can see which of its agents' records it would need to collect. The
 [porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment)
 are in that repository's README.
 
