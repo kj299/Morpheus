@@ -17,7 +17,7 @@ are in that repository's README.
 | List field | What it carries from this package |
 | --- | --- |
 | `description` | The hunt's hypothesis. |
-| `data_sources` | The event types the hunt reads, named as log sources a team can recognize, such as `agent tool calls`, `MCP tool listings` and `endpoint process events (EDR or Sysmon)`. |
+| `data_sources` | The event types the hunt reads, named as log sources a team can recognize, such as agent tool calls, MCP tool listings and endpoint process events. The values are longer than these words (`endpoint process events (EDR or Sysmon)`, for one), so match on a part of the text. |
 | `attack_techniques`, `atlas`, `owasp_llm` | The catalog's ATT&CK, ATLAS and OWASP Top 10 for LLM Applications mappings. In the JSON, the last two are `agent_hunt.atlas` and `agent_hunt.owasp`. |
 | `severity`, `grading` | The default severity and how a finding's severity is set. |
 | `triage`, `false_positive_risk` | The triage steps and the known benign causes (`agent_hunt.false_positives` in the JSON). |

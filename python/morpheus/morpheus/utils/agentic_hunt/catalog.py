@@ -132,16 +132,19 @@ CATALOG = (
         ("T1059.004 Command and Scripting Interpreter: Unix Shell",
          "T1105 Ingress Tool Transfer",
          "T1027 Obfuscated Files or Information",
-         "T1546.004 Unix Shell Configuration Modification",
+         "T1546.004 Event Triggered Execution: Unix Shell Configuration Modification",
          "T1053.003 Scheduled Task/Job: Cron",
          "T1053.002 Scheduled Task/Job: At",
          "T1037 Boot or Logon Initialization Scripts",
          "T1547 Boot or Logon Autostart Execution",
          "T1546 Event Triggered Execution",
          "T1543 Create or Modify System Process",
+         "T1098.004 Account Manipulation: SSH Authorized Keys",
+         "T1574.006 Hijack Execution Flow: Dynamic Linker Hijacking",
+         "T1556.002 Modify Authentication Process: Password Filter DLL",
          "T1197 BITS Jobs",
          "T1564 Hide Artifacts",
-         "T1070.003 Clear Command History"), ("LLM06 Excessive Agency", ),
+         "T1070.003 Indicator Removal: Clear Command History"), ("LLM06 Excessive Agency", ),
         "high",
         ("Pull the full command line and the agent prompt or tool result that preceded it.",
          "Record the address of whatever was downloaded and hand it to malware analysis; do not fetch it from the "
@@ -172,7 +175,8 @@ CATALOG = (
         "same is looked for in everything else a server writes for the model to read as guidance: the "
         "`instructions` it returns from `initialize`, and its prompts and resources as it lists them.",
         ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", "AML.T0051.001 LLM Prompt Injection: Indirect"),
-        ("T1195.002 Compromise Software Supply Chain", ), ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
+        ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
         "high",
         ("Record the server's package, version and source, and who added it to the client configuration.",
          "Search other sessions and hosts for the same server and tool name.",
@@ -189,7 +193,8 @@ CATALOG = (
         "MCP tool shadowing",
         "Two servers in one session offer a tool of the same name, or one server's description steers how the model "
         "uses another server's tool, so a malicious server intercepts or rewrites a trusted one.", ("tool_manifest", ),
-        ("AML.T0053 LLM Plugin Compromise", ), ("T1195.002 Compromise Software Supply Chain", ),
+        ("AML.T0053 LLM Plugin Compromise", ),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
         ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "high",
         ("List which server answered each call to the shadowed name.",
@@ -206,7 +211,7 @@ CATALOG = (
         "instructions when the new text carries an injection indicator, since instructions may name the person "
         "signed in and so differ from one person to the next. Resources are not compared: a resource list is "
         "data.", ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", ),
-        ("T1195.002 Compromise Software Supply Chain", ), ("LLM03 Supply Chain", ),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ), ("LLM03 Supply Chain", ),
         "medium",
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
          "Match the change to a release of the server; an unannounced change is the finding."),
@@ -216,11 +221,11 @@ CATALOG = (
         "Risky MCP server configuration",
         "An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks "
         "to a remote server in plaintext, writes credentials into the file, grants a filesystem server the "
-        "whole disk, or names a package one edit away from a well-known one. A launch line is read through the "
+        "whole disk, or names a package one or two edits away from a well-known one. A launch line is read through the "
         "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
         "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ), ("AML.T0010 ML Supply Chain Compromise", ),
-        ("T1195.002 Compromise Software Supply Chain", "T1552.001 Unsecured Credentials: Credentials In Files"),
-        ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
+         "T1552.001 Unsecured Credentials: Credentials In Files"), ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "medium",
         ("Recommend pinning each server to a version or digest, and record who owns it.",
          "Recommend moving credentials written into the file to the client's secret store and rotating them."),

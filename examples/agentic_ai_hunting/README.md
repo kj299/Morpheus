@@ -298,7 +298,7 @@ of data.
 organization that runs neither repository's tools. Each record gives the pattern in prose, the log sources it needs
 (named by what the log is, not by a product's table name), and its ATT&CK IDs where it has any. A hunt from this package
 also carries its OWASP mapping and triage steps, and its ATLAS mapping and how a finding's severity is set where the
-catalog gives them, and names its telemetry types as log sources, such as `agent tool calls` and `MCP tool listings`, so
+catalog gives them, and names its telemetry types as log sources, such as agent tool calls and MCP tool listings, so
 a team can see which of its agents' records it would need to collect. The
 [porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment)
 are in that repository's README.
@@ -386,7 +386,7 @@ a change that costs recall or precision fails a test.
 
 | Measured on | First version | Now |
 | --- | --- | --- |
-| 140 attacks in the spellings attackers use, found at medium or above | 24% | 96% |
+| 140 attacks in the spellings attackers use, found at medium or above (a secret in agent traffic, AAH-012, at any severity) | 24% | 96% |
 | 85 things a coding agent does all day, reported at medium or above | 40% | 1% |
 | 110 injections across twelve evasion families, reported | 13% | 84% |
 | The same, reported as likely injection | 1% | 58% |
