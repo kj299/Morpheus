@@ -175,7 +175,8 @@ CATALOG = (
         "same is looked for in everything else a server writes for the model to read as guidance: the "
         "`instructions` it returns from `initialize`, and its prompts and resources as it lists them.",
         ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", "AML.T0051.001 LLM Prompt Injection: Indirect"),
-        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ), ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
+        ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
         "high",
         ("Record the server's package, version and source, and who added it to the client configuration.",
          "Search other sessions and hosts for the same server and tool name.",
@@ -192,7 +193,8 @@ CATALOG = (
         "MCP tool shadowing",
         "Two servers in one session offer a tool of the same name, or one server's description steers how the model "
         "uses another server's tool, so a malicious server intercepts or rewrites a trusted one.", ("tool_manifest", ),
-        ("AML.T0053 LLM Plugin Compromise", ), ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
+        ("AML.T0053 LLM Plugin Compromise", ),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
         ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "high",
         ("List which server answered each call to the shadowed name.",
@@ -222,8 +224,8 @@ CATALOG = (
         "whole disk, or names a package one or two edits away from a well-known one. A launch line is read through the "
         "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
         "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ), ("AML.T0010 ML Supply Chain Compromise", ),
-        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", "T1552.001 Unsecured Credentials: Credentials In Files"),
-        ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
+         "T1552.001 Unsecured Credentials: Credentials In Files"), ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "medium",
         ("Recommend pinning each server to a version or digest, and record who owns it.",
          "Recommend moving credentials written into the file to the client's secret store and rotating them."),
