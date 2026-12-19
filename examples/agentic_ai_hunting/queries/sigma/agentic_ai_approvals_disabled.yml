@@ -5,7 +5,7 @@ id: 72b30bc4-7e8f-4912-9d1d-93ec6fa5caaa
 status: experimental
 description: >-
     An AI coding agent is launched with the flag that skips its permission prompts or sandbox.
-    The list is the flags commands.py treats as approvals off for any program, and the option
+    The list is the flags commands.py treats as approvals off, for any program or for one agent CLI, and the option
     values it reads for agent CLIs, each read from its vendor's CLI reference on 2026-12-06.
     Hunt AAH-011 of examples/agentic_ai_hunting.
 references:

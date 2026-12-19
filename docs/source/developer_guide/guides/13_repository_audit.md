@@ -118,7 +118,8 @@ the command analysis, the two labelled corpus files, their test and the retrospe
 check of 2026-11-29 added (its labelled chain sessions) and the one the MCP surfaces item of 2026-12-04 added
 (the MCP audit's labelled corpus) and the one the persistence names of 2026-12-10 added (an attack tool's own
 persistence commands, each with what AAH-004 names it) and the one the Git remote work of 2026-12-12 added (two
-sessions in which a repository is copied to another server), less
+sessions in which a repository is copied to another server) and the one the behavior list of 2026-12-16 added (the
+detection skill's reference to the downloadable list), less
 the 1,519 files removed since: three under ruling D5, and 224 in the language-model part of D1, 48 in its DOCA part and 384 in its
 security-examples part, all on 2026-10-24, and, on 2026-10-25, 96 in its digital fingerprinting part, 120 under
 ruling D7, 331 under ruling D2, 59 under ruling D6 and 132 under ruling D4, and the thirteen golden drivers section

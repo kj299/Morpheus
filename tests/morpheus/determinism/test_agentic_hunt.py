@@ -1135,3 +1135,43 @@ def test_the_repository_registers_the_server_and_passes_its_own_audit():
 
     assert os.path.isfile(os.path.join(REPO_ROOT, *server["args"][0].split("/")))
     assert service.audit_config(path)["findings"] == []
+
+
+def test_the_catalogue_maps_every_technique_a_command_finding_names():
+    """A finding's `details.techniques` and AAH-004's ATT&CK mapping are typed in two files.
+
+    Three persistence names (an SSH authorized key, the linker preload file, an LSA notification package) carried a
+    technique whose family the catalogue did not list, so the mapping a reader exports was short of what the hunt
+    reports. A sub-technique is covered by its own ID or by its parent's.
+    """
+    source = os.path.join(os.path.dirname(commands.__file__), "commands.py")
+
+    with open(source, encoding="utf-8") as handle:
+        emitted = set(re.findall(r'"(T\d{4}(?:\.\d{3})?)"', handle.read()))
+
+    listed = {entry.split(" ", 1)[0] for hunt in catalog.CATALOG for entry in hunt.attack}
+    listed_parents = {identifier.split(".")[0] for identifier in listed}
+
+    assert emitted, "no technique was read from commands.py"
+    assert sorted(i for i in emitted if i not in listed and i.split(".")[0] not in listed_parents) == []
+
+
+@pytest.mark.parametrize("name, pattern",
+                         [("splunk.spl", r'\| eval severity=if\(pattern="(\w+)", "critical", "high"\)'),
+                          ("kql.kql", r'\| extend Severity = iff\(Pattern == "(\w+)", "critical", "high"\)')])
+def test_the_ports_grade_a_risky_command_as_the_engine_does(name: str, pattern: str):
+    """Both ports called download-and-run critical while the catalogue, the engine and the Sigma rule said high."""
+    with open(os.path.join(HUNTING, "queries", name), encoding="utf-8") as handle:
+        graded = re.findall(pattern, handle.read())
+
+    assert graded == [risk for (risk, severity) in hunts.RISK_SEVERITY.items() if severity == "critical"]
+
+
+def test_the_catalogue_states_the_typosquat_distance_the_audit_uses():
+    """The catalogue said one edit while the audit reported one or two."""
+    package = "@modelcontextprotocol/server-filesyztex"
+    assert mcp_audit.edit_distance(package, "@modelcontextprotocol/server-filesystem") == 2
+
+    checks = {finding["check"] for finding in mcp_audit.audit_server("x", {"command": "npx", "args": ["-y", package + "@1.0.0"]})}
+    assert "typosquat_candidate" in checks
+    assert "one or two edits away" in catalog.BY_ID["AAH-008"].hypothesis

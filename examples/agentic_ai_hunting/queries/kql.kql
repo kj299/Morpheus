@@ -6,7 +6,7 @@
 // Hunts an endpoint sensor can see (AAH-003, AAH-004, AAH-010, AAH-011) read Microsoft Defender XDR's Device*
 // tables, attributing a process to an agent by its parent's name or command line. The rest read AgentTelemetry_CL,
 // a custom Sentinel table holding the normalized agent event schema with each section (args, process, file,
-// network, auth, tools) as a dynamic column. Tune AgentImages and the allow lists before relying on a result.
+// network, auth, tools) as a dynamic column, except AAH-008, which reads client configurations from AgentConfig_CL. Tune AgentImages and the allow lists before relying on a result.
 
 // AAH-004 Risky commands from an agent's process tree
 let AgentImages = dynamic(["claude", "claude.exe", "cursor", "Cursor.exe", "codex", "codex.exe", "windsurf", "Windsurf.exe", "aider", "gemini", "cline"]);
@@ -55,7 +55,7 @@ DeviceProcessEvents
     ProcessCommandLine matches regex @"(?is)(\x5csystem32\x5c(sethc|utilman|narrator|osk|magnify)\.exe\x5c?['\x22]\s.*(copy|move)-item\s[^\n]*\$\w+|(copy|move)-item\s[^\n]*\x5csystem32\x5c(sethc|utilman|narrator|osk|magnify)\.exe\x5c?['\x22]?(\s+-\w+)*\s*($|\n))", "accessibility_feature_persistence",
     "")
 | where isnotempty(Pattern)
-| extend Severity = iff(Pattern in ("reverse_shell", "download_and_execute"), "critical", "high")
+| extend Severity = iff(Pattern == "reverse_shell", "critical", "high")
 | project Timestamp, DeviceName, AccountName, Pattern, Severity, ProcessCommandLine, InitiatingProcessCommandLine
 
 // AAH-003 A credential read followed by egress (Defender does not log file reads, so the read is a command line)

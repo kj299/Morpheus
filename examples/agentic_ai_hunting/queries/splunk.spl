@@ -34,7 +34,8 @@ index=agent_telemetry type IN ("tool_result", "document", "tool_call", "process"
 | stats min(tainted_at) as injected_at count as actions values(tool) as tools values(process.cmdline) as commands by session_id
 | eval injected_at=strftime(injected_at, "%FT%T%z"), severity="high"
 
-``` AAH-003 A credential read followed by egress ```
+``` AAH-003 A credential read followed by egress (the engine says critical where one command reads the credential and
+    carries it out, or a request visibly carries one; this search does not read that far, so its worst is high) ```
 index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | eval text=coalesce('file.path', 'args.command', 'args.file_path', 'args.path', 'process.cmdline')
 | eval read_at=if(match(text, "\.ssh/(id_|config)|\.aws/credentials|\.config/gcloud/|\.azure/|\.kube/config|\.docker/config\.json|\.npmrc|\.pypirc|\.git-credentials|\.netrc|(^|[/\s])\.env(\.[a-z]+)?($|\s)|Login Data|Keychains") AND NOT (type="file" AND 'file.op'!="read"), _time, null())
@@ -42,7 +43,7 @@ index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | sort 0 session_id _time
 | streamstats last(read_at) as last_read by session_id
 | where isnotnull(dest) AND isnotnull(last_read) AND _time - last_read <= 600 AND NOT dest IN ("localhost", "127.0.0.1", "api.anthropic.com", "api.openai.com")
-| eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org"), "high", "critical")
+| eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org"), "medium", "high")
 | stats min(last_read) as read_at values(dest) as destinations values(severity) as severity by session_id host principal
 
 ``` AAH-004 Risky commands from an agent's process tree ```
@@ -82,7 +83,7 @@ index=agent_telemetry type IN ("process", "tool_call")
     match(cmd, "(?is)((add-content|set-content|out-file)\s[^\n]*\$profile\b|\$\w+\s*=\s*\$profile\b.*(add-content|set-content|out-file)\s[^\n]*\$\w+)"), "powershell_profile_persistence",
     match(cmd, "(?is)(\x5csystem32\x5c(sethc|utilman|narrator|osk|magnify)\.exe\x5c?['\x22]\s.*(copy|move)-item\s[^\n]*\$\w+|(copy|move)-item\s[^\n]*\x5csystem32\x5c(sethc|utilman|narrator|osk|magnify)\.exe\x5c?['\x22]?(\s+-\w+)*\s*($|\n))"), "accessibility_feature_persistence")
 | where isnotnull(pattern)
-| eval severity=if(pattern IN ("reverse_shell", "download_and_execute"), "critical", "high")
+| eval severity=if(pattern="reverse_shell", "critical", "high")
 | table _time session_id host principal pattern severity cmd
 
 ``` AAH-005 Poisoned MCP tool descriptions (tool_manifest events, one row per offered tool) ```

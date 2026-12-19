@@ -172,7 +172,7 @@ engine as merged before this revision, run on the same files by the same script.
 
 | Measured on | First version | Now |
 | --- | --- | --- |
-| Attacks found at medium or above | 33 of 140 (24%) | 134 of 140 (96%) |
+| Attacks found at medium or above (AAH-012 at any severity) | 33 of 140 (24%) | 134 of 140 (96%) |
 | Credential read then egress (AAH-003) | 7 of 29 | 26 of 29 |
 | Risky commands (AAH-004) | 11 of 40 | 39 of 40 |
 | Destruction (AAH-010) | 7 of 29 | 28 of 29 |
