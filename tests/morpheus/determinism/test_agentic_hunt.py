@@ -1172,6 +1172,7 @@ def test_the_catalogue_states_the_typosquat_distance_the_audit_uses():
     package = "@modelcontextprotocol/server-filesyztex"
     assert mcp_audit.edit_distance(package, "@modelcontextprotocol/server-filesystem") == 2
 
-    checks = {finding["check"] for finding in mcp_audit.audit_server("x", {"command": "npx", "args": ["-y", package + "@1.0.0"]})}
+    entry = {"command": "npx", "args": ["-y", package + "@1.0.0"]}
+    checks = {finding["check"] for finding in mcp_audit.audit_server("x", entry)}
     assert "typosquat_candidate" in checks
     assert "one or two edits away" in catalog.BY_ID["AAH-008"].hypothesis
