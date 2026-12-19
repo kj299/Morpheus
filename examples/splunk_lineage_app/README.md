@@ -451,7 +451,8 @@ sourcetypes and add rules for machine-speed intrusions by AI agents. They are in
 | `R-B-AGT-005-M` | `morpheus:score:l7` | R-B-L7-004, narrowed to web-server parents |
 | `R-C-AGT-003-M` | `morpheus:score:l6` and `morpheus:score:l3` | R-C-002's shape, aimed at large language model APIs |
 
-They write to `behavior_risk`, so "Chain assembly - cross-layer risk" picks them up beside this app's own rules.
+They write to `behavior_risk` with the fields "Chain assembly - cross-layer risk" reads from a risk record,
+`lineage_id` among them, so it picks them up beside this app's own rules.
 They are not part of this app, and nothing in this repository tests them. `kj299/siem_fun` says every field they read is
 in this app's contract (`python/morpheus/morpheus/utils/siem_sourcetypes.py`), except `dst_port` on layer 3, and
 gives a field check to run before enabling them.

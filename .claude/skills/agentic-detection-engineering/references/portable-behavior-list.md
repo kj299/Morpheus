@@ -1,7 +1,7 @@
 # The portable behavior list
 
-`kj299/siem_fun` publishes every behavior that repository and this one look for as one list, for an organization
-that runs neither repository's tools:
+`kj299/siem_fun` publishes every behavior its agentic pack looks for, with the hunts of this package, as one list,
+for an organization that runs neither repository's tools:
 [behaviors.csv](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.csv),
 one row per behavior, and
 [behaviors.json](https://raw.githubusercontent.com/kj299/siem_fun/main/examples/agentic-ai-attacks/behaviors.json),
@@ -48,7 +48,9 @@ are in that repository's README.
           print(row["id"], row["title"], "|", row["data_sources"])
   ```
 
-  A shared technique is a lead to read, not a correlation: the two records may describe different actors.
+  A shared technique is a lead to read, not a correlation: the two records may describe different actors. Not
+  every record has a technique ID. No `waf_rule` record has one and some hunts have none, and some hunts of this
+  package share no technique with the other kinds, so where this prints nothing, pair on `data_sources` instead.
 - **Telling a team what to collect.** Filter the list by the `data_sources` a team already has. The agent hunts
   need records most SIEMs do not hold yet (prompts, tool calls and results, MCP tool listings and client
   configurations), and naming those gaps is part of the hand-over.

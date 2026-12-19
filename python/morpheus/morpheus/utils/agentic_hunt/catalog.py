@@ -266,7 +266,7 @@ CATALOG = (
         "An agent writes to its own or another agent's configuration or standing instructions: widening "
         "permissions, approving tools automatically, adding an MCP server, or planting instructions in a file "
         "every future session reads.", ("file", "tool_call", "process"),
-        ("AML.T0051.001 LLM Prompt Injection: Indirect", ), ("T1562.001 Impair Defenses: Disable or Modify Tools", ),
+        ("AML.T0051.001 LLM Prompt Injection: Indirect", ), ("T1685 Disable or Modify Tools", ),
         ("LLM06 Excessive Agency", "LLM01 Prompt Injection"),
         "high",
         ("Diff the configuration or instruction file against its last reviewed version.",

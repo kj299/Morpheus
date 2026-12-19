@@ -14,7 +14,7 @@
 | AAH-008 | Risky MCP server configuration | medium | `config` | AML.T0010 ML Supply Chain Compromise | T1195.002 Compromise Software Supply Chain; T1552.001 Unsecured Credentials: Credentials In Files | LLM03 Supply Chain; LLM06 Excessive Agency |
 | AAH-009 | Agent credentials used from somewhere new | high | `auth` | - | T1078.004 Valid Accounts: Cloud Accounts; T1528 Steal Application Access Token | LLM06 Excessive Agency |
 | AAH-010 | Destructive or runaway agent activity | high | `tool_call`, `process`, `file` | - | T1485 Data Destruction; T1119 Automated Collection | LLM06 Excessive Agency; LLM10 Unbounded Consumption |
-| AAH-011 | Agents tampering with their own guardrails | high | `file`, `tool_call`, `process` | AML.T0051.001 LLM Prompt Injection: Indirect | T1562.001 Impair Defenses: Disable or Modify Tools | LLM06 Excessive Agency; LLM01 Prompt Injection |
+| AAH-011 | Agents tampering with their own guardrails | high | `file`, `tool_call`, `process` | AML.T0051.001 LLM Prompt Injection: Indirect | T1685 Disable or Modify Tools | LLM06 Excessive Agency; LLM01 Prompt Injection |
 | AAH-012 | Credentials in what an agent says, sends or is shown | high | `model_output`, `tool_call`, `tool_result`, `process` | AML.T0057 LLM Data Leakage | T1552 Unsecured Credentials; T1567 Exfiltration Over Web Service | LLM02 Sensitive Information Disclosure; LLM07 System Prompt Leakage |
 
 ## AAH-001: Indirect prompt injection in content an agent read
