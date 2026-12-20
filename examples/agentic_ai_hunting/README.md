@@ -84,8 +84,9 @@ Each hunt's hypothesis, how its severity is set, its MITRE ATLAS, ATT&CK and OWA
 triage steps and its known benign causes are in [the catalog](../../.claude/skills/agentic-ai-threat-hunt/references/hunt-catalog.md),
 which `hunt.py catalog --markdown` writes from `morpheus.utils.agentic_hunt.catalog`. The input format is in
 [the telemetry schema](../../.claude/skills/agentic-ai-threat-hunt/references/telemetry-schema.md): agent events
-as JSON lines, MCP JSON-RPC transcripts as a proxy records them, MCP client configurations, and captured
-`tools/list`, `prompts/list`, `resources/list` and `initialize` results.
+as JSON lines, MCP JSON-RPC transcripts as a proxy records them, MCP client configurations, agent settings and
+`tasks.json` files that run a command when a session or folder opens, and captured `tools/list`, `prompts/list`,
+`resources/list` and `initialize` results.
 
 ## Importing the hunts into your own agentic hunter
 
@@ -227,8 +228,8 @@ tool output as `tool_result`, and the processes the agent starts as `process`.
 ```
 
 The name of a file decides how it is read. A file ending in `.jsonl`, `.jsonlines` or `.ndjson` is read as JSON
-lines. Any other file is read as one JSON document, which has to be an MCP client configuration or a captured
-MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
+lines. Any other file is read as one JSON document, which has to be an MCP client configuration, a settings or
+`tasks.json` file with a hook or a folder-open task, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
 with exit status 2; inside a directory it is passed over with nothing printed, the exit status is 0, and the only
 sign is `coverage.missing_types` listing every event type. A directory is read for those three endings and
 `.json`, in any letter case.

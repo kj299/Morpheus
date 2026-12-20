@@ -109,7 +109,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     run.add_argument("--strict", action="store_true", help="exit 2 if any line or file could not be read")
     run.add_argument("--table", action="store_true", help="print a table rather than JSON")
 
-    audit = commands.add_parser("audit-config", help="audit an MCP client configuration or tool manifest")
+    audit = commands.add_parser(
+        "audit-config",
+        help="audit an MCP client configuration, a file of hooks or folder-open tasks, or a tool manifest")
     audit.add_argument("path")
     audit.add_argument("--baseline", dest="baseline_path")
     audit.add_argument("--fail-on", default="high", choices=catalog.SEVERITIES)

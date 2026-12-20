@@ -19,6 +19,8 @@ The files a hunt is pointed at, sorted by what they are.
   (`events.read_lines`).
 - `.json` holding MCP servers in any of the shapes clients use (`mcp_audit.servers_in`): an MCP client
   configuration.
+- `.json` holding hooks or folder-open tasks (`mcp_audit.startup_commands_in`): agent settings or a `tasks.json`,
+  audited as a configuration is.
 - `.json` holding `tools`, `prompts`, `resources` or `resourceTemplates`: a captured `tools/list`, `prompts/list`
   or `resources/list` result, read as one manifest event per list; and a captured `initialize` result holding
   `instructions`, read as the server's instructions. The server is the document's `server` field (or its
