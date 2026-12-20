@@ -38,10 +38,19 @@ A test that seems not to see your change usually means this step was skipped.
 
 ## The workflow
 
-1. Create a branch from `branch-25.10`.
+1. Create a branch from `main`, the base branch (named `branch-25.10` until 2026-12). Nobody pushes to `main`
+   directly: every change reaches it through a pull request whose three CI jobs (CPU tiers, Docs and lint, C++ build
+   and tests) have passed.
 2. Make the change, with its tests and documentation in the same pull request.
-3. Run the checks below.
-4. Open a pull request against `branch-25.10`. CI runs on every push to it.
+3. Run `python ci/scripts/sync_counts.py`, which rewrites the test, file and verdict counts the documents quote, then
+   run the checks below.
+4. Open a pull request against `main`, as a draft until it is ready. CI runs on the pull request and again on
+   `main` after the merge; a pushed branch with no pull request runs nothing.
+5. After the merge GitHub deletes the branch. Start the next change from a fresh `main`, on a new branch or the same
+   name recreated, never on top of the merged one.
+
+If `main` moves while a pull request is open, merge `main` into the branch. Where the two sides conflict only on a
+count, take either side and run `python ci/scripts/sync_counts.py` again rather than recounting by hand.
 
 Keep a pull request to one subject. A change that regenerates recorded outputs is easier to review when the source
 change and the regenerated files are separate commits.
@@ -123,7 +132,7 @@ python tests/morpheus/determinism/run_golden.py CORPUS tests/morpheus/determinis
 ```
 
 Set `PYTHONHASHSEED=0` for these commands, as the tests do. If the sample events changed, the Splunk app's recorded
-search-head run describes the old events; [the validation notes](https://github.com/kj299/Morpheus/blob/branch-25.10/examples/splunk_lineage_app/validate/VALIDATION.md)
+search-head run describes the old events; [the validation notes](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/validate/VALIDATION.md)
 explain how to run it again.
 
 ## What CI runs
