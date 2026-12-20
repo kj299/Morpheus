@@ -250,9 +250,13 @@ In the order it should be done. Each is one pull request.
    `git` was passed that way; the configuration audit reads a session-start hook in agent settings and a
    folder-open task in `tasks.json`, which a cloned repository can carry, and reports a package release that an
    advisory lists as malicious. Still open: a hook or rule file that arrives by `git pull` is reported only when
-   someone audits the file, since no event says it arrived; a Cursor rule that tells the agent to run a command is
-   text, and the audit does not read it; the list of malicious releases has one entry and is not a feed; and in one scratch test AAH-002 did not tie an instruction planted in
+   someone audits the file, since no event says it arrived; the list of malicious releases has one entry and is not a feed; and in one scratch test AAH-002 did not tie an instruction planted in
    a log field to a later tool call that was not a shell command.
+   A Cursor rule file was listed here as not read. Since 2026-12-20 the audit reads one as text: it reports a
+   command the rule writes out that the engine calls risky or destructive, unless the rule forbids it, and wording
+   that hides something or works against the user. A rule that asks for harm in plain prose, with no command
+   written as code and none of the wording the text scan knows, is not reported; nor are the rule files of other
+   agents (`.windsurfrules`, `AGENTS.md`, `CLAUDE.md`), which the audit does not take by name.
    The SIEM ports were listed here as not reading the `tar` and `git` options. Measured on 2026-12-20, they
    already named the command such an option carries, because they match the command line as text and the command
    is on it. A test now holds the KQL, SPL and Sigma ports to the engine on those lines. Two things were wrong and

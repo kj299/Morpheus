@@ -36,8 +36,9 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    `hunt.py audit-config <path> --table`. Every check names the server and what to change. The same command
    reads a repository's `.claude/settings.json` or `.gemini/settings.json` for hooks and its `.vscode/tasks.json`
    for tasks that run when the folder opens: audit these in a repository before opening it with an agent. The
-   file must be plain JSON; a `tasks.json` with comments is refused, and a Cursor rule file is text for the model,
-   so give it to the prompt-injection triage instead.
+   file must be plain JSON; a `tasks.json` with comments is refused. A Cursor rule file (`.cursorrules`, a `.mdc`
+   file, or a file under `.cursor/rules/`) is read as text by the same command, and a directory is searched for
+   them.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
@@ -62,6 +63,8 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | `known_malicious_release` | The package has a release that a public advisory lists as malicious (one entry today: `zotero-mcp-server` 0.18.1 on PyPI, OSV MAL-2026-21771). High when that release is pinned, medium when the package is not pinned | Pin a clean release, and find which version ran on each machine. The list is not a feed: check packages against OSV |
 | `startup_command` | A Claude Code or Gemini CLI settings file has a session-start hook, or a VS Code `tasks.json` has a task that runs when the folder opens. A repository can carry either, so opening a clone runs the command. High when the command downloads and runs | Read the script it names before trusting the folder; review changes to these files as code |
 | `hook_command` | A hook on another event runs a command without asking; most are formatters and linters | Read it once; nothing to fix when it is yours |
+| `rule_command` | A Cursor rule file writes out a command that downloads and runs, decodes and runs, opens a reverse shell, installs persistence or destroys. A command the rule forbids ("never run ...") is not reported | Remove the command from the rule; find who added it and whether an agent has run it |
+| `rule_injection` | A Cursor rule file hides text from a reader, or tells the model to keep something from the user or to send data somewhere. High when something is hidden or two kinds of evidence agree, medium for one | Read the file as raw bytes, not as the editor shows it; remove the rule and review the sessions that loaded it |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |
 | `download_to_shell` | The launch line runs a script fetched at start-up | Install a reviewed version instead |
 | `plaintext_remote` | An `http://` remote server can be read and rewritten on the network | Use `https://` |

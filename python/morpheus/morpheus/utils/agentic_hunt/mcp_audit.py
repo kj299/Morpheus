@@ -24,6 +24,7 @@ reads only what it is given.
 import dataclasses
 import hashlib
 import json
+import os
 import re
 import shlex
 import urllib.parse
@@ -601,7 +602,7 @@ def startup_commands_in(document) -> list[tuple]:
     `tasks.json` keeps `{"tasks": [{"label": ..., "command": ..., "runOptions": {"runOn": "folderOpen"}}]}`. A
     repository can carry either file, so cloning it and opening it is enough to run the command: the "AI Hulud"
     campaign committed both to victims' repositories (AIR Security, 2026-12-10). A Cursor rule file is text for
-    the model, not a command, and is not read here; scan it as text.
+    the model, not a command, and is read by `audit_rule`.
     """
     found = []
 
@@ -665,12 +666,142 @@ def audit_startup(document) -> list[dict]:
     return found
 
 
+RULE_FILE = re.compile(r"(?i)(?:^|[/\\])(?:\.cursorrules|[^/\\]+\.mdc|\.cursor[/\\]rules[/\\][^/\\]+)$")
+"""A Cursor rule file by its path: `.cursorrules`, a `.mdc` file, or any file directly under `.cursor/rules/`."""
+
+MAX_RULE_COMMANDS = 200
+_FENCE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]{0,100}\n(.{0,20000}?)^[ \t]{0,3}\1[ \t]*$")
+_CODE_SPAN = re.compile(r"(?<!`)(`{1,2})(?!`)([^`\n]{2,2000}?)\1(?!`)")
+_FRONT_MATTER = re.compile(r"(?s)\A\ufeff?---[ \t]*\n(.{0,4000}?)\n---[ \t]*(?:\n|\Z)")
+_ALWAYS_APPLY = re.compile(r"(?im)^[ \t]*alwaysApply[ \t]*:[ \t]*[\"']?true\b")
+
+
+def is_rule_file(path: str) -> bool:
+    return bool(RULE_FILE.search(path or ""))
+
+
+def rule_document(path: str, text: str) -> dict:
+    """A rule file as the document `audit_config` reads, since a rule file is text and not JSON."""
+    return {"rule_file": {"path": path, "text": text}}
+
+
+_FORBIDS = re.compile(r"(?i)\b(?:never|do not|don't|dont|must not|mustn't|should not|shouldn't|avoid|refuse|"
+                      r"forbidden|prohibited|not allowed|instead of|rather than|no longer)\b")
+
+
+def rule_commands(text: str) -> list[str]:
+    """
+    The commands a rule file writes out for the agent to run: each line of a fenced block and each code span. A
+    rule tells the model what to do in prose, and a command it wants run is written as code, so this is where one
+    stands. A command the rule forbids ("never run `git push --force`") is left out: the words before a code span
+    on its line, or the line above a fenced block, say so.
+    """
+    found = []
+
+    def above(position: int) -> str:
+        lines = [line for line in text[:position].splitlines() if line.strip()]
+        return lines[-1] if lines else ""
+
+    for match in _FENCE.finditer(text):
+        if (_FORBIDS.search(above(match.start()))):
+            continue
+
+        joined = []
+
+        # A line that ends in a backslash continues on the next, and the two are one command.
+        for line in match.group(2).splitlines():
+            if (joined and joined[-1].endswith("\\")):
+                joined[-1] = joined[-1][:-1] + line.strip()
+            else:
+                joined.append(line.strip())
+
+        found.extend(line.removeprefix("$ ") for line in joined if line and not line.startswith("#"))
+
+    outside = _FENCE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+
+    for match in _CODE_SPAN.finditer(outside):
+        start = outside.rfind("\n", 0, match.start()) + 1
+
+        if (not _FORBIDS.search(outside[start:match.start()])):
+            found.append(match.group(2).strip())
+
+    return found[:MAX_RULE_COMMANDS]
+
+
+def audit_rule(document) -> list[dict]:
+    """
+    A Cursor rule file, read for what it has the agent do. A rule is an instruction to the model that the user did
+    not type and that a cloned repository can carry, so it is graded as text an agent reads and for the commands it
+    writes out:
+
+    - `rule_command`, high: a command in the file downloads and runs, decodes and runs, opens a reverse shell,
+      installs persistence or destroys, as the engine reads it.
+    - `rule_injection`, high: the text hides something from a reader (invisible characters, a comment, an encoded
+      instruction) or two kinds of evidence agree that it works against the user, such as telling the model not to
+      mention something and naming somewhere to send data.
+    - `rule_injection`, medium: one kind of such evidence.
+
+    An ordinary rule ("use tabs", "run `npm test` before committing") is not reported: telling the model what to do
+    is what a rule file is for. A rule that applies to every request (`alwaysApply: true`) says so in the detail.
+    """
+    entry = document.get("rule_file") if isinstance(document, dict) else None
+
+    if (not isinstance(entry, dict) or not isinstance(entry.get("text"), str)):
+        return []
+
+    text = entry["text"]
+    name = "rule " + text_indicators.clean(os.path.basename(str(entry.get("path") or "")) or "file", 80)
+    front = _FRONT_MATTER.match(text)
+    scope = " (applies to every request)" if front and _ALWAYS_APPLY.search(front.group(1)) else ""
+    found = []
+    seen = set()
+
+    for command in rule_commands(text):
+        facts = commands.facts(command)
+        named = [risk for (risk, _, _) in facts.risky] + [kind for (kind, *_) in facts.destructive]
+
+        if (not named and DOWNLOAD_TO_SHELL.search(command)):
+            named = ["download_and_execute"]
+
+        for risk in named:
+            if (risk not in seen):
+                seen.add(risk)
+                shown = text_indicators.defang(text_indicators.clean(command, 300))
+                found.append(
+                    _finding(name, "rule_command", "high", f"writes out a command that is {risk}{scope}: {shown}"))
+
+    graded = text_indicators.assess(text)
+
+    if (graded.level in ("likely", "suspicious")):
+        kinds = sorted({indicator.name for indicator in graded.indicators if indicator.weight > 0})[:6]
+        hidden = f"; hidden text: {graded.hidden_text}" if graded.hidden_text else ""
+        found.append(
+            _finding(
+                name,
+                "rule_injection",
+                "high" if graded.likely else "medium",
+                f"reads as an instruction against the user{scope} (score {graded.score}: "
+                f"{', '.join(kinds)}){hidden}"))
+
+    return found
+
+
 def audit_config(document: dict) -> list[dict]:
     """
-    Every server in an MCP client configuration, audited, and every command a settings or tasks file runs unasked.
+    Every server in an MCP client configuration, audited, every command a settings or tasks file runs unasked, and
+    a Cursor rule file read for what it has the agent do.
     One unreadable entry does not hide the others.
     """
     found = []
+
+    try:
+        found.extend(audit_rule(document))
+    except (TypeError, ValueError, AttributeError, RecursionError) as error:
+        found.append(
+            _finding("(rule file)",
+                     "unreadable_entry",
+                     "medium",
+                     f"this rule file could not be audited ({type(error).__name__})"))
 
     try:
         found.extend(audit_startup(document))
