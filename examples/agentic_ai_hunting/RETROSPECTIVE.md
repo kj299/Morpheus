@@ -251,9 +251,15 @@ In the order it should be done. Each is one pull request.
    folder-open task in `tasks.json`, which a cloned repository can carry, and reports a package release that an
    advisory lists as malicious. Still open: a hook or rule file that arrives by `git pull` is reported only when
    someone audits the file, since no event says it arrived; a Cursor rule that tells the agent to run a command is
-   text, and the audit does not read it; the list of malicious releases has one entry and is not a feed; the SPL,
-   KQL and Sigma ports do not read the `tar` and `git` options; and in one scratch test AAH-002 did not tie an instruction planted in
+   text, and the audit does not read it; the list of malicious releases has one entry and is not a feed; and in one scratch test AAH-002 did not tie an instruction planted in
    a log field to a later tool call that was not a shell command.
+   The SIEM ports were listed here as not reading the `tar` and `git` options. Measured on 2026-12-20, they
+   already named the command such an option carries, because they match the command line as text and the command
+   is on it. A test now holds the KQL, SPL and Sigma ports to the engine on those lines. Two things were wrong and
+   are fixed: neither port named a crontab installed from a file (`crontab <file>`), and the Sigma rule for a
+   recursive delete missed a target that ends at a closing quote. What remains is what a pattern over text cannot
+   do: the ports also name the same words in a value git does not run (`-c user.name=`) or in a commit message,
+   and they miss a download run through a substitution, which has no pipe to match.
 7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
    flags now, and none has a baseline behind its default.
 8. **Persistence the engine does not name.** Run on sixty commands copied from CyberStrike's two persistence

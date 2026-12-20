@@ -38,7 +38,7 @@ detection:
         - CommandLine|re: 'terraform\s+destroy|pulumi\s+destroy|gh\s+repo\s+delete'
         - CommandLine|re: 'aws\s+s3\s+(rb\b|rm\b.*--recursive)'
         - CommandLine|re: 'kubectl\s+delete\s+(ns|namespace|deployment|pvc|--all)\b'
-        - CommandLine|re: '\brm\s+-[a-z]*r[a-z]*\s+(/|~|\$HOME|\*)(\s|$)'
+        - CommandLine|re: '\brm\s+-[a-z]*r[a-z]*\s+(/|~|\$HOME|\*)(\s|$|[''"])'
     condition: selection_agent and selection_destructive
 falsepositives:
     - Cleanup jobs whose purpose is deletion
