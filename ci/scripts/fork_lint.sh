@@ -20,10 +20,13 @@
 # configuration was written for and reports conventions that configuration never weighed.
 #
 # Usage: ci/scripts/fork_lint.sh [BASE]
-# BASE is what the change is compared with: a branch, a tag or a commit. It defaults to origin/branch-25.10. Run it
-# from the repository's root in the environment ci/scripts/cpu_env/linux-64-cpu.lock describes.
+# BASE is what the change is compared with: a branch, a tag or a commit. It defaults to origin/main, or to
+# origin/branch-25.10 in a clone made before the base branch was renamed. Run it from the repository's root in the
+# environment ci/scripts/cpu_env/linux-64-cpu.lock describes.
 
-BASE="${1:-origin/branch-25.10}"
+DEFAULT_BASE="origin/main"
+git rev-parse --verify --quiet "${DEFAULT_BASE}" > /dev/null || DEFAULT_BASE="origin/branch-25.10"
+BASE="${1:-${DEFAULT_BASE}}"
 REPO_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." &> /dev/null && pwd )"
 
 cd "${REPO_ROOT}" || exit 2

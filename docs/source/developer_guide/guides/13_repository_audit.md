@@ -20,7 +20,7 @@ limitations under the License.
 This document records an audit of every tracked file in the repository, taken on 2026-10-23 at the commit that
 regenerated the real-format fixtures (7cd4bb7e). Each file was asked two questions: **what is its purpose**, and
 **why is it here**. Each then got one verdict on whether it serves the future of the objective the
-[README](https://github.com/kj299/Morpheus/blob/branch-25.10/README.md) states: behavioral analytics across all seven OSI layers, feeding a SIEM, with output
+[README](https://github.com/kj299/Morpheus/blob/main/README.md) states: behavioral analytics across all seven OSI layers, feeding a SIEM, with output
 a detection engineer can reproduce and defend months later.
 
 The answer for most of the repository is that it was never there for this objective. The fork diverged from upstream
@@ -81,7 +81,7 @@ together.
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,096 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,097 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -133,7 +133,7 @@ D4 had kept, once the reuse evidence read the package from upstream history.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 387 |
-| `keep` | 565 |
+| `keep` | 566 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream

@@ -41,8 +41,10 @@ written against the literal year would need somebody to remember to come back an
 this whole file exists because nobody has.
 """
 
+import importlib.util
 import os
 import re
+import sys
 
 import pytest
 
@@ -585,3 +587,24 @@ def test_the_host_paragraph_no_longer_defers_the_tls_and_dns_drift():
     assert re.search(
         r"TLS and DNS columns[^.]*\bcomes next\b",
         text) is None, ("the README still says the daily drift over the TLS and DNS columns comes next; it shipped")
+
+
+def test_the_counts_script_reads_the_counts_these_checks_read(tmp_path, monkeypatch):
+    """`ci/scripts/sync_counts.py` rewrites the stated count from this module's own `count_tests` and `CLAIM`, so a
+    change to either reaches it. Run on a copy of the README with a stale count, it writes the count checked here."""
+    spec = importlib.util.spec_from_file_location("sync_counts",
+                                                  os.path.join(REPO_ROOT, "ci", "scripts", "sync_counts.py"))
+    sync_counts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync_counts)
+    stale = tmp_path / "README.md"
+
+    with open(DOCUMENTS["README"], encoding="utf-8") as handle:
+        stale.write_text(CLAIM.sub(lambda match: match.group(0).replace(match.group(3), "1"), handle.read(), count=1),
+                         encoding="utf-8")
+
+    monkeypatch.setitem(DOCUMENTS, "README", str(stale))
+    monkeypatch.setattr(sync_counts, "_module", lambda name: sys.modules[__name__])
+    edits = sync_counts.test_count_edits()
+
+    assert set(edits) == {str(stale)}
+    assert CLAIM.search(edits[str(stale)]).group(3) == f"{count_tests():,}"

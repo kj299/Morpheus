@@ -49,8 +49,8 @@ body:
     attributes:
       label: Where have you looked?
       placeholder: |
-       https://github.com/kj299/morpheus/blob/branch-25.10/docs/README.md and
-       https://github.com/kj299/morpheus/blob/branch-25.10/README.md
+       https://github.com/kj299/morpheus/blob/main/docs/README.md and
+       https://github.com/kj299/morpheus/blob/main/README.md
 
   - type: checkboxes
     id: terms

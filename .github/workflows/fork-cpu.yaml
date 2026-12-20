@@ -24,13 +24,19 @@
 
 name: Fork CPU tiers
 
+# A change is tested once, as the pull request that carries it, and the base is tested again after every merge. A
+# pushed branch with no pull request runs nothing: open one, as a draft if it is not ready, or run the workflow by
+# hand. Branches were tested on push as well until 2026-12, which ran every job twice on every push to an open pull
+# request, once for the push and once for the pull request, in concurrency groups that never cancelled each other.
+# `branch-*` stays for a release branch cut from `main`, which is the base since it was renamed from branch-25.10.
 on:
   push:
     branches:
+      - main
       - 'branch-*'
-      - 'claude/**'
   pull_request:
     branches:
+      - main
       - 'branch-*'
   workflow_dispatch:
 
@@ -153,7 +159,7 @@ jobs:
 
       - name: Lint the Python the change adds or modifies
         shell: bash -el {0}
-        run: ci/scripts/fork_lint.sh "origin/${{ github.base_ref || 'branch-25.10' }}"
+        run: ci/scripts/fork_lint.sh "origin/${{ github.base_ref || github.ref_name }}"
 
       - name: Check the prose and build the documentation
         if: success() || failure()

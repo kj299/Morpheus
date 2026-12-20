@@ -40,7 +40,7 @@ body:
     id: correction_location
     attributes:
       label: Please provide a link or source to the relevant docs
-      placeholder: "ex: https://github.com/kj299/morpheus/blob/branch-25.10/README.md"
+      placeholder: "ex: https://github.com/kj299/morpheus/blob/main/README.md"
     validations:
       required: true
 
