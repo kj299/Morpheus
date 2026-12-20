@@ -50,6 +50,11 @@ KNOWN_PACKAGES = ("@modelcontextprotocol/server-filesystem",
 """Widely used server packages a typosquat would imitate. Extend it with the servers your organization approves."""
 _KNOWN_LOWER = frozenset(name.lower() for name in KNOWN_PACKAGES)
 
+KNOWN_PYPI_ONLY = frozenset(["mcp-server-fetch", "mcp-server-git", "mcp-server-time", "mcp-server-sqlite"])
+"""The reference servers published on PyPI. Read on 2026-12-20, the same names on npm are other things: two are
+registry placeholders, one has no release, and `mcp-server-sqlite` is an unrelated publisher's package. A launch
+that takes one of these names from npm is not launching the server the name is known for."""
+
 PACKAGE_RUNNERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi"}
 SUBCOMMAND_RUNNERS = {
     ("npm", "exec"): "npx", ("npm", "x"): "npx", ("pnpm", "dlx"): "npx", ("pnpm", "exec"): "npx",
@@ -410,6 +415,15 @@ def audit_server(name: str, entry: dict) -> list[dict]:
 
         if (spec):
             package = _package_name(spec)
+
+            if (ecosystem == "npm" and package.lower() in KNOWN_PYPI_ONLY):
+                found.append(
+                    _finding(
+                        name,
+                        "known_name_other_registry",
+                        "high",
+                        f"{program} takes {text_indicators.defang(package)} from npm; the server known by "
+                        "that name is published on PyPI"))
 
             for known in (KNOWN_PACKAGES if package.lower() not in _KNOWN_LOWER else ()):
                 distance = edit_distance(package.lower(), known.lower())

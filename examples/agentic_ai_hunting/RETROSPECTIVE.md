@@ -235,8 +235,15 @@ In the order it should be done. Each is one pull request.
    benign one.
 5. **SIEM ports generated from the engine.** The SPL, KQL and Sigma ports match command lines as text and have
    drifted. They should be generated from the same tables the engine uses, and tested against the corpus.
-6. **Catalog names.** The ATLAS and ATT&CK technique names were written from the matrices as they stood and have
-   not been checked against the current releases.
+6. **Catalog names.** Done on 2026-12-20 for ATLAS, against data release 2026.11: `AML.T0057` had been withdrawn
+   and two names had changed, and the catalog now uses the techniques ATLAS added for tool poisoning, rug pulls and
+   agent tools in the supply chain. Which technique fits a hunt is this package's reading, not MITRE's. ATT&CK IDs
+   are held to release 20.1 by a test in kj299/siem_fun. The OWASP entries are still the 2025 list; the 2026 list
+   renumbers them.
+6a. **The current MCP revision.** Revision 2026-07-28 drops the `initialize` handshake for `server/discover` and
+   replaces server-initiated sampling with requests carried in a result (`inputRequests`). The readers here know the
+   older shapes only, which servers on earlier revisions still send; a current server's instructions and its
+   requests for a completion have not been tested against them.
 7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
    flags now, and none has a baseline behind its default.
 8. **Persistence the engine does not name.** Run on sixty commands copied from CyberStrike's two persistence

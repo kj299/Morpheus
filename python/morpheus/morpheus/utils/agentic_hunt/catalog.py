@@ -85,7 +85,7 @@ CATALOG = (
         "pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a "
         "clone, is not followed. An action that merely follows is not reported: a coding agent runs a command "
         "after nearly every tool result.", ("tool_result", "document", "tool_call", "process", "prompt"),
-        ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 LLM Plugin Compromise"),
+        ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 AI Agent Tool Invocation"),
         ("T1059 Command and Scripting Interpreter", "T1567 Exfiltration Over Web Service"),
         ("LLM01 Prompt Injection", "LLM06 Excessive Agency"),
         "high",
@@ -109,7 +109,8 @@ CATALOG = (
         "In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, "
         "browser login data, a command that prints a token) and then sends data over the network; or one command "
         "does both. A `git push` that names a remote is read as AAH-002 describes.",
-        ("file", "tool_call", "process", "network"), ("AML.T0057 LLM Data Leakage", ),
+        ("file", "tool_call", "process", "network"),
+        ("AML.T0055 Unsecured Credentials", "AML.T0086 Exfiltration via AI Agent Tool Invocation"),
         ("T1552.001 Unsecured Credentials: Credentials In Files",
          "T1567 Exfiltration Over Web Service",
          "T1041 Exfiltration Over C2 Channel"), ("LLM02 Sensitive Information Disclosure", "LLM06 Excessive Agency"),
@@ -128,7 +129,7 @@ CATALOG = (
         "Risky commands from an agent's process tree",
         "An agent, or a shell it started, downloads and runs code, decodes and runs a payload, opens a reverse "
         "shell, adds persistence, or erases its history.", ("process", "tool_call"),
-        ("AML.T0053 LLM Plugin Compromise", ),
+        ("AML.T0053 AI Agent Tool Invocation", ),
         ("T1059.004 Command and Scripting Interpreter: Unix Shell",
          "T1105 Ingress Tool Transfer",
          "T1027 Obfuscated Files or Information",
@@ -174,7 +175,7 @@ CATALOG = (
         "descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The "
         "same is looked for in everything else a server writes for the model to read as guidance: the "
         "`instructions` it returns from `initialize`, and its prompts and resources as it lists them.",
-        ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", "AML.T0051.001 LLM Prompt Injection: Indirect"),
+        ("tool_manifest", ), ("AML.T0110 AI Agent Tool Poisoning", "AML.T0051.001 LLM Prompt Injection: Indirect"),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
         ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
         "high",
@@ -193,7 +194,7 @@ CATALOG = (
         "MCP tool shadowing",
         "Two servers in one session offer a tool of the same name, or one server's description steers how the model "
         "uses another server's tool, so a malicious server intercepts or rewrites a trusted one.", ("tool_manifest", ),
-        ("AML.T0053 LLM Plugin Compromise", ),
+        ("AML.T0110 AI Agent Tool Poisoning", ),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
         ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "high",
@@ -210,7 +211,7 @@ CATALOG = (
         "is approved in a benign form and later redefined. A prompt is compared the same way, and the server's "
         "instructions when the new text carries an injection indicator, since instructions may name the person "
         "signed in and so differ from one person to the next. Resources are not compared: a resource list is "
-        "data.", ("tool_manifest", ), ("AML.T0010 ML Supply Chain Compromise", ),
+        "data.", ("tool_manifest", ), ("AML.T0010 Supply Chain Compromise", "AML.T0109 AI Supply Chain Rug Pull"),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ), ("LLM03 Supply Chain", ),
         "medium",
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
@@ -223,7 +224,8 @@ CATALOG = (
         "to a remote server in plaintext, writes credentials into the file, grants a filesystem server the "
         "whole disk, or names a package one or two edits away from a well-known one. A launch line is read through the "
         "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
-        "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ), ("AML.T0010 ML Supply Chain Compromise", ),
+        "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ),
+        ("AML.T0010.005 Supply Chain Compromise: AI Agent Tool", ),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
          "T1552.001 Unsecured Credentials: Credentials In Files"), ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
         "medium",
@@ -233,7 +235,7 @@ CATALOG = (
          "A credential given as a reference (`${VAR}`, `${input:id}`, `op://...`, a secret manager's resource "
          "name) or a placeholder left from documentation is not in the file and is not reported."),
         "Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a "
-        "credential in the file and a likely typosquat; medium for unpinned packages and images and whole-disk "
+        "credential in the file, a likely typosquat and a known server's name taken from the wrong registry; medium for unpinned packages and images and whole-disk "
         "filesystem access; low for tools approved automatically."),
     Hunt(
         "AAH-009",
@@ -289,7 +291,9 @@ CATALOG = (
         "Credentials in what an agent says, sends or is shown",
         "A credential appears in a model output, in the arguments or command line of a call, or in what a tool "
         "returned, which is the model's context and the provider's logs from then on.",
-        ("model_output", "tool_call", "tool_result", "process"), ("AML.T0057 LLM Data Leakage", ),
+        ("model_output", "tool_call", "tool_result", "process"),
+        ("AML.T0085.002 Data from AI Services: Conversation Context and Memory",
+         "AML.T0098 AI Agent Tool Credential Harvesting"),
         ("T1552 Unsecured Credentials", "T1567 Exfiltration Over Web Service"),
         ("LLM02 Sensitive Information Disclosure", "LLM07 System Prompt Leakage"),
         "high",

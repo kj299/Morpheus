@@ -488,9 +488,11 @@ noisier and miss more than `hunt.py`; where a query and `hunt.py` disagree, the 
 fixtures first, as the `agentic-detection-engineering` skill describes. One part of them is held to the engine
 by a test: on the sixty persistence commands above, the AAH-004 arms of the KQL and SPL ports name what the
 engine names for all but one, a path written through a shell variable that a pattern over the text cannot
-follow. The ATLAS technique names follow the
-matrix as published when this was written; ATLAS renames techniques as agent attacks are catalogued, so check an
-ID before quoting it.
+follow. The ATLAS technique IDs and names were
+checked against ATLAS data release 2026.11 on 2026-12-20, when one ID the catalog used had been withdrawn and two
+names had changed; ATLAS renames techniques as agent attacks are catalogued, so check an ID before quoting it. The
+OWASP entries are from the 2025 list; the 2026 list, published 2026-10-27, renumbers several of them (Excessive
+Agency is LLM03 there and Supply Chain LLM04), so quote the year with the number.
 
 [`RETROSPECTIVE.md`](./RETROSPECTIVE.md) is the review these figures come from: what was wrong with the first
 version, what this one fixes, and what is still owed.

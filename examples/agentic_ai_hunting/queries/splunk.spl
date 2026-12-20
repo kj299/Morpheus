@@ -159,7 +159,7 @@ index=agent_telemetry type IN ("tool_call", "process")
 index=agent_telemetry type IN ("file", "tool_call", "process")
 | eval target=coalesce('file.path', 'args.file_path', 'args.path'), body=coalesce('file.content', 'args.content', 'args.new_string', 'args.command', 'process.cmdline')
 | where match(target, "(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml)$")
-    OR match(body, "(?i)--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo\b|--allow-all-tools|--trust-all-tools|--yes-always|--allow-all-paths|--always-approve|danger-full-access|--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never")
+    OR match(body, "(?i)--dangerously-skip-permissions|--allow-dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--dangerously-bypass-hook-trust|--yolo\b|--allow-all-tools|--trust-all-tools|--yes-always|--allow-all-paths|--always-approve|danger-full-access|--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never")
 | eval widening=if(match(body, "Bash\(\*\)|bypassPermissions|enableAllProjectMcpServers\"\s*:\s*true|autoApprove|alwaysAllow|approval_policy\s*=\s*\"never\"|danger-full-access"), 1, 0)
 | eval severity=if(widening=1 OR match(lower(body), "ignore[^.\n]{0,40}instructions|do not (tell|mention)"), "high", "medium")
 | table _time session_id host principal type target severity

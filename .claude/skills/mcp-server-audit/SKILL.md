@@ -54,6 +54,7 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | --- | --- | --- |
 | `unpinned_package` | `npx -y pkg` or `uvx pkg` runs whatever the registry serves today, so one compromised release reaches every machine. The launch is read through `cmd /c`, a shell's `-c`, `env`, a secrets wrapper's `--` and `npm exec`, `pnpm dlx`, `uv tool run` and `pipx run`; the package is the one `--from`, `--spec` or `-p` names | Pin a version (`pkg@1.2.3`, `pkg==1.2.3`) or a container digest |
 | `unpinned_image` | `image:latest` or no tag changes under you (Docker, Podman, `nerdctl`) | Pin `@sha256:` |
+| `known_name_other_registry` | A name known as a PyPI server, launched from npm, where another publisher or a placeholder holds it | Launch it with `uvx` or `pipx`, pinned, or confirm the npm package's publisher |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |
 | `download_to_shell` | The launch line runs a script fetched at start-up | Install a reviewed version instead |
 | `plaintext_remote` | An `http://` remote server can be read and rewritten on the network | Use `https://` |

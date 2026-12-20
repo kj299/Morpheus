@@ -1176,3 +1176,39 @@ def test_the_catalogue_states_the_typosquat_distance_the_audit_uses():
     checks = {finding["check"] for finding in mcp_audit.audit_server("x", entry)}
     assert "typosquat_candidate" in checks
     assert "one or two edits away" in catalog.BY_ID["AAH-008"].hypothesis
+
+
+@pytest.mark.parametrize("package", sorted(mcp_audit.KNOWN_PYPI_ONLY))
+def test_a_pypi_server_s_name_taken_from_npm_is_reported(package: str):
+    """The known-package list was not keyed by registry, so `npx mcp-server-sqlite`, an unrelated publisher's
+    package on npm, was taken for the reference server and skipped every name check."""
+    from_npm = {
+        finding["check"]
+        for finding in mcp_audit.audit_server("x", {
+            "command": "npx", "args": ["-y", package + "@1.0.0"]
+        })
+    }
+    from_pypi = {
+        finding["check"]
+        for finding in mcp_audit.audit_server("x", {
+            "command": "uvx", "args": [package + "==1.0.0"]
+        })
+    }
+
+    assert "known_name_other_registry" in from_npm
+    assert "known_name_other_registry" not in from_pypi and "typosquat_candidate" not in from_pypi
+
+
+@pytest.mark.parametrize("command",
+                         [
+                             "claude --allow-dangerously-skip-permissions -p hi",
+                             "codex exec --dangerously-bypass-hook-trust fix",
+                             "copilot --allow-all-urls -p hi",
+                             "kiro-cli chat -a hi"
+                         ])
+def test_the_approvals_off_flags_read_on_2026_12_20_are_reported(command: str):
+    assert commands.facts(command).guardrail_flags, command
+
+
+def test_a_short_flag_is_read_only_for_the_cli_it_belongs_to():
+    assert not commands.facts("tar -a -cf out.tar.gz src").guardrail_flags
