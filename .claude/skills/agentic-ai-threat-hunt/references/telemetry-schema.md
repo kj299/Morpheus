@@ -64,6 +64,9 @@ id, and by the shape of the result; two requests that reuse an id are answered i
 - Agent settings with a hook (`.claude/settings.json`, `.gemini/settings.json`) and a `.vscode/tasks.json` with a
   task that runs when the folder opens are audited by AAH-008 too: a repository can carry either, so opening a
   clone runs the command. The file must be plain JSON; a `tasks.json` with comments is refused.
+- A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`) is read as text by AAH-008:
+  for a command it writes out that the engine calls risky or destructive, and for wording that works against the
+  user. A repository can carry one, and the agent reads it without being asked.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
   as one manifest event per list, and a captured `initialize` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).

@@ -188,7 +188,8 @@ TOOLS = (
         "description": "Audit an MCP client configuration (mcpServers) or a captured tools/list result for unpinned "
                        "or typosquatted packages, a release listed as malicious, inline secrets, plaintext remotes, "
                        "poisoned or shadowed tools, and definitions that changed since a baseline. Also reads agent "
-                       "settings and a tasks.json for a command that runs when a session or folder opens.",
+                       "settings and a tasks.json for a command that runs when a session or folder opens, and a "
+                       "Cursor rule file for a command or an instruction that works against the user.",
         "inputSchema": {
             "type": "object",
             "properties": {

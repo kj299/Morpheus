@@ -25,6 +25,8 @@ The files a hunt is pointed at, sorted by what they are.
   or `resources/list` result, read as one manifest event per list; and a captured `initialize` result holding
   `instructions`, read as the server's instructions. The server is the document's `server` field (or its
   `serverInfo.name`), or the file name without its extension.
+- A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`): text, audited for what it
+  has the agent do (`mcp_audit.audit_rule`).
 - A directory: every such file under it.
 
 A file that cannot be read is skipped and reported, with every other file still hunted; `strict` makes it an
@@ -42,6 +44,8 @@ MAX_BYTES = 64 * 1024 * 1024
 """The largest file read. A hunt over more belongs in a SIEM; the queries under `queries/` are for that."""
 
 MAX_FILES = 5000
+MAX_RULE_BYTES = 1024 * 1024
+"""The largest rule file read: a rule is prose for a model, and one larger than this is not a rule."""
 
 
 class InputError(ValueError):
@@ -90,7 +94,8 @@ def expand(paths: list[str]) -> list[str]:
                 directories.sort()
 
                 for name in sorted(names):
-                    if (name.lower().endswith((*LINE_SUFFIXES, ".json"))):
+                    if (name.lower().endswith((*LINE_SUFFIXES, ".json"))
+                            or mcp_audit.is_rule_file(os.path.join(root, name))):
                         found.append(os.path.join(root, name))
 
                 if (len(found) > MAX_FILES):
@@ -136,6 +141,16 @@ def load(paths: list[str], strict: bool = False) -> tuple:
 
                 for (ref, reason) in problems:
                     refuse(ref, reason)
+
+                continue
+
+            if (mcp_audit.is_rule_file(path)):
+                if (os.path.getsize(path) > MAX_RULE_BYTES):
+                    refuse(name, f"a rule file over {MAX_RULE_BYTES // 1024} KiB")
+                    continue
+
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    configs.append((name, mcp_audit.rule_document(path, handle.read())))
 
                 continue
 
