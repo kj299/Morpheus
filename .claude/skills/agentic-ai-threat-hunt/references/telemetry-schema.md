@@ -61,6 +61,9 @@ id, and by the shape of the result; two requests that reuse an id are answered i
   (`.mcp.json`, `claude_desktop_config.json`, `.cursor/mcp.json`), `servers` (`.vscode/mcp.json`), `mcp.servers`
   (VS Code settings), `context_servers` (Zed), and `projects.<path>.mcpServers` (the Claude Code user
   configuration, whose servers are named `<path>:<name>`).
+- Agent settings with a hook (`.claude/settings.json`, `.gemini/settings.json`) and a `.vscode/tasks.json` with a
+  task that runs when the folder opens are audited by AAH-008 too: a repository can carry either, so opening a
+  clone runs the command. The file must be plain JSON; a `tasks.json` with comments is refused.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
   as one manifest event per list, and a captured `initialize` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).
