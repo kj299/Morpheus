@@ -237,13 +237,23 @@ In the order it should be done. Each is one pull request.
    drifted. They should be generated from the same tables the engine uses, and tested against the corpus.
 6. **Catalog names.** Done on 2026-12-20 for ATLAS, against data release 2026.11: `AML.T0057` had been withdrawn
    and two names had changed, and the catalog now uses the techniques ATLAS added for tool poisoning, rug pulls and
-   agent tools in the supply chain. Which technique fits a hunt is this package's reading, not MITRE's. ATT&CK IDs
+   agent tools in the supply chain. Which technique fits a hunt is this package's reading and not that of MITRE. ATT&CK IDs
    are held to release 20.1 by a test in kj299/siem_fun. The OWASP entries are still the 2025 list; the 2026 list
    renumbers them.
 6a. **The current MCP revision.** Revision 2026-07-28 drops the `initialize` handshake for `server/discover` and
    replaces server-initiated sampling with requests carried in a result (`inputRequests`). The readers here know the
    older shapes only, which servers on earlier revisions still send; a current server's instructions and its
    requests for a completion have not been tested against them.
+6b. **What reporting of 2026-12-10 to 2026-12-20 showed was not read.** Added on 2026-12-20: the options of `tar`
+   and `git` that name a program to run (`--checkpoint-action=exec=`, `--to-command`, `-I`,
+   `-c core.fsmonitor=` and the like) are read as the shell's `-c` is, since an approval list that names `tar` or
+   `git` was passed that way; the configuration audit reads a session-start hook in agent settings and a
+   folder-open task in `tasks.json`, which a cloned repository can carry, and reports a package release that an
+   advisory lists as malicious. Still open: a hook or rule file that arrives by `git pull` is reported only when
+   someone audits the file, since no event says it arrived; a Cursor rule that tells the agent to run a command is
+   text, and the audit does not read it; the list of malicious releases has one entry and is not a feed; the SPL,
+   KQL and Sigma ports do not read the `tar` and `git` options; and in one scratch test AAH-002 did not tie an instruction planted in
+   a log field to a later tool call that was not a shell command.
 7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
    flags now, and none has a baseline behind its default.
 8. **Persistence the engine does not name.** Run on sixty commands copied from CyberStrike's two persistence

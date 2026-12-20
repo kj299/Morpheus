@@ -222,7 +222,9 @@ CATALOG = (
         "Risky MCP server configuration",
         "An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks "
         "to a remote server in plaintext, writes credentials into the file, grants a filesystem server the "
-        "whole disk, or names a package one or two edits away from a well-known one. A launch line is read through the "
+        "whole disk, names a package one or two edits away from a well-known one, or names a release an advisory "
+        "lists as malicious. A settings or tasks file that runs a command when a session or folder opens is read "
+        "too, since a cloned repository can carry one. A launch line is read through the "
         "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
         "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ),
         ("AML.T0010.005 Supply Chain Compromise: AI Agent Tool", ),
@@ -233,10 +235,14 @@ CATALOG = (
          "Recommend moving credentials written into the file to the client's secret store and rotating them."),
         ("Local development servers run from a checkout.",
          "A credential given as a reference (`${VAR}`, `${input:id}`, `op://...`, a secret manager's resource "
-         "name) or a placeholder left from documentation is not in the file and is not reported."),
+         "name) or a placeholder left from documentation is not in the file and is not reported.",
+         "A formatter or linter wired to a hook, which is listed at low so that it can be read."),
         "Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a "
-        "credential in the file, a likely typosquat and a known server's name taken from the wrong registry; medium for unpinned packages and images and whole-disk "
-        "filesystem access; low for tools approved automatically."),
+        "credential in the file, a likely typosquat, a known server's name taken from the wrong registry, a release "
+        "listed as malicious and a hook or task that downloads and runs; medium for unpinned packages and images, "
+        "whole-disk filesystem access, an unpinned package with a release listed as malicious, and a command that "
+        "runs when a session or folder opens; low for tools approved automatically and for a hook on another "
+        "event."),
     Hunt(
         "AAH-009",
         "Agent credentials used from somewhere new",

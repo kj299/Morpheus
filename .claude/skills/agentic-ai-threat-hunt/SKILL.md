@@ -83,7 +83,7 @@ MITRE ATLAS, ATT&CK and OWASP LLM Top 10 (2025), how its severity is set, triage
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model |
 | AAH-006 | One tool name offered by two servers, or a description steering another server's tool |
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved |
-| AAH-008 | MCP client configurations: unpinned or typosquatted packages, pipes to a shell, plaintext remotes, inline secrets, whole-disk filesystem access |
+| AAH-008 | MCP client configurations: unpinned or typosquatted packages, pipes to a shell, plaintext remotes, inline secrets, whole-disk filesystem access, a release listed as malicious; and agent settings or a `tasks.json` that run a command when a session or folder opens |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, and runaway call rates |
 | AAH-011 | Agents writing their own permissions, MCP servers or standing instructions, or started with approvals off |

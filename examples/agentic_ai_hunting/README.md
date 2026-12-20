@@ -66,7 +66,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
 | AAH-006 | One tool name from two servers, or a description steering another server's tool | `tool_manifest` |
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
-| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file | MCP client configuration |
+| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file; a release an advisory lists as malicious; a hook or task that runs a command when a session or folder opens | MCP client configuration, agent settings, `tasks.json` |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes | `auth` |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process`, `file` |
 | AAH-011 | Agents writing their own permissions, MCP servers or instructions; approvals turned off | `file`, `tool_call`, `process` |

@@ -905,6 +905,12 @@ def _inline(reader: _Reader, commands: list) -> None:  # pylint: disable=too-man
 
             if (script in written):
                 reader.nested(written[script], "script", index - 1)
+        elif (program == "tar"):
+            for code in _tar_programs(command.args):
+                reader.nested(code, "tar", index - 1)
+        elif (program == "git"):
+            for code in _git_programs(command.globals):
+                reader.nested(code, "git", index - 1)
         elif (program == "ssh"):
             operands = _ssh_operands(command)
 
@@ -939,6 +945,70 @@ def _inline(reader: _Reader, commands: list) -> None:  # pylint: disable=too-man
                 if (path in written):
                     reader.nested(written[path], "script", index - 1)
                     break
+
+
+TAR_PROGRAM_OPTIONS = ("--to-command",
+                       "--use-compress-program",
+                       "--rsh-command",
+                       "--info-script",
+                       "--new-volume-script")
+"""Options of GNU tar whose value is a command tar runs. `--checkpoint-action=exec=` is read beside them."""
+
+GIT_PROGRAM_KEYS = frozenset([
+    "core.fsmonitor",
+    "core.sshcommand",
+    "core.pager",
+    "core.editor",
+    "core.askpass",
+    "sequence.editor",
+    "diff.external",
+    "credential.helper"
+])
+"""Configuration keys whose value git runs as a command, lower-cased. An `alias.<name>` that begins `!` is too."""
+
+
+def _tar_programs(args: list) -> list[str]:
+    """
+    The commands a `tar` line has tar run: the value of an option in `TAR_PROGRAM_OPTIONS` or of `-I`, and of
+    `--checkpoint-action=exec=`. An agent allowed to run `tar` is in this way allowed to run anything, which is how
+    an approval list that names `tar` was passed (CVE-2026-152905).
+    """
+    found = []
+
+    for (position, word) in enumerate(args):
+        (name, equals, value) = word.partition("=")
+
+        if (name == "--checkpoint-action" and value.startswith("exec=")):
+            found.append(value[len("exec="):])
+        elif (name in TAR_PROGRAM_OPTIONS or word == "-I"):
+            if (equals):
+                found.append(value)
+            elif (position + 1 < len(args)):
+                found.append(args[position + 1])
+
+    return [code for code in found if code]
+
+
+def _git_programs(options: list) -> list[str]:
+    """
+    The commands a `git` line has git run through `-c <key>=<value>`, for the keys in `GIT_PROGRAM_KEYS` and for an
+    alias whose value begins `!`. `git -c core.fsmonitor=<command> status` runs the command.
+    """
+    found = []
+
+    for (position, word) in enumerate(options[:-1]):
+        if (word != "-c"):
+            continue
+
+        (key, _, value) = options[position + 1].partition("=")
+        key = key.lower()
+
+        if (key in GIT_PROGRAM_KEYS):
+            found.append(value.removeprefix("!"))
+        elif (key.startswith("alias.") and value.startswith("!")):
+            found.append(value[1:])
+
+    return [code for code in found if code]
 
 
 SSH_VALUE_OPTIONS = frozenset([
