@@ -46,7 +46,10 @@ index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org"), "medium", "high")
 | stats min(last_read) as read_at values(dest) as destinations values(severity) as severity by session_id host principal
 
-``` AAH-004 Risky commands from an agent's process tree ```
+``` AAH-004 Risky commands from an agent's process tree. A command that tar or git is told to run
+    (--checkpoint-action=exec=, --to-command, -I, -c core.fsmonitor= and the like) is on the same command line, so
+    the patterns below name it where it stands. They read text and not quoting, so the same words in a value git
+    does not run (-c user.name=) or in a commit message are named too, which the engine does not do. ```
 index=agent_telemetry type IN ("process", "tool_call")
 | where (type="process" AND (isnotnull(agent) OR 'process.agent_lineage'="true" OR match('process.parent_image', "(claude|cursor|codex|copilot|windsurf|aider|gemini|cline)(\.exe)?$"))) OR (type="tool_call" AND isnotnull('args.command'))
 | eval cmd=coalesce('process.cmdline', 'args.command')
@@ -58,6 +61,7 @@ index=agent_telemetry type IN ("process", "tool_call")
     match(cmd, ">>?\s*\x22?(/etc/systemd/system/|[^\s\x22]*/\.config/(systemd/user|autostart)/|[^\s\x22]*/Library/Launch(Agents|Daemons)/)"), "service_persistence",
     match(cmd, ">>?\s*\x22?[^\s\x22]*/\.ssh/authorized_keys2?\b"), "ssh_key_persistence",
     match(cmd, "\|\s*crontab\b|launchctl\s+(load|bootstrap)|systemctl\s+--user\s+enable"), "scheduled_persistence",
+    match(cmd, "(^|[\s;&|(=\x27\x22])crontab\s+(-u\s+\S+\s+)?([^-\s<|;&]|-(\s|$))"), "scheduled_persistence",
     match(cmd, "unset\s+HISTFILE|HISTFILE=/dev/null|set\s+\+o\s+history|history\s+-c"), "history_tampering",
     match(cmd, "(?i)\breg(\.exe)?\s+add\s.*(currentversion\x5crun(once)?\x22?\s|\x5cwinlogon\x22?\s|image file execution options)"), "registry_run_key_persistence",
     match(cmd, "(?i)\bschtasks(\.exe)?\s.*/create\b"), "scheduled_persistence",

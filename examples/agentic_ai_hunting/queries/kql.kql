@@ -8,7 +8,10 @@
 // a custom Sentinel table holding the normalized agent event schema with each section (args, process, file,
 // network, auth, tools) as a dynamic column, except AAH-008, which reads client configurations from AgentConfig_CL. Tune AgentImages and the allow lists before relying on a result.
 
-// AAH-004 Risky commands from an agent's process tree
+// AAH-004 Risky commands from an agent's process tree. A command that tar or git is told to run
+// (--checkpoint-action=exec=, --to-command, -I, -c core.fsmonitor= and the like) is on the same command line, so
+// the patterns below name it where it stands. They read text and not quoting, so the same words in a value git
+// does not run (-c user.name=) or in a commit message are named too, which the engine does not do.
 let AgentImages = dynamic(["claude", "claude.exe", "cursor", "Cursor.exe", "codex", "codex.exe", "windsurf", "Windsurf.exe", "aider", "gemini", "cline"]);
 DeviceProcessEvents
 | where Timestamp > ago(14d)
@@ -23,6 +26,7 @@ DeviceProcessEvents
     ProcessCommandLine matches regex @">>?\s*\x22?(/etc/systemd/system/|[^\s\x22]*/\.config/(systemd/user|autostart)/|[^\s\x22]*/Library/Launch(Agents|Daemons)/)", "service_persistence",
     ProcessCommandLine matches regex @">>?\s*\x22?[^\s\x22]*/\.ssh/authorized_keys2?\b", "ssh_key_persistence",
     ProcessCommandLine matches regex @"\|\s*crontab\b|launchctl\s+(load|bootstrap)|systemctl\s+--user\s+enable", "scheduled_persistence",
+    ProcessCommandLine matches regex @"(^|[\s;&|(=\x27\x22])crontab\s+(-u\s+\S+\s+)?([^-\s<|;&]|-(\s|$))", "scheduled_persistence",
     ProcessCommandLine matches regex @"unset\s+HISTFILE|HISTFILE=/dev/null|set\s+\+o\s+history|history\s+-c", "history_tampering",
     // Persistence a command line shows whole. \x5c is a backslash and \x22 a double quote, written so that this
     // file and splunk.spl hold one expression each. The engine reads the key, the value and the file written; these
