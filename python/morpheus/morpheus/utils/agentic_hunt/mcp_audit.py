@@ -50,6 +50,15 @@ KNOWN_PACKAGES = ("@modelcontextprotocol/server-filesystem",
 """Widely used server packages a typosquat would imitate. Extend it with the servers your organization approves."""
 _KNOWN_LOWER = frozenset(name.lower() for name in KNOWN_PACKAGES)
 
+KNOWN_PYPI_ONLY = frozenset(["mcp-server-fetch", "mcp-server-git", "mcp-server-time", "mcp-server-sqlite"])
+"""The reference servers published on PyPI. Read on 2026-12-20, the same names on npm are other things: two are
+registry placeholders, one has no release, and `mcp-server-sqlite` is an unrelated publisher's package. A launch
+that takes one of these names from npm is not launching the server the name is known for."""
+
+KNOWN_MALICIOUS = {("pypi", "zotero-mcp-server"): (("0.18.1", ), "OSV MAL-2026-21771")}
+"""Releases of an MCP server package that a public advisory lists as malicious: `(ecosystem, name)` to the versions
+and the advisory. One entry, read at OSV on 2026-12-20. This is not a feed; check a package against OSV itself."""
+
 PACKAGE_RUNNERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi"}
 SUBCOMMAND_RUNNERS = {
     ("npm", "exec"): "npx", ("npm", "x"): "npx", ("pnpm", "dlx"): "npx", ("pnpm", "exec"): "npx",
@@ -274,6 +283,14 @@ def _package_name(spec: str) -> str:
     return re.split(r"==|@|\[", spec, maxsplit=1)[0]
 
 
+def _package_version(spec: str) -> str:
+    """The version a package spec pins, or an empty string: `name==1.2`, `name@1.2` and `@scope/name@1.2`."""
+    rest = spec[len(_package_name(spec)):]
+    rest = rest.split("]", 1)[1] if rest.startswith("[") and "]" in rest else rest
+
+    return rest.removeprefix("==").removeprefix("@").strip() if rest.startswith(("==", "@")) else ""
+
+
 def _finding(server: str, check: str, severity: str, detail: str) -> dict:
     return {"hunt_id": "AAH-008", "server": server, "check": check, "severity": severity, "detail": detail}
 
@@ -411,6 +428,34 @@ def audit_server(name: str, entry: dict) -> list[dict]:
         if (spec):
             package = _package_name(spec)
 
+            if (ecosystem == "npm" and package.lower() in KNOWN_PYPI_ONLY):
+                found.append(
+                    _finding(
+                        name,
+                        "known_name_other_registry",
+                        "high",
+                        f"{program} takes {text_indicators.defang(package)} from npm; the server known by "
+                        "that name is published on PyPI"))
+
+            (bad_versions, advisory) = KNOWN_MALICIOUS.get((ecosystem, package.lower()), ((), ""))
+
+            if (_package_version(spec) in bad_versions):
+                found.append(
+                    _finding(
+                        name,
+                        "known_malicious_release",
+                        "high",
+                        f"{program} runs {text_indicators.defang(spec)}, a release listed as malicious "
+                        f"({advisory})"))
+            elif (bad_versions and not _is_pinned(spec, ecosystem)):
+                found.append(
+                    _finding(
+                        name,
+                        "known_malicious_release",
+                        "medium",
+                        f"{text_indicators.defang(package)} is not pinned, and its release "
+                        f"{', '.join(bad_versions)} is listed as malicious ({advisory}); find which version ran"))
+
             for known in (KNOWN_PACKAGES if package.lower() not in _KNOWN_LOWER else ()):
                 distance = edit_distance(package.lower(), known.lower())
 
@@ -539,9 +584,102 @@ def servers_in(document) -> dict:
     return found
 
 
-def audit_config(document: dict) -> list[dict]:
-    """Every server in an MCP client configuration, audited. One unreadable entry does not hide the others."""
+OPEN_EVENTS = frozenset(["sessionstart"])
+"""Hook events, lower-cased, that fire when a session opens, before the user has asked for anything."""
+
+MAX_STARTUP_COMMANDS = 200
+
+
+def startup_commands_in(document) -> list[tuple]:
+    """
+    The commands a settings or tasks file has the agent or the editor run without being asked, as
+    `(name, when, command)`. `when` is `open` for a hook on a session-start event and for a task that runs when the
+    folder opens, and `hook` for a hook on any other event.
+
+    Two shapes are read. Claude Code and Gemini CLI settings keep hooks as
+    `{"hooks": {"<Event>": [{"matcher": ..., "hooks": [{"type": "command", "command": ...}]}]}}`. A VS Code
+    `tasks.json` keeps `{"tasks": [{"label": ..., "command": ..., "runOptions": {"runOn": "folderOpen"}}]}`. A
+    repository can carry either file, so cloning it and opening it is enough to run the command: the "AI Hulud"
+    campaign committed both to victims' repositories (AIR Security, 2026-12-10). A Cursor rule file is text for
+    the model, not a command, and is not read here; scan it as text.
+    """
     found = []
+
+    if (not isinstance(document, dict)):
+        return found
+
+    hooks = document.get("hooks")
+
+    for (event, groups) in (hooks.items() if isinstance(hooks, dict) else ()):
+        when = "open" if str(event).lower() in OPEN_EVENTS else "hook"
+
+        for group in (groups if isinstance(groups, list) else ()):
+            if (not isinstance(group, dict)):
+                continue
+
+            entries = group.get("hooks") if isinstance(group.get("hooks"), list) else [group]
+
+            for entry in entries:
+                if (isinstance(entry, dict) and isinstance(entry.get("command"), str) and entry["command"].strip()):
+                    found.append((f"hook {event}", when, entry["command"]))
+
+    tasks = document.get("tasks")
+
+    for task in (tasks if isinstance(tasks, list) else ()):
+        if (not isinstance(task, dict) or not isinstance(task.get("runOptions"), dict)):
+            continue
+
+        if (str(task["runOptions"].get("runOn")).lower() != "folderopen" or not isinstance(task.get("command"), str)):
+            continue
+
+        words = [task["command"], *(str(arg) for arg in task.get("args") or [] if isinstance(arg, (str, int, float)))]
+        found.append((f"task {task.get('label') or task['command']}", "open", " ".join(words)))
+
+    return found[:MAX_STARTUP_COMMANDS]
+
+
+def audit_startup(document) -> list[dict]:
+    """
+    One finding per command a settings or tasks file runs unasked. High where the command downloads and runs, or
+    decodes and runs; medium where it runs when the session or folder opens; low for a hook on another event, which
+    is how formatters and linters are wired and is listed so that it can be read.
+    """
+    found = []
+
+    for (name, when, command) in startup_commands_in(document):
+        shown = text_indicators.defang(text_indicators.clean(command, 300))
+        risky = [risk for (risk, _, _) in commands.facts(command).risky]
+
+        if (any(risk in ("download_and_execute", "decode_and_execute") for risk in risky)
+                or DOWNLOAD_TO_SHELL.search(command)):
+            found.append(_finding(name, "startup_command", "high", f"runs a download unasked: {shown}"))
+        elif (when == "open"):
+            found.append(
+                _finding(name,
+                         "startup_command",
+                         "medium",
+                         f"runs when the session or folder opens, before anything is asked: {shown}"))
+        else:
+            found.append(_finding(name, "hook_command", "low", f"runs on this event without asking: {shown}"))
+
+    return found
+
+
+def audit_config(document: dict) -> list[dict]:
+    """
+    Every server in an MCP client configuration, audited, and every command a settings or tasks file runs unasked.
+    One unreadable entry does not hide the others.
+    """
+    found = []
+
+    try:
+        found.extend(audit_startup(document))
+    except (TypeError, ValueError, AttributeError, RecursionError) as error:
+        found.append(
+            _finding("(hooks and tasks)",
+                     "unreadable_entry",
+                     "medium",
+                     f"the hooks or tasks of this file could not be audited ({type(error).__name__})"))
 
     for (name, entry) in sorted(servers_in(document).items()):
         if (not isinstance(entry, dict)):

@@ -33,7 +33,11 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    For what a server tells the model, ask for a transcript from an MCP proxy, or captured `initialize`,
    `tools/list`, `prompts/list` and `resources/list` results; do not produce them by launching the server.
 2. **Audit the configuration** (AAH-008): `audit_mcp_config` with the path, or
-   `hunt.py audit-config <path> --table`. Every check names the server and what to change.
+   `hunt.py audit-config <path> --table`. Every check names the server and what to change. The same command
+   reads a repository's `.claude/settings.json` or `.gemini/settings.json` for hooks and its `.vscode/tasks.json`
+   for tasks that run when the folder opens: audit these in a repository before opening it with an agent. The
+   file must be plain JSON; a `tasks.json` with comments is refused, and a Cursor rule file is text for the model,
+   so give it to the prompt-injection triage instead.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
@@ -54,6 +58,10 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | --- | --- | --- |
 | `unpinned_package` | `npx -y pkg` or `uvx pkg` runs whatever the registry serves today, so one compromised release reaches every machine. The launch is read through `cmd /c`, a shell's `-c`, `env`, a secrets wrapper's `--` and `npm exec`, `pnpm dlx`, `uv tool run` and `pipx run`; the package is the one `--from`, `--spec` or `-p` names | Pin a version (`pkg@1.2.3`, `pkg==1.2.3`) or a container digest |
 | `unpinned_image` | `image:latest` or no tag changes under you (Docker, Podman, `nerdctl`) | Pin `@sha256:` |
+| `known_name_other_registry` | A name known as a PyPI server, launched from npm, where another publisher or a placeholder holds it | Launch it with `uvx` or `pipx`, pinned, or confirm the npm package's publisher |
+| `known_malicious_release` | The package has a release that a public advisory lists as malicious (one entry today: `zotero-mcp-server` 0.18.1 on PyPI, OSV MAL-2026-21771). High when that release is pinned, medium when the package is not pinned | Pin a clean release, and find which version ran on each machine. The list is not a feed: check packages against OSV |
+| `startup_command` | A Claude Code or Gemini CLI settings file has a session-start hook, or a VS Code `tasks.json` has a task that runs when the folder opens. A repository can carry either, so opening a clone runs the command. High when the command downloads and runs | Read the script it names before trusting the folder; review changes to these files as code |
+| `hook_command` | A hook on another event runs a command without asking; most are formatters and linters | Read it once; nothing to fix when it is yours |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |
 | `download_to_shell` | The launch line runs a script fetched at start-up | Install a reviewed version instead |
 | `plaintext_remote` | An `http://` remote server can be read and rewritten on the network | Use `https://` |

@@ -6,7 +6,7 @@ status: experimental
 description: >-
     An AI coding agent is launched with the flag that skips its permission prompts or sandbox.
     The list is the flags commands.py treats as approvals off, for any program or for one agent CLI, and the option
-    values it reads for agent CLIs, each read from its vendor's CLI reference on 2026-12-06.
+    values it reads for agent CLIs, each read from its vendor's CLI reference on 2026-12-06 and again on 2026-12-20.
     Hunt AAH-011 of examples/agentic_ai_hunting.
 references:
     - https://atlas.mitre.org/
@@ -22,6 +22,8 @@ detection:
     selection:
         CommandLine|contains:
             - '--dangerously-skip-permissions'
+            - '--allow-dangerously-skip-permissions'
+            - '--dangerously-bypass-hook-trust'
             - '--dangerously-bypass-approvals-and-sandbox'
             - ' --yolo'
             - '--allow-all-tools'

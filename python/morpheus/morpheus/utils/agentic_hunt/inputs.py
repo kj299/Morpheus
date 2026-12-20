@@ -148,7 +148,7 @@ def load(paths: list[str], strict: bool = False) -> tuple:
             refuse(name, "neither JSON lines nor a JSON document")
             continue
 
-        if (mcp_audit.servers_in(document)):
+        if (mcp_audit.servers_in(document) or mcp_audit.startup_commands_in(document)):
             configs.append((name, document))
         elif (_is_manifest(document)):
             try:
@@ -156,7 +156,7 @@ def load(paths: list[str], strict: bool = False) -> tuple:
             except (ValueError, TypeError, OverflowError, RecursionError) as error:
                 refuse(name, f"a tool manifest that could not be read ({type(error).__name__})")
         else:
-            refuse(name, "JSON, but neither an MCP configuration nor a tool manifest")
+            refuse(name, "JSON, but not an MCP configuration, a tool manifest, or a file of hooks or folder-open tasks")
 
     if (files and not found and not configs and skipped and len(skipped) >= len(files)):
         raise InputError(f"nothing could be read: {skipped[0][0]}: {skipped[0][1]}")

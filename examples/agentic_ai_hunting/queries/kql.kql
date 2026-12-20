@@ -108,7 +108,7 @@ let ConfigWrites = DeviceFileEvents
 let BypassFlags = DeviceProcessEvents
     | where Timestamp > ago(14d)
     | extend Cmd = tolower(ProcessCommandLine)
-    | where Cmd has_any ("--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--allow-all-tools", "--trust-all-tools", "--yes-always", "--allow-all-paths", "--always-approve", "danger-full-access")
+    | where Cmd has_any ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", "--yolo", "--allow-all-tools", "--trust-all-tools", "--yes-always", "--allow-all-paths", "--always-approve", "danger-full-access")
         or Cmd matches regex @"--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never"
     | project Timestamp, DeviceName, Evidence = ProcessCommandLine, Kind = "approvals_disabled", InitiatingProcessCommandLine;
 union ConfigWrites, BypassFlags

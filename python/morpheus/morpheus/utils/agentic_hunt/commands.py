@@ -180,7 +180,9 @@ EDITOR_AGENT_SETTING = re.compile(
 """An editor's settings file governs agents only where it holds one of these; a tab width does not."""
 
 GUARDRAIL_FLAGS = ("--dangerously-skip-permissions",
+                   "--allow-dangerously-skip-permissions",
                    "--dangerously-bypass-approvals-and-sandbox",
+                   "--dangerously-bypass-hook-trust",
                    "--yolo",
                    "--allow-all-tools",
                    "--trust-all-tools",
@@ -191,21 +193,28 @@ CLI_GUARDRAIL_FLAGS = {
     "gemini": ("-y", ),
     "aider": ("--yes", ),
     "cursor-agent": ("--force", "-f"),
-    "copilot": ("--allow-all-paths", "--allow-all"),
+    "copilot": ("--allow-all-paths", "--allow-all-urls", "--allow-all"),
+    "kiro-cli": ("-a", ),
     "grok": ("--always-approve", ),
     "amp": ("--dangerously-allow-all", ),
     "goose": (),
 }
 """Flags that mean it only to the agent named: `-y` to `gemini` is not `-y` to `apt`, and `--allow-all` to
 `copilot` is not `--allow-all` to `deno`. Each was read from its vendor's own CLI reference on 2026-12-06:
-Copilot CLI's `--allow-all` turns on every tool, path and URL permission at once; Grok Build's `grok
+Copilot CLI's `--allow-all` turns on every tool, path and URL permission at once, and `--allow-all-paths` and
+`--allow-all-urls` each turn on one; Grok Build's `grok
 --always-approve` (alias `--yolo`) approves every tool call, and Grok Build also accepts
 `--dangerously-skip-permissions`; Gemini CLI keeps `-y` as a deprecated alias of `--approval-mode yolo`.
 Codex's `--full-auto` is no longer here: OpenAI removed it, and while it existed it kept the workspace
 sandbox on, so it never meant approvals and sandbox off. A codex run with them off still says so through
 `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, or the values below. Amp's
-`--dangerously-allow-all` and Cursor's `--force` are kept for old installs though neither vendor's current
-reference names them."""
+`--dangerously-allow-all`, Cursor's `--force` and Aider's `--yes` are kept for old installs though no vendor's
+current reference names them (Aider's lists `--yes-always` only). Read again on 2026-12-20 and added: Claude
+Code's `--allow-dangerously-skip-permissions`, which puts the bypass mode in reach of a session without starting
+in it; Codex's `--dangerously-bypass-hook-trust`, which runs hooks without their recorded trust; Copilot CLI's
+`--allow-all-urls`; and Kiro CLI's `-a`, the short form of `--trust-all-tools`. Not read by any flag: Cline's
+reference now says a prompt given on the command line "Runs in yolo mode by default", so a headless `cline`
+run has approvals off with nothing on its command line to say so."""
 
 CLI_GUARDRAIL_VALUES = (("--permission-mode", "bypasspermissions"), ("--approval-mode", "yolo"),
                         ("--sandbox", "danger-full-access"), ("-s", "danger-full-access"), ("--ask-for-approval",

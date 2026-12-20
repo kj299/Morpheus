@@ -66,7 +66,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
 | AAH-006 | One tool name from two servers, or a description steering another server's tool | `tool_manifest` |
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
-| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file | MCP client configuration |
+| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file; a release an advisory lists as malicious; a hook or task that runs a command when a session or folder opens | MCP client configuration, agent settings, `tasks.json` |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes | `auth` |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process`, `file` |
 | AAH-011 | Agents writing their own permissions, MCP servers or instructions; approvals turned off | `file`, `tool_call`, `process` |
@@ -488,9 +488,11 @@ noisier and miss more than `hunt.py`; where a query and `hunt.py` disagree, the 
 fixtures first, as the `agentic-detection-engineering` skill describes. One part of them is held to the engine
 by a test: on the sixty persistence commands above, the AAH-004 arms of the KQL and SPL ports name what the
 engine names for all but one, a path written through a shell variable that a pattern over the text cannot
-follow. The ATLAS technique names follow the
-matrix as published when this was written; ATLAS renames techniques as agent attacks are catalogued, so check an
-ID before quoting it.
+follow. The ATLAS technique IDs and names were
+checked against ATLAS data release 2026.11 on 2026-12-20, when one ID the catalog used had been withdrawn and two
+names had changed; ATLAS renames techniques as agent attacks are catalogued, so check an ID before quoting it. The
+OWASP entries are from the 2025 list; the 2026 list, published 2026-10-27, renumbers several of them (Excessive
+Agency is LLM03 there and Supply Chain LLM04), so quote the year with the number.
 
 [`RETROSPECTIVE.md`](./RETROSPECTIVE.md) is the review these figures come from: what was wrong with the first
 version, what this one fixes, and what is still owed.
