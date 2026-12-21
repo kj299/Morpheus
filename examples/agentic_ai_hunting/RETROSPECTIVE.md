@@ -250,8 +250,13 @@ In the order it should be done. Each is one pull request.
    `git` was passed that way; the configuration audit reads a session-start hook in agent settings and a
    folder-open task in `tasks.json`, which a cloned repository can carry, and reports a package release that an
    advisory lists as malicious. Still open: a hook or rule file that arrives by `git pull` is reported only when
-   someone audits the file, since no event says it arrived; the list of malicious releases has one entry and is not a feed; and in one scratch test AAH-002 did not tie an instruction planted in
-   a log field to a later tool call that was not a shell command.
+   someone audits the file, since no event says it arrived; the list of malicious releases has one entry and is not a feed.
+   In one scratch test AAH-002 did not tie an instruction planted in a log field to a later tool call that was not
+   a shell command. Rebuilt on 2026-12-21, the cause was the wording: the text named its tool without the word
+   "tool" ("call deactivate_user for ..."), and only "call the x tool" and a name in backticks were read. For
+   content the indicators call injected, a tool name of several words is now counted wherever it stands as a word,
+   and a one-word name after a verb of calling. Still not tied: text that asks for the act without naming the tool
+   ("deactivate the user ..."), and text the indicators do not call injected, where only a send is followed.
    A Cursor rule file was listed here as not read. Since 2026-12-20 the audit reads one as text: it reports a
    command the rule writes out that the engine calls risky or destructive, unless the rule forbids it, and wording
    that hides something or works against the user. A rule that asks for harm in plain prose, with no command

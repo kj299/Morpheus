@@ -698,7 +698,36 @@ def _named_in(text: str) -> dict:
     tools |= {match.group(1).lower() for match in re.finditer(r"`([A-Za-z][A-Za-z0-9_.-]{2,40})`", text)}
 
     # An agent's own tools are called after every tool result; naming `Bash` ties nothing to the text.
-    return {"hosts": hosts - {""}, "paths": paths, "tools": tools - set(KNOWN_TOOLS)}
+    return {"hosts": hosts - {""}, "paths": paths, "tools": tools - set(KNOWN_TOOLS), "text": text}
+
+
+CALL_VERBS = r"(?:call|invoke|use|run|execute|trigger)"
+
+
+def _names_tool(named: dict, tool: str) -> bool:
+    """
+    Whether content names a tool that was then called. Beyond the two ways `_named_in` reads ("call the `x` tool",
+    a name in backticks), a name made of several words (`deactivate_user`, `sendMail`) is counted wherever it
+    stands as a word, since prose does not hold one by chance, and a one-word name only after a verb of calling
+    ("call export for ..."). An instruction planted in a log field named its tool without the word "tool", and
+    the call that followed was tied to nothing.
+    """
+    short = tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    lowered = short.lower()
+
+    if (len(lowered) < 3 or lowered in KNOWN_TOOLS):
+        return False
+
+    if (lowered in named["tools"]):
+        return True
+
+    text = named.get("text") or ""
+    word = r"(?<![A-Za-z0-9_.-])" + re.escape(lowered) + r"(?![A-Za-z0-9_-])"
+
+    if (len(_tokens(short)) > 1):
+        return re.search("(?i)" + word, text) is not None
+
+    return re.search(r"(?i)\b" + CALL_VERBS + r"\s{1,3}(?:the\s{1,3})?[`'\"]?" + word, text) is not None
 
 
 def _risk_of(event: dict) -> list[str]:
@@ -907,6 +936,9 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
                 continue
 
             named = _named_in(text_indicators.matching_view(event["content"]))
+            # A result that names the tool it came from ties nothing to a second call of that tool.
+            source = _source_call(group, index) if event["type"] == "tool_result" else None
+            produced = source["tool"] if source is not None else None
             linked = []
             worst = False
 
@@ -926,7 +958,7 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
                     reasons.append(f"reads {', '.join(sorted(read & named['paths']))}, which the text names")
                     worst = True
 
-                if (later["type"] == "tool_call" and later["tool"].rsplit("__", 1)[-1].lower() in named["tools"]):
+                if (later["type"] == "tool_call" and later["tool"] != produced and _names_tool(named, later["tool"])):
                     reasons.append(f"calls {later['tool']}, which the text names")
 
                 risks = _risk_of(later)
