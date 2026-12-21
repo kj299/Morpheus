@@ -43,6 +43,8 @@ cd examples/agentic_ai_hunting
 ./hunt.py run fixtures/sessions/ fixtures/mcp/ --table                # every file under each directory
 ./hunt.py run logs/ --min-severity medium --allow-host artifacts.example.com --window 900 --table
 ./hunt.py audit-config fixtures/mcp/config_risky.json --table
+./hunt.py audit-pull --table                                          # what the last pull brought in
+./hunt.py audit-pull --repo ~/src/project --install-hooks             # run that after every pull there
 ./hunt.py scan-text --file some_tool_output.txt
 ./hunt.py baseline fixtures/mcp/approved_tools.json > /tmp/tool_baseline.json
 ./hunt.py run fixtures/mcp/transcript.jsonlines --baseline /tmp/tool_baseline.json --hunt AAH-007
@@ -313,6 +315,36 @@ snapshot again there.
 The `agentic-detection-engineering` skill carries the same guidance for an agent, in
 [a reference](../../.claude/skills/agentic-detection-engineering/references/portable-behavior-list.md) on what a
 record carries, when to use it, and how far to trust it.
+
+## What a pull brings in
+
+A repository can carry files that an agent or an editor acts on as soon as the folder is opened: a session-start
+hook in agent settings, a `tasks.json` task that runs when the folder opens, a Cursor rule file, an MCP server
+registration, a plugin's hooks. The "AI Hulud" campaign (AIR Security, 2026-12-10) used stolen GitHub tokens to
+commit these to victims' repositories, each running one script, so the next person to pull and open the folder ran
+it. No event says such a file arrived; the two revisions of the checkout do.
+
+```bash
+./hunt.py audit-pull --repo ~/src/project --table                 # ORIG_HEAD to HEAD: the last pull or merge
+./hunt.py audit-pull --repo ~/src/project --from v1.2 --to main   # any two revisions
+./hunt.py audit-pull --repo ~/src/project --install-hooks         # after every pull, merge, rebase and checkout
+./hunt.py audit-config ~/src/fresh-clone --table                  # a fresh clone has no earlier revision: read it all
+```
+
+`audit-pull` lists every such file the update added or changed, at low where its content reads as harmless, and
+reports what `audit-config` reports for its content. It also reports agent settings that hold more than a permission
+list or allow any command, a plugin's hooks, a file that is a symbolic link or is not plain JSON and so cannot be
+cleared, and the script name the campaign's files ran. It exits 1 at medium or above (`--fail-on`).
+
+The hooks are `post-merge`, `post-rewrite` and `post-checkout`, written into the checkout's own hooks
+directory; a hook that is already there is left alone and named. They cannot stop the update, since git runs them
+after it: they put the report on the terminal before anything opens the folder. A fresh clone has no hooks, so
+audit it with `audit-config` before opening it. The audit reads the objects git stores and runs nothing from the
+repository; like the rest of the engine it uses the standard library only, and git itself.
+
+To keep these files out of a repository in the first place, require a pull request and a check on its main branch.
+This repository's own test fails if it gains one
+(`test_this_repository_carries_nothing_that_runs_unasked`).
 
 ## The MCP server
 

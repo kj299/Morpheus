@@ -21,6 +21,9 @@ Every result that quotes telemetry carries `note`, and what it says is enforced 
 any, `truncated` and `total` at the top of the result say so before the list does.
 """
 
+import os
+import subprocess
+
 from . import catalog
 from . import events
 from . import hunts
@@ -138,6 +141,124 @@ def audit_config(path: str, baseline_path: str | None = None, limit: int | None 
     return run([path], ["AAH-005", "AAH-006", "AAH-007", "AAH-008"],
                ctx=context(baseline_path=baseline_path),
                limit=limit)
+
+
+MAX_CARRIER_BYTES = 1024 * 1024
+GIT_TIMEOUT = 60
+
+
+def _git(repo: str, *words: str) -> bytes:
+    """
+    The output of one read-only git command in `repo`. Nothing the repository's content can set is given a say:
+    no pager, no external diff, no text conversion, no file-system monitor, and no lock taken.
+    """
+    command = ["git", "-C", repo, "--no-pager", "-c", "core.fsmonitor=false", "-c", "diff.external=", *words]
+
+    try:
+        done = subprocess.run(command,
+                              capture_output=True,
+                              check=False,
+                              timeout=GIT_TIMEOUT,
+                              env={
+                                  **os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"
+                              })
+    except (OSError, subprocess.SubprocessError) as error:
+        raise inputs.InputError(f"git could not be run ({type(error).__name__})") from error
+
+    if (done.returncode != 0):
+        lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise inputs.InputError(f"git {words[0]} failed: {text_indicators.clean(lines[-1] if lines else '', 200)}")
+
+    return done.stdout
+
+
+def git_path(repo: str, name: str) -> str:
+    """Where git keeps `name` for the checkout at `repo`: its hooks directory, whatever `core.hooksPath` says."""
+    path = _git(repo, "rev-parse", "--git-path", name).decode("utf-8", "surrogateescape").strip()
+
+    return path if os.path.isabs(path) else os.path.join(repo, path)
+
+
+def changed_carriers(repo: str, old: str, new: str) -> list[tuple]:
+    """
+    The files an agent or editor acts on unasked that differ between two revisions of `repo`, as
+    `(path, change, text)`: `change` is `added` or `changed`, and `text` is the file at `new`, or `None` where it is
+    a symbolic link or too large to be one of these files. A file the update removed is not listed.
+    """
+    for revision in (old, new):
+        if (not revision or revision.startswith("-")):
+            raise inputs.InputError("a revision must be a commit, a branch or a name such as ORIG_HEAD")
+
+    raw = _git(repo,
+               "diff",
+               "--raw",
+               "-z",
+               "--no-abbrev",
+               "--no-renames",
+               "--no-ext-diff",
+               "--no-textconv",
+               old,
+               new,
+               "--")
+    fields = raw.decode("utf-8", "surrogateescape").split("\0")
+    found = []
+
+    for (header, path) in zip(fields[0::2], fields[1::2]):
+        parts = header.lstrip(":").split()
+
+        if (len(parts) < 5 or parts[4].startswith("D") or mcp_audit.carrier_kind(path) is None):
+            continue
+
+        text = None
+
+        if (parts[1] != "120000"):
+            size = int(_git(repo, "cat-file", "-s", parts[3]).strip() or 0)
+
+            if (size <= MAX_CARRIER_BYTES):
+                text = _git(repo, "cat-file", "blob", parts[3]).decode("utf-8-sig", "replace")
+
+        found.append((path, "added" if parts[4].startswith("A") else "changed", text))
+
+    return sorted(found)
+
+
+def audit_update(repo: str, old: str = "ORIG_HEAD", new: str = "HEAD", limit: int | None = None) -> dict:
+    """
+    AAH-008 over the files an update brought into a checkout: what a `git pull`, merge or checkout added or changed
+    among the files an agent or editor acts on as soon as the folder is opened.
+
+    A hook, a folder-open task or a rule file that arrives this way was reported only when someone thought to audit
+    it, and it runs the next time the folder is opened. This reads the two revisions from git, so it sees the file
+    before anything opens it. Every such file the update touched is listed, at low where its content reads as
+    harmless, so that none arrives unseen.
+    """
+    carriers = changed_carriers(repo, old, new)
+    configs = [(path, mcp_audit.carrier_document(path, text, change)) for (path, change, text) in carriers]
+    findings = sorted(hunts.audit_configs(configs),
+                      key=lambda finding: (-catalog.SEVERITIES.index(finding.severity), finding.refs, finding.summary))
+    by_severity = {}
+
+    for finding in findings:
+        by_severity[finding.severity] = by_severity.get(finding.severity, 0) + 1
+
+    shown = findings if limit is None else findings[:max(0, limit)]
+
+    return {
+        "note": UNTRUSTED_NOTE,
+        "total": len(findings),
+        "truncated": len(shown) < len(findings),
+        "coverage": {
+            **events.summarize([]),
+            "configs": len(configs),
+            "failed_hunts": [],
+            "skipped": 0,
+            "skipped_examples": [],
+            "revisions": [text_indicators.clean(old, 80), text_indicators.clean(new, 80)],
+            "carriers": [text_indicators.clean(path, 160) for (path, _, _) in carriers]
+        },
+        "counts": by_severity,
+        "findings": [finding.to_dict() for finding in shown]
+    }
 
 
 def scan_text(text: str) -> dict:

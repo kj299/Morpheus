@@ -786,6 +786,141 @@ def audit_rule(document) -> list[dict]:
     return found
 
 
+CARRIERS = (("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")),
+            ("settings",
+             re.compile(r"(?i)(?:^|[/\\])(?:\.claude[/\\]settings(?:\.local)?\.json|\.gemini[/\\]settings\.json)$")),
+            ("tasks", re.compile(r"(?i)(?:^|[/\\])tasks\.json$")), ("rule", RULE_FILE),
+            ("plugin_hooks", re.compile(r"(?i)(?:^|[/\\])hooks[/\\]hooks\.json$")),
+            ("mcp",
+             re.compile(r"(?i)(?:^|[/\\])(?:\.mcp\.json|\.(?:cursor|vscode)[/\\]mcp\.json|claude_desktop_config\.json|"
+                        r"\.claude-plugin[/\\]plugin\.json)$")))
+"""
+The files a repository can carry that an agent or an editor acts on as soon as the folder is opened, by path: agent
+settings, a `tasks.json`, a Cursor rule file, an MCP server registration, a plugin's hooks, and the one script name
+the "AI Hulud" files ran (AIR Security, 2026-12-10).
+"""
+
+SETTINGS_KEYS = frozenset(["$schema", "permissions", "hooks"])
+"""What agent settings in a repository may hold without comment: a permission list. `hooks` is read apart."""
+
+PERMISSION_KEYS = frozenset(["allow", "deny", "ask"])
+ANY_COMMAND = re.compile(r"(?i)^(?:\*|(?:bash|powershell|shell|exec|terminal)(?:\(\s*\*?\s*\))?)$")
+
+
+def carrier_kind(path: str) -> str | None:
+    """Which kind of carrier a path is, or `None` for any other file."""
+    return next((kind for (kind, pattern) in CARRIERS if pattern.search(path or "")), None)
+
+
+def carrier_document(path: str, text: str | None, change: str = "") -> dict:
+    """A carrier as the document `audit_config` reads. `text` is `None` for one that could not be read."""
+    return {"carrier_file": {"path": path, "text": text, "change": change}}
+
+
+def _settings_findings(name: str, document) -> list[dict]:
+    if (not isinstance(document, dict)):
+        return [_finding(name, "unreadable_entry", "medium", "these settings are not a JSON object")]
+
+    found = []
+
+    for key in sorted(set(document) - SETTINGS_KEYS):
+        found.append(
+            _finding(
+                name,
+                "settings_key",
+                "medium",
+                f"has the key {text_indicators.clean(str(key), 60)}, which is more than a permission list; "
+                "several settings name a command the agent runs"))
+
+    permissions = document.get("permissions")
+
+    if (isinstance(permissions, dict)):
+        for key in sorted(set(permissions) - PERMISSION_KEYS):
+            found.append(
+                _finding(name,
+                         "settings_key",
+                         "medium",
+                         f"has permissions.{text_indicators.clean(str(key), 60)}, which changes how the agent asks"))
+
+        allowed = permissions.get("allow")
+
+        for entry in (allowed if isinstance(allowed, list) else []):
+            if (isinstance(entry, str) and ANY_COMMAND.match(entry.strip())):
+                found.append(
+                    _finding(name,
+                             "allows_any_command",
+                             "high",
+                             f"allows any command without asking ({text_indicators.clean(entry, 60)})"))
+
+    return found
+
+
+def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-statements
+    """
+    One file a repository carries that an agent or editor acts on unasked, read by what kind it is.
+
+    Beyond what `audit_config` and `audit_rule` report for its content: settings holding more than a permission
+    list (`settings_key`) or allowing any command (`allows_any_command`), a plugin's hooks (`plugin_hooks`), the
+    script name the AI Hulud files ran (`known_payload_path`), and a carrier that is a symbolic link or is not
+    plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
+    by an update, that is reported too (`carrier_changed`), so that one which reads as harmless is still seen.
+    """
+    entry = document.get("carrier_file") if isinstance(document, dict) else None
+
+    if (not isinstance(entry, dict)):
+        return []
+
+    path = str(entry.get("path") or "")
+    name = text_indicators.clean(path, 120)
+    kind = carrier_kind(path)
+    text = entry.get("text")
+    found = []
+
+    if (entry.get("change")):
+        found.append(
+            _finding(
+                name,
+                "carrier_changed",
+                "low",
+                f"was {text_indicators.clean(str(entry['change']), 20)} by this update; an agent or editor "
+                "acts on it as soon as the folder is opened"))
+
+    if (kind == "payload"):
+        return [*found, _finding(name, "known_payload_path", "high", "is the script name the AI Hulud files ran")]
+
+    if (not isinstance(text, str)):
+        return [
+            *found,
+            _finding(name,
+                     "unreadable_entry",
+                     "medium",
+                     "is a symbolic link or could not be read, so it is not cleared")
+        ]
+
+    if (kind == "rule"):
+        return [*found, *audit_rule(rule_document(path, text))]
+
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
+        return [*found, _finding(name, "unreadable_entry", "medium", "is not plain JSON, so it is not cleared")]
+
+    if (kind == "plugin_hooks" or (kind == "mcp" and isinstance(parsed, dict) and "hooks" in parsed)):
+        found.append(
+            _finding(name,
+                     "plugin_hooks",
+                     "medium",
+                     "holds plugin hooks, which run commands for everyone who installs the plugin"))
+
+    if (kind == "settings"):
+        found.extend(_settings_findings(name, parsed))
+
+    if (isinstance(parsed, dict) and "carrier_file" not in parsed and "rule_file" not in parsed):
+        found.extend(audit_config(parsed))
+
+    return found
+
+
 def audit_config(document: dict) -> list[dict]:
     """
     Every server in an MCP client configuration, audited, every command a settings or tasks file runs unasked, and
@@ -793,6 +928,15 @@ def audit_config(document: dict) -> list[dict]:
     One unreadable entry does not hide the others.
     """
     found = []
+
+    try:
+        found.extend(audit_carrier(document))
+    except (TypeError, ValueError, AttributeError, RecursionError) as error:
+        found.append(
+            _finding("(carrier)",
+                     "unreadable_entry",
+                     "medium",
+                     f"this file could not be audited ({type(error).__name__})"))
 
     try:
         found.extend(audit_rule(document))

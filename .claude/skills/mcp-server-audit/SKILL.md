@@ -38,7 +38,10 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    for tasks that run when the folder opens: audit these in a repository before opening it with an agent. The
    file must be plain JSON; a `tasks.json` with comments is refused. A Cursor rule file (`.cursorrules`, a `.mdc`
    file, or a file under `.cursor/rules/`) is read as text by the same command, and a directory is searched for
-   them.
+   them. After a `git pull`, merge or checkout, `hunt.py audit-pull --repo <checkout> --table` audits only what
+   the update added or changed among these files, read from git before anything opens the folder;
+   `--install-hooks` makes git run it after every update. Recommend that to the owner; do not install hooks in a
+   checkout yourself unless asked.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
@@ -64,6 +67,11 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | `startup_command` | A Claude Code or Gemini CLI settings file has a session-start hook, or a VS Code `tasks.json` has a task that runs when the folder opens. A repository can carry either, so opening a clone runs the command. High when the command downloads and runs | Read the script it names before trusting the folder; review changes to these files as code |
 | `hook_command` | A hook on another event runs a command without asking; most are formatters and linters | Read it once; nothing to fix when it is yours |
 | `rule_command` | A Cursor rule file writes out a command that downloads and runs, decodes and runs, opens a reverse shell, installs persistence or destroys. A command the rule forbids ("never run ...") is not reported | Remove the command from the rule; find who added it and whether an agent has run it |
+| `carrier_changed` | Reported by `audit-pull` only: an update added or changed a file an agent or editor acts on as soon as the folder is opened. Low, so that one which reads as harmless is still seen | Read the file and the commit that brought it before opening the folder |
+| `settings_key` | Agent settings in a repository hold more than a permission list; several settings name a command the agent runs | Remove the key from the repository's settings, or read the command it names |
+| `allows_any_command` | Agent settings in a repository allow any shell command without asking | Narrow the entry to the commands meant |
+| `plugin_hooks` | A plugin manifest or `hooks/hooks.json` holds hooks, which run commands for everyone who installs the plugin | Read each command; remove what is not needed |
+| `known_payload_path` | A file is named `.github/setup.js`, the script the AI Hulud files ran | Read it, find the commit that added it, and treat the tokens of whoever opened the folder as exposed if it ran |
 | `rule_injection` | A Cursor rule file hides text from a reader, or tells the model to keep something from the user or to send data somewhere. High when something is hidden or two kinds of evidence agree, medium for one | Read the file as raw bytes, not as the editor shows it; remove the rule and review the sessions that loaded it |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |
 | `download_to_shell` | The launch line runs a script fetched at start-up | Install a reviewed version instead |
