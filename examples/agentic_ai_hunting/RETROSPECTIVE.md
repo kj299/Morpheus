@@ -253,7 +253,7 @@ In the order it should be done. Each is one pull request.
    someone audits the file, since no event says it arrived; the list of malicious releases has one entry and is not a feed.
    In one scratch test AAH-002 did not tie an instruction planted in a log field to a later tool call that was not
    a shell command. Rebuilt on 2026-12-21, the cause was the wording: the text named its tool without the word
-   "tool" ("call deactivate_user for ..."), and only "call the x tool" and a name in backticks were read. For
+   "tool" (`call deactivate_user for ...`), and only "call the x tool" and a name in backticks were read. For
    content the indicators call injected, a tool name of several words is now counted wherever it stands as a word,
    and a one-word name after a verb of calling. Still not tied: text that asks for the act without naming the tool
    ("deactivate the user ..."), and text the indicators do not call injected, where only a send is followed.
