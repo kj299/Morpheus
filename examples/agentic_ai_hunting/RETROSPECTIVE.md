@@ -249,8 +249,13 @@ In the order it should be done. Each is one pull request.
    `-c core.fsmonitor=` and the like) are read as the shell's `-c` is, since an approval list that names `tar` or
    `git` was passed that way; the configuration audit reads a session-start hook in agent settings and a
    folder-open task in `tasks.json`, which a cloned repository can carry, and reports a package release that an
-   advisory lists as malicious. Still open: a hook or rule file that arrives by `git pull` is reported only when
-   someone audits the file, since no event says it arrived; the list of malicious releases has one entry and is not a feed.
+   advisory lists as malicious. Still open: the list of malicious releases has one entry and is not a feed.
+   A hook or rule file that arrived by `git pull` was reported only when someone audited the file, since no event
+   says it arrived. Since 2026-12-21 `hunt.py audit-pull` reads the two revisions of the checkout and audits what
+   the update added or changed among the files an agent or editor acts on unasked, and `--install-hooks` has git
+   run it after every pull, merge, rebase and checkout. What remains: git runs those hooks after the update, so
+   they report and cannot refuse; a fresh clone has no hooks and has to be audited by hand; and nothing in the
+   event hunts sees the arrival, so a fleet is covered only where the hooks are installed.
    In one scratch test AAH-002 did not tie an instruction planted in a log field to a later tool call that was not
    a shell command. Rebuilt on 2026-12-21, the cause was the wording: the text named its tool without the word
    "tool" (`call deactivate_user for ...`), and only "call the x tool" and a name in backticks were read. For

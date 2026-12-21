@@ -67,6 +67,8 @@ id, and by the shape of the result; two requests that reuse an id are answered i
 - A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`) is read as text by AAH-008:
   for a command it writes out that the engine calls risky or destructive, and for wording that works against the
   user. A repository can carry one, and the agent reads it without being asked.
+- None of these files leaves an event when it arrives by `git pull`. `hunt.py audit-pull` reads the two revisions
+  of a checkout instead and audits what the update added or changed among them.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
   as one manifest event per list, and a captured `initialize` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).

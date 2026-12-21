@@ -20,6 +20,7 @@ Databricks
 Entra
 GPU(s?)
 Grafana
+Hulud
 Kerberos
 LLM(s?)
 Loghub

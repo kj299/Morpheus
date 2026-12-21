@@ -33,6 +33,7 @@ blind spot, so the count is never left out.
 import argparse
 import json
 import os
+import shlex
 import sys
 
 # The engine is `morpheus.utils.agentic_hunt`, which needs only the standard library; reading it from this checkout
@@ -118,6 +119,20 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     audit.add_argument("--fail-on", default="high", choices=catalog.SEVERITIES)
     audit.add_argument("--table", action="store_true")
 
+    pull = commands.add_parser(
+        "audit-pull",
+        help="audit the hooks, folder-open tasks, rule files and MCP registrations a pull, merge or checkout "
+        "brought into a checkout, before the folder is opened with an agent")
+    pull.add_argument("--repo", default=".", help="the checkout (default: the current directory)")
+    pull.add_argument("--from", dest="old", default="ORIG_HEAD", help="the revision before the update (ORIG_HEAD)")
+    pull.add_argument("--to", dest="new", default="HEAD", help="the revision after it (HEAD)")
+    pull.add_argument("--fail-on", default="medium", choices=catalog.SEVERITIES)
+    pull.add_argument("--table", action="store_true")
+    pull.add_argument("--install-hooks",
+                      action="store_true",
+                      help="write post-merge, post-checkout and post-rewrite hooks into the checkout that run this "
+                      "audit after every update, and exit")
+
     scan = commands.add_parser("scan-text", help="score one text for injection indicators and credentials")
     source = scan.add_mutually_exclusive_group(required=True)
     source.add_argument("--file")
@@ -132,6 +147,69 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     listing.add_argument("--hunt", dest="hunt_id", choices=sorted(catalog.BY_ID))
 
     return parser.parse_args(argv)
+
+
+HOOK_MARK = "# agentic-hunt audit-pull"
+HOOKS = {"post-merge": "ORIG_HEAD HEAD", "post-rewrite": "ORIG_HEAD HEAD", "post-checkout": '"$1" "$2"'}
+"""The git hooks that fire after an update, and the two revisions each compares. None of them can stop the update:
+they report what it brought in before anything opens the folder."""
+
+
+def install_hooks(repo: str) -> list[str]:
+    """
+    Write the hooks into `repo`, and return the paths written. A hook that is already there and is not one of
+    these is left alone and named in the error, since replacing someone's hook is not this command's to do.
+    """
+    folder = service.git_path(repo, "hooks")
+    script = os.path.abspath(__file__)
+    os.makedirs(folder, exist_ok=True)
+    written = []
+    blocked = []
+
+    for (name, revisions) in HOOKS.items():
+        path = os.path.join(folder, name)
+
+        if (os.path.exists(path)):
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                if (HOOK_MARK not in handle.read()):
+                    blocked.append(path)
+                    continue
+
+        (old, new) = revisions.split()
+        # A checkout of one file passes the same commit twice and changes nothing a pull would.
+        same = f'[ {old} = {new} ] && exit 0\n' if name == "post-checkout" else ""
+        body = (f"#!/bin/sh\n{HOOK_MARK}\n"
+                f"# Reports what this update added or changed among the files an agent or editor acts on unasked.\n"
+                f"{same}"
+                f'exec {shlex.quote(sys.executable)} {shlex.quote(script)} audit-pull --repo . --from {old} --to {new}'
+                f" --table\n")
+
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(body)
+
+        os.chmod(path, 0o755)
+        written.append(path)
+
+    if (blocked):
+        raise service.inputs.InputError("a hook is already there and was left alone: " + ", ".join(blocked))
+
+    return written
+
+
+def pull_table(result: dict) -> str:
+    """What an update brought in, for a terminal: one line per finding, with the file it is about."""
+    coverage = result["coverage"]
+    lines = [
+        f"{finding['severity']:<8}  {', '.join(finding['refs'])}: {finding['summary']}\n"
+        f"          {'; '.join(finding['evidence'])}" for finding in result["findings"]
+    ]
+    lines.append(f"{len(coverage['carriers'])} file(s) an agent or editor acts on unasked changed between "
+                 f"{coverage['revisions'][0]} and {coverage['revisions'][1]}; {result['total']} finding(s)")
+
+    if (coverage["carriers"]):
+        lines.append("Read each before opening this folder with an agent or an editor.")
+
+    return "\n".join(lines)
 
 
 def _failed(result: dict, fail_on: str) -> bool:
@@ -167,6 +245,18 @@ def dispatch(args: argparse.Namespace) -> int:
 
         # A hunt that did not finish is not a clean result, whatever the other hunts found.
         return 2 if result["coverage"].get("failed_hunts") else 0
+
+    if (args.command == "audit-pull"):
+        if (args.install_hooks):
+            for path in install_hooks(args.repo):
+                print(f"wrote {path}")
+
+            return 0
+
+        result = service.audit_update(args.repo, args.old, args.new)
+        print(pull_table(result) if args.table else json.dumps(result, indent=2))
+
+        return 1 if _failed(result, args.fail_on) else 0
 
     if (args.command == "scan-text"):
         if (args.file):
