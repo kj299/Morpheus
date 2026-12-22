@@ -224,8 +224,9 @@ CATALOG = (
         "to a remote server in plaintext, writes credentials into the file, grants a filesystem server the "
         "whole disk, names a package one or two edits away from a well-known one, or names a release an advisory "
         "lists as malicious. A settings or tasks file that runs a command when a session or folder opens is read "
-        "too, since a cloned repository can carry one, and so is a Cursor rule file that writes out a risky command "
-        "or reads as an instruction against the user. A launch line is read through the "
+        "too, since a cloned repository can carry one, and so is a rule, instruction or skill file (`.cursorrules`, "
+        "`AGENTS.md`, `SKILL.md`) that writes out a risky command, runs a script from a skill's folder or reads as an "
+        "instruction against the user, and a package folder shipped inside a skill. A launch line is read through the "
         "programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, "
         "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ),
         ("AML.T0010.005 Supply Chain Compromise: AI Agent Tool", ),

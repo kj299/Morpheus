@@ -64,9 +64,12 @@ id, and by the shape of the result; two requests that reuse an id are answered i
 - Agent settings with a hook (`.claude/settings.json`, `.gemini/settings.json`) and a `.vscode/tasks.json` with a
   task that runs when the folder opens are audited by AAH-008 too: a repository can carry either, so opening a
   clone runs the command. The file must be plain JSON; a `tasks.json` with comments is refused.
-- A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`) is read as text by AAH-008:
-  for a command it writes out that the engine calls risky or destructive, and for wording that works against the
-  user. A repository can carry one, and the agent reads it without being asked.
+- A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`, or a file under one of their rules
+  folders), an instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a
+  skill's `SKILL.md` are read as text by AAH-008: for a command they write out that the engine calls risky or
+  destructive or that runs a script from a skill's folder, for `SKILL.md` front matter that has the agent run
+  something, and for wording that works against the user. A repository can carry one, and the agent reads it
+  without being asked. A `node_modules` folder inside a skill is reported by its path.
 - None of these files leaves an event when it arrives by `git pull`. `hunt.py audit-pull` reads the two revisions
   of a checkout instead and audits what the update added or changed among them.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read

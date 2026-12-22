@@ -21,6 +21,7 @@ Entra
 GPU(s?)
 Grafana
 Hulud
+JFrog
 Kerberos
 LLM(s?)
 Loghub

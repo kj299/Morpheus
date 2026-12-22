@@ -112,8 +112,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
     audit = commands.add_parser(
         "audit-config",
-        help="audit an MCP client configuration, a file of hooks or folder-open tasks, a Cursor rule file, or a tool "
-        "manifest")
+        help="audit an MCP client configuration, a file of hooks or folder-open tasks, a rule, instruction or skill "
+        "file, or a tool manifest")
     audit.add_argument("path")
     audit.add_argument("--baseline", dest="baseline_path")
     audit.add_argument("--fail-on", default="high", choices=catalog.SEVERITIES)
