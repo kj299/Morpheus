@@ -36,7 +36,7 @@ committed under [`examples/layer5_model/models`](../examples/layer5_model/README
 | Path | Reader |
 | --- | --- |
 | `data/public_suffix_list.dat` | `morpheus.utils.query_entropy`, which splits a DNS name into its registered domain and subdomain for the layer 7 DNS features. The file is the [Public Suffix List](https://publicsuffix.org/list/) as upstream committed it on 2023-07-25, sha256 `3d1e812e00ca5c140b66ab5351f5cf990f167fad6558a8549eb5cd5922a79e2d`. |
-| `datasets/validation-data/dfp_training_feature_samples.csv`, `datasets/validation-data/dfp-cloudtrail-role-g-validation-data-input.csv`, `datasets/validation-data/dfp_dataloader_test/` | The `dfencoder` tests under `tests/morpheus/dfencoder`; `dfencoder` is the autoencoder the fork's layer 5 scorer trains. |
+| `datasets/validation-data/dfp_training_feature_samples.csv`, `datasets/validation-data/dfp-cloudtrail-role-g-validation-data-input.csv` | The `dfencoder` tests under `tests/morpheus/dfencoder`; `dfencoder` is the autoencoder the fork's layer 5 scorer trains. |
 | `datasets/training-data/azure/azure-ad-logs-sample-training-data.json`, `datasets/training-data/cloudtrail/hammah-role-g-training-part1.json`, `datasets/training-data/cloudtrail/hammah-user123-training-part2.json` | `examples/upstream_reuse`, the recorded measurement behind the decision not to reuse the upstream digital fingerprinting stages (ruling D4). |
 
 ## Everything else

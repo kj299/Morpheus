@@ -3533,7 +3533,7 @@ This recovers most of the throughput lost to serialization.
 The sketch leaves two things implicit that a composition has to supply. `RouterStage` routes whole
 messages, and a source hands over frames holding many entities, so a stage ahead of the router has to cut
 each frame into one message per shard; and the key function has to read a message's shard off it.
-`tests/morpheus/determinism/shard_split.py` is both -- `ShardSplitStage` and `shard_key_fn`, deciding with
+`morpheus.stages.lineage.shard_split_stage` is both -- `ShardSplitStage` and `shard_key_fn`, deciding with
 `stable_shard` -- and `session_pipeline.run_pipeline(shards=N)` is the layer 5 composition built that way:
 the lineage stamp, total order and collector sequence once, then the router, then one branch per shard
 holding its own instances of every stateful stage through both seals, and one sink each.
