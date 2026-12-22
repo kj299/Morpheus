@@ -189,7 +189,7 @@ TOOLS = (
                        "or typosquatted packages, a release listed as malicious, inline secrets, plaintext remotes, "
                        "poisoned or shadowed tools, and definitions that changed since a baseline. Also reads agent "
                        "settings and a tasks.json for a command that runs when a session or folder opens, and a "
-                       "Cursor rule file for a command or an instruction that works against the user.",
+                       "rule, instruction or skill file for a command or an instruction that works against the user.",
         "inputSchema": {
             "type": "object",
             "properties": {

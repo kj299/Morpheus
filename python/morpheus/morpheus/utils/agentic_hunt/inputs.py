@@ -25,8 +25,9 @@ The files a hunt is pointed at, sorted by what they are.
   or `resources/list` result, read as one manifest event per list; and a captured `initialize` result holding
   `instructions`, read as the server's instructions. The server is the document's `server` field (or its
   `serverInfo.name`), or the file name without its extension.
-- A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`): text, audited for what it
-  has the agent do (`mcp_audit.audit_rule`).
+- A rule file, an instruction file or a skill (`mcp_audit.RULE_FILE`: `.cursorrules`, `.windsurfrules`, `AGENTS.md`,
+  `CLAUDE.md`, `SKILL.md` and the like): text, audited for what it has the agent do (`mcp_audit.audit_rule`).
+- A `node_modules` folder inside a skill, found while a directory is walked.
 - A directory: every such file under it.
 
 A file that cannot be read is skipped and reported, with every other file still hunted; `strict` makes it an
@@ -93,6 +94,13 @@ def expand(paths: list[str]) -> list[str]:
             for (root, directories, names) in os.walk(path):
                 directories.sort()
 
+                # Only the outermost one: the folder is the finding, not each package in it.
+                if ("node_modules" in directories):
+                    folder = os.path.join(root, "node_modules")
+
+                    if (mcp_audit.skill_modules_folder(os.path.abspath(folder)) == os.path.abspath(folder)):
+                        found.append(folder)
+
                 for name in sorted(names):
                     if (name.lower().endswith((*LINE_SUFFIXES, ".json"))
                             or mcp_audit.is_rule_file(os.path.join(root, name))):
@@ -129,6 +137,10 @@ def load(paths: list[str], strict: bool = False) -> tuple:
 
     for path in files:
         name = os.path.basename(path)
+
+        if (os.path.isdir(path)):
+            configs.append((name, mcp_audit.carrier_document(path, None)))
+            continue
 
         try:
             if (os.path.getsize(path) > MAX_BYTES):

@@ -81,7 +81,7 @@ together.
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,097 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,091 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -120,7 +120,7 @@ check of 2026-11-29 added (its labelled chain sessions) and the one the MCP surf
 persistence commands, each with what AAH-004 names it) and the one the Git remote work of 2026-12-12 added (two
 sessions in which a repository is copied to another server) and the one the behavior list of 2026-12-16 added (the
 detection skill's reference to the downloadable list), less
-the 1,519 files removed since: three under ruling D5, and 224 in the language-model part of D1, 48 in its DOCA part and 384 in its
+the 1,525 files removed since: three under ruling D5, and 224 in the language-model part of D1, 48 in its DOCA part and 384 in its
 security-examples part, all on 2026-10-24, and, on 2026-10-25, 96 in its digital fingerprinting part, 120 under
 ruling D7, 331 under ruling D2, 59 under ruling D6 and 132 under ruling D4, and the thirteen golden drivers section
 4.6a replaced with one, and 37 in the audit backlog of 2026-11-20: the upstream model material, data, environment
@@ -128,11 +128,13 @@ files and pages the rulings had left, and the two aarch64 requirement lists that
 after them: the upstream package code no ruling kept a reader for, its tests and fixtures, and two helper modules
 whose only readers the D4 removals had taken, and, in the audit refactors of 2026-11-21, the two `host_frame.py`
 modules that `column_assign.to_host_frame` replaced, and on the same day the nineteen files of `morpheus_dfp` that
-D4 had kept, once the reuse evidence read the package from upstream history.
+D4 had kept, once the reuse evidence read the package from upstream history, and, on 2026-12-22, six files whose last
+readers the D4 removals and the audit backlog had taken: `morpheus.utils.downloader` and the five data files of the
+`dfencoder` distributed training test.
 
 | Verdict | Files |
 | --- | --- |
-| `keep-dependency` | 387 |
+| `keep-dependency` | 381 |
 | `keep` | 566 |
 | `update` | 144 |
 

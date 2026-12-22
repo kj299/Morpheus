@@ -3533,7 +3533,7 @@ This recovers most of the throughput lost to serialization.
 The sketch leaves two things implicit that a composition has to supply. `RouterStage` routes whole
 messages, and a source hands over frames holding many entities, so a stage ahead of the router has to cut
 each frame into one message per shard; and the key function has to read a message's shard off it.
-`tests/morpheus/determinism/shard_split.py` is both -- `ShardSplitStage` and `shard_key_fn`, deciding with
+`morpheus.stages.lineage.shard_split_stage` is both -- `ShardSplitStage` and `shard_key_fn`, deciding with
 `stable_shard` -- and `session_pipeline.run_pipeline(shards=N)` is the layer 5 composition built that way:
 the lineage stamp, total order and collector sequence once, then the router, then one branch per shard
 holding its own instances of every stateful stage through both seals, and one sink each.
@@ -4861,7 +4861,7 @@ request from 2026-10-03 to 2026-10-12 -- no Actions run is recorded after that, 
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135.
 That is sixty-three stages and fifty-five supporting
-modules, covered by 3,067 distinct tests, itemized in
+modules, covered by 3,070 distinct tests, itemized in
 [Part 6](#provided). Sixty-two of the sixty-three rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

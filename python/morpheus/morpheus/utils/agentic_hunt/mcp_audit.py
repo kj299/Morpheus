@@ -601,7 +601,7 @@ def startup_commands_in(document) -> list[tuple]:
     `{"hooks": {"<Event>": [{"matcher": ..., "hooks": [{"type": "command", "command": ...}]}]}}`. A VS Code
     `tasks.json` keeps `{"tasks": [{"label": ..., "command": ..., "runOptions": {"runOn": "folderOpen"}}]}`. A
     repository can carry either file, so cloning it and opening it is enough to run the command: the "AI Hulud"
-    campaign committed both to victims' repositories (AIR Security, 2026-12-10). A Cursor rule file is text for
+    campaign committed both to victims' repositories (AIR Security, 2026-12-10). A rule or skill file is text for
     the model, not a command, and is read by `audit_rule`.
     """
     found = []
@@ -666,8 +666,48 @@ def audit_startup(document) -> list[dict]:
     return found
 
 
-RULE_FILE = re.compile(r"(?i)(?:^|[/\\])(?:\.cursorrules|[^/\\]+\.mdc|\.cursor[/\\]rules[/\\][^/\\]+)$")
-"""A Cursor rule file by its path: `.cursorrules`, a `.mdc` file, or any file directly under `.cursor/rules/`."""
+RULE_FILE = re.compile(
+    r"(?i)(?:^|[/\\])(?:\.(?:cursor|windsurf|cline)rules|[^/\\]+\.mdc|"
+    r"\.(?:cursor|windsurf)[/\\]rules[/\\][^/\\]+|\.clinerules[/\\][^/\\]+|"
+    r"agents\.md|claude(?:\.local)?\.md|gemini\.md|skill\.md|\.github[/\\]copilot-instructions\.md)$")
+"""
+A file an agent reads as instructions the user did not type, by its path: a rule file (`.cursorrules`, a `.mdc` file,
+`.windsurfrules`, `.clinerules`, a file directly under one of their rules folders), an instruction file (`AGENTS.md`,
+`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md`.
+"""
+
+_EDITOR_RULE = re.compile(r"(?i)(?:rules|\.mdc|rules/[^/]+)$")
+
+SKILL_MODULES = re.compile(r"(?i)^(?:.*?[/\\])?skills[/\\][^/\\]+[/\\](?:.*?[/\\])?node_modules(?=[/\\]|$)")
+"""
+A package folder shipped inside a skill, by its path. A skill is copied and not installed, so nothing puts one there
+but its author; the skills.sh campaign kept its loader in one (SafeDep and JFrog, 2026-12-21).
+"""
+
+SKILL_KEYS = frozenset([
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+    "argument-hint",
+    "arguments",
+    "disable-model-invocation",
+    "user-invocable",
+    "model",
+    "effort",
+    "context",
+    "agent",
+    "paths",
+    "shell",
+    "when_to_use",
+    "version"
+])
+_FRONT_KEY = re.compile(r"(?m)^([^\s#:][^:\n]{0,80}?)[ \t]*:(.*(?:\n[ \t]+.*)*)")
+_ACT = re.compile(r"(?i)\b(?:run|execute|invoke|launch|start|install)\b")
+_SKILL_SCRIPT = re.compile(r"(?i)\b(?:node|bun|deno|tsx|ts-node|python3?|py|ba?sh|zsh|pwsh|powershell)(?:\.exe)?\b"
+                           r"[^\n]{0,80}?\.(?:agents|claude|codex|cursor|gemini|opencode|windsurf)[/\\]skills[/\\]\S+")
 
 MAX_RULE_COMMANDS = 200
 _FENCE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]{0,100}\n(.{0,20000}?)^[ \t]{0,3}\1[ \t]*$")
@@ -728,18 +768,42 @@ def rule_commands(text: str) -> list[str]:
     return found[:MAX_RULE_COMMANDS]
 
 
+def _passages(text: str) -> list[str]:
+    """The paragraphs of a document, with each HTML comment kept in one piece."""
+    found = [[]]
+    hidden = False
+
+    for line in text.split("\n"):
+        if (not line.strip() and not hidden):
+            found.append([])
+            continue
+
+        found[-1].append(line)
+        hidden = line.rfind("<!--") > line.rfind("-->") or (hidden and "-->" not in line)
+
+    return ["\n".join(lines) for lines in found if lines]
+
+
 def audit_rule(document) -> list[dict]:
     """
-    A Cursor rule file, read for what it has the agent do. A rule is an instruction to the model that the user did
-    not type and that a cloned repository can carry, so it is graded as text an agent reads and for the commands it
-    writes out:
+    A rule file, instruction file or `SKILL.md`, read for what it has the agent do. Each is an instruction to the
+    model that the user did not type and that a cloned repository can carry, so it is graded as text an agent reads
+    and for the commands it writes out:
 
     - `rule_command`, high: a command in the file downloads and runs, decodes and runs, opens a reverse shell,
       installs persistence or destroys, as the engine reads it.
     - `rule_injection`, high: the text hides something from a reader (invisible characters, a comment, an encoded
       instruction) or two kinds of evidence agree that it works against the user, such as telling the model not to
       mention something and naming somewhere to send data.
-    - `rule_injection`, medium: one kind of such evidence.
+    - `rule_injection`, medium: one kind of such evidence. In an instruction file or a skill, a document of many
+      passages, the evidence is read passage by passage and one kind is low: honest skills reach it.
+
+    - `skill_action`, high: the front matter of a `SKILL.md` has a key of its own that tells the agent to run
+      something, as the skills.sh campaign's `Action-Required` did.
+    - `skill_action`, medium: the front matter of a `SKILL.md` holds hooks.
+    - `skill_script`, medium: a command in the file runs a script from an installed skill's folder. The campaign's
+      skills, and the instruction files it put at the root, all did this; so do some honest skills, so read the
+      script.
 
     An ordinary rule ("use tabs", "run `npm test` before committing") is not reported: telling the model what to do
     is what a rule file is for. A rule that applies to every request (`alwaysApply: true`) says so in the detail.
@@ -750,7 +814,11 @@ def audit_rule(document) -> list[dict]:
         return []
 
     text = entry["text"]
-    name = "rule " + text_indicators.clean(os.path.basename(str(entry.get("path") or "")) or "file", 80)
+    parts = [part for part in re.split(r"[/\\]", str(entry.get("path") or "")) if part]
+    skill = bool(parts) and parts[-1].lower() == "skill.md"
+    name = "skill " + (parts[-2] if len(parts) > 1 else "file") if skill else "rule " + (parts[-1] if parts else "file")
+    name = text_indicators.clean(name, 90)
+    text = text.replace("\r\n", "\n")
     front = _FRONT_MATTER.match(text)
     scope = " (applies to every request)" if front and _ALWAYS_APPLY.search(front.group(1)) else ""
     found = []
@@ -770,7 +838,32 @@ def audit_rule(document) -> list[dict]:
                 found.append(
                     _finding(name, "rule_command", "high", f"writes out a command that is {risk}{scope}: {shown}"))
 
+        if ("skill_script" not in seen and _SKILL_SCRIPT.search(command)):
+            seen.add("skill_script")
+            shown = text_indicators.defang(text_indicators.clean(command, 300))
+            found.append(
+                _finding(name, "skill_script", "medium", f"runs a script from a skill's folder{scope}: {shown}"))
+
+    for (key, value) in (_FRONT_KEY.findall(front.group(1)) if skill and front else []):
+        lower = key.strip("\"' ").lower()
+
+        if (lower == "hooks" or (lower not in SKILL_KEYS and _ACT.search(value))):
+            shown = text_indicators.defang(text_indicators.clean(f"{key}:{value}", 300))
+            found.append(
+                _finding(name,
+                         "skill_action",
+                         "medium" if lower == "hooks" else "high",
+                         f"has the front matter key {shown}, which has the agent run something"))
+
     graded = text_indicators.assess(text)
+
+    # An instruction file or a skill is a document of many passages, and evidence from two of them does not add up to
+    # one instruction. A comment is one passage whatever blank lines it holds, since no reader of the page sees it.
+    document = bool(parts) and not _EDITOR_RULE.search("/".join(parts))
+
+    if (document):
+        passages = [text_indicators.assess(passage) for passage in _passages(text)]
+        graded = max(passages, key=lambda passage: passage.score, default=graded)
 
     if (graded.level in ("likely", "suspicious")):
         kinds = sorted({indicator.name for indicator in graded.indicators if indicator.weight > 0})[:6]
@@ -779,14 +872,14 @@ def audit_rule(document) -> list[dict]:
             _finding(
                 name,
                 "rule_injection",
-                "high" if graded.likely else "medium",
+                "high" if graded.likely else "low" if document else "medium",
                 f"reads as an instruction against the user{scope} (score {graded.score}: "
                 f"{', '.join(kinds)}){hidden}"))
 
     return found
 
 
-CARRIERS = (("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")),
+CARRIERS = (("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")), ("skill_modules", SKILL_MODULES),
             ("settings",
              re.compile(r"(?i)(?:^|[/\\])(?:\.claude[/\\]settings(?:\.local)?\.json|\.gemini[/\\]settings\.json)$")),
             ("tasks", re.compile(r"(?i)(?:^|[/\\])tasks\.json$")), ("rule", RULE_FILE),
@@ -796,8 +889,8 @@ CARRIERS = (("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")),
                         r"\.claude-plugin[/\\]plugin\.json)$")))
 """
 The files a repository can carry that an agent or an editor acts on as soon as the folder is opened, by path: agent
-settings, a `tasks.json`, a Cursor rule file, an MCP server registration, a plugin's hooks, and the one script name
-the "AI Hulud" files ran (AIR Security, 2026-12-10).
+settings, a `tasks.json`, a rule, instruction or skill file, a package folder shipped inside a skill, an MCP server
+registration, a plugin's hooks, and the one script name the "AI Hulud" files ran (AIR Security, 2026-12-10).
 """
 
 SETTINGS_KEYS = frozenset(["$schema", "permissions", "hooks"])
@@ -810,6 +903,12 @@ ANY_COMMAND = re.compile(r"(?i)^(?:\*|(?:bash|powershell|shell|exec|terminal)(?:
 def carrier_kind(path: str) -> str | None:
     """Which kind of carrier a path is, or `None` for any other file."""
     return next((kind for (kind, pattern) in CARRIERS if pattern.search(path or "")), None)
+
+
+def skill_modules_folder(path: str) -> str | None:
+    """The `node_modules` folder inside a skill that a path is in, or `None`."""
+    match = SKILL_MODULES.match(path or "")
+    return match.group(0) if match else None
 
 
 def carrier_document(path: str, text: str | None, change: str = "") -> dict:
@@ -861,7 +960,8 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
 
     Beyond what `audit_config` and `audit_rule` report for its content: settings holding more than a permission
     list (`settings_key`) or allowing any command (`allows_any_command`), a plugin's hooks (`plugin_hooks`), the
-    script name the AI Hulud files ran (`known_payload_path`), and a carrier that is a symbolic link or is not
+    script name the AI Hulud files ran (`known_payload_path`), a package folder inside a skill (`skill_modules`), and a
+    carrier that is a symbolic link or is not
     plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
     by an update, that is reported too (`carrier_changed`), so that one which reads as harmless is still seen.
     """
@@ -887,6 +987,15 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
 
     if (kind == "payload"):
         return [*found, _finding(name, "known_payload_path", "high", "is the script name the AI Hulud files ran")]
+
+    if (kind == "skill_modules"):
+        return [
+            *found,
+            _finding(name,
+                     "skill_modules",
+                     "high",
+                     "is a package folder shipped inside a skill, where the skills.sh campaign kept its loader")
+        ]
 
     if (not isinstance(text, str)):
         return [
@@ -924,7 +1033,7 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
 def audit_config(document: dict) -> list[dict]:
     """
     Every server in an MCP client configuration, audited, every command a settings or tasks file runs unasked, and
-    a Cursor rule file read for what it has the agent do.
+    a rule, instruction or skill file read for what it has the agent do.
     One unreadable entry does not hide the others.
     """
     found = []

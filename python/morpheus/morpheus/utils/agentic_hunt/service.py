@@ -209,6 +209,15 @@ def changed_carriers(repo: str, old: str, new: str) -> list[tuple]:
         if (len(parts) < 5 or parts[4].startswith("D") or mcp_audit.carrier_kind(path) is None):
             continue
 
+        folder = mcp_audit.skill_modules_folder(path)
+
+        # A package folder is one finding, however many files of it the update brought.
+        if (folder is not None):
+            if (folder not in {name for (name, _, _) in found}):
+                found.append((folder, "added" if parts[4].startswith("A") else "changed", None))
+
+            continue
+
         text = None
 
         if (parts[1] != "120000"):

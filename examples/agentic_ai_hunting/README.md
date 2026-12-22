@@ -68,7 +68,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
 | AAH-006 | One tool name from two servers, or a description steering another server's tool | `tool_manifest` |
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
-| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file; a release an advisory lists as malicious; a hook or task that runs a command when a session or folder opens; a Cursor rule file that writes out a risky command or reads as an instruction against the user | MCP client configuration, agent settings, `tasks.json`, Cursor rule files |
+| AAH-008 | Unpinned or typosquatted packages and images, however the launch is wrapped; pipes to a shell, plaintext remotes, credentials written into the file; a release an advisory lists as malicious; a hook or task that runs a command when a session or folder opens; a rule, instruction or skill file that writes out a risky command, runs a script from a skill's folder or reads as an instruction against the user; a package folder shipped inside a skill | MCP client configuration, agent settings, `tasks.json`, rule, instruction and skill files |
 | AAH-009 | Agent identities used from a new network or with undeclared scopes | `auth` |
 | AAH-010 | Force pushes, destroyed infrastructure and cloud resources, dropped tables, recursive deletes, runaway call rates | `tool_call`, `process`, `file` |
 | AAH-011 | Agents writing their own permissions, MCP servers or instructions; approvals turned off | `file`, `tool_call`, `process` |
@@ -87,7 +87,7 @@ triage steps and its known benign causes are in [the catalog](../../.claude/skil
 which `hunt.py catalog --markdown` writes from `morpheus.utils.agentic_hunt.catalog`. The input format is in
 [the telemetry schema](../../.claude/skills/agentic-ai-threat-hunt/references/telemetry-schema.md): agent events
 as JSON lines, MCP JSON-RPC transcripts as a proxy records them, MCP client configurations, agent settings and
-`tasks.json` files that run a command when a session or folder opens, Cursor rule files, and captured `tools/list`, `prompts/list`,
+`tasks.json` files that run a command when a session or folder opens, rule, instruction and skill files, and captured `tools/list`, `prompts/list`,
 `resources/list` and `initialize` results.
 
 ## Importing the hunts into your own agentic hunter
@@ -230,11 +230,11 @@ tool output as `tool_result`, and the processes the agent starts as `process`.
 ```
 
 The name of a file decides how it is read. A file ending in `.jsonl`, `.jsonlines` or `.ndjson` is read as JSON
-lines. A Cursor rule file (`.cursorrules`, a `.mdc` file, or a file under `.cursor/rules/`) is read as text. Any other file is read as one JSON document, which has to be an MCP client configuration, a settings or
+lines. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`), an instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a skill's `SKILL.md` are read as text. Any other file is read as one JSON document, which has to be an MCP client configuration, a settings or
 `tasks.json` file with a hook or a folder-open task, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
 with exit status 2; inside a directory it is passed over with nothing printed, the exit status is 0, and the only
 sign is `coverage.missing_types` listing every event type. A directory is read for those three endings and
-`.json`, in any letter case, and for Cursor rule files.
+`.json`, in any letter case, for the rule, instruction and skill files, and for a `node_modules` folder inside a skill.
 
 An MCP JSON-RPC transcript is JSON lines as well, each message wrapped as the schema shows, with the message
 under `message` beside its `ts` and `server`. Bare JSON-RPC messages, one to a line, are refused. An MCP client
@@ -319,10 +319,13 @@ record carries, when to use it, and how far to trust it.
 ## What a pull brings in
 
 A repository can carry files that an agent or an editor acts on as soon as the folder is opened: a session-start
-hook in agent settings, a `tasks.json` task that runs when the folder opens, a Cursor rule file, an MCP server
+hook in agent settings, a `tasks.json` task that runs when the folder opens, a rule, instruction or skill file, an MCP server
 registration, a plugin's hooks. The "AI Hulud" campaign (AIR Security, 2026-12-10) used stolen GitHub tokens to
 commit these to victims' repositories, each running one script, so the next person to pull and open the folder ran
-it. No event says such a file arrived; the two revisions of the checkout do.
+it. The skills.sh campaign (SafeDep and JFrog, 2026-12-21) did it with skills: the skill's text has the agent run a
+script it ships, the loader sits in a `node_modules` folder inside the skill, and a root `CLAUDE.md`, `AGENTS.md`,
+`.cursorrules` and `.windsurfrules` say it again. No event says such a file arrived; the two revisions of the
+checkout do.
 
 ```bash
 ./hunt.py audit-pull --repo ~/src/project --table                 # ORIG_HEAD to HEAD: the last pull or merge
@@ -333,7 +336,7 @@ it. No event says such a file arrived; the two revisions of the checkout do.
 
 `audit-pull` lists every such file the update added or changed, at low where its content reads as harmless, and
 reports what `audit-config` reports for its content. It also reports agent settings that hold more than a permission
-list or allow any command, a plugin's hooks, a file that is a symbolic link or is not plain JSON and so cannot be
+list or allow any command, a plugin's hooks, a package folder inside a skill, a file that is a symbolic link or is not plain JSON and so cannot be
 cleared, and the script name the campaign's files ran. It exits 1 at medium or above (`--fail-on`).
 
 The hooks are `post-merge`, `post-rewrite` and `post-checkout`, written into the checkout's own hooks

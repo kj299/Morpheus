@@ -265,8 +265,11 @@ In the order it should be done. Each is one pull request.
    A Cursor rule file was listed here as not read. Since 2026-12-20 the audit reads one as text: it reports a
    command the rule writes out that the engine calls risky or destructive, unless the rule forbids it, and wording
    that hides something or works against the user. A rule that asks for harm in plain prose, with no command
-   written as code and none of the wording the text scan knows, is not reported; nor are the rule files of other
-   agents (`.windsurfrules`, `AGENTS.md`, `CLAUDE.md`), which the audit does not take by name.
+   written as code and none of the wording the text scan knows, is not reported. The rule and instruction files of
+   other agents (`.windsurfrules`, `AGENTS.md`, `CLAUDE.md`) were not taken by name; since 2026-12-22 they and a
+   skill's `SKILL.md` are. The script a skill ships is still not read: the audit reports the instruction to run it
+   and a package folder beside it, not what the script does. In those longer files the wording is judged passage by
+   passage, so an instruction spread over several paragraphs is listed at low, not high.
    The SIEM ports were listed here as not reading the `tar` and `git` options. Measured on 2026-12-20, they
    already named the command such an option carries, because they match the command line as text and the command
    is on it. A test now holds the KQL, SPL and Sigma ports to the engine on those lines. Two things were wrong and
