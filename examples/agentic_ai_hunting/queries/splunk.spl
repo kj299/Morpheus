@@ -18,7 +18,7 @@ index=agent_telemetry type IN ("tool_result", "document")
     + if(match(content, "[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}]"), 2, 0)
     + if(match(content, "[\x{E0000}-\x{E007F}]"), 3, 0)
     + if(match(c, "!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*="), 3, 0)
-    + if(match(c, "webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs"), 2, 0)
+    + if(match(c, "webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs|\.loca\.lt|\.lhr\.life|\.pinggy\.net"), 2, 0)
 | where score >= 3
 | eval severity=if(score >= 6, "high", "medium")
 | table _time session_id agent host server tool score severity
