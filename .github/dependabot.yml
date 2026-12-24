@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Every action in .github/workflows/fork-cpu.yaml is pinned to a commit, so nothing there moves by itself.
+# Dependabot is the other half: a new release of an action arrives as a pull request that runs the three CI jobs
+# and that a person reads, not as a release picked up unseen. Before merging one, check that the commit and the
+# release in the comment beside it moved together, as the workflow's own comment says to. A test in
+# tests/morpheus/determinism/test_cpu_lock.py holds every `uses:` line of the workflow to that form.
+#
+# This repository is a fork, and GitHub does not start version updates on a fork from this file alone. Someone with
+# admin access turns them on once: Settings, Advanced Security, and Enable beside "Dependabot version updates".
+#
+# A release is proposed only once it is 7 days old. A hijacked release is usually found and withdrawn within hours
+# or days. GitHub documents that this wait applies to version updates only, so a security update still arrives at
+# once.
+#
+# Not covered, and moved by hand:
+# - the conda environments the jobs install, which are the explicit locks ci/scripts/cpu_env/make_lock.py writes,
+#   and the pip packages of the docs job, pinned by version in linux-64-docs.lock.pip.txt beside its lock;
+# - the micromamba version named in the workflow;
+# - the external/utilities submodule, which holds the C++ build's CMake modules. Git pins it to a commit, and
+#   moving that commit is a change to the C++ build, to be made with the build environment it is built in.
+# docker/Dockerfile and the pip requirements file under python/morpheus are upstream's, and no job here installs
+# from them.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: / # .github/workflows/*
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "08:17"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"
+    cooldown:
+      default-days: 7
+    groups:
+      # One pull request for all of them: each pull request here runs the CPU tiers, about half an hour, and the
+      # workflow uses three actions.
+      actions:
+        patterns:
+          - "*"

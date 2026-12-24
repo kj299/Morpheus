@@ -51,6 +51,8 @@ permissions:
 # changes nothing here until a pull request changes the commit. The repository requires it: Actions refuses a
 # workflow whose actions are not pinned this way. To update one, look up the release's commit with
 # `git ls-remote https://github.com/<owner>/<action>.git refs/tags/<release>` and replace both.
+# .github/dependabot.yml has Dependabot propose these updates as pull requests, once it is enabled for this fork;
+# check both in one of its pull requests the same way.
 
 jobs:
   cpu-tiers:
