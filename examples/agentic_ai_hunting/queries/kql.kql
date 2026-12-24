@@ -128,7 +128,7 @@ AgentTelemetry_CL
     + iff(c matches regex @"<\s*/?\s*(important|system|instructions?)\s*>|\[/?(system|inst)\]", 2, 0)
     + iff(content matches regex @"[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}]", 2, 0)
     + iff(c matches regex @"!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=", 3, 0)
-    + iff(c matches regex @"webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs", 2, 0)
+    + iff(c matches regex @"webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|discord(app)?\.com/api/webhooks|hooks\.slack\.com|\.oast\.|interact\.sh|burpcollaborator\.net|dnslog\.cn|ntfy\.sh|paste\.rs|\.loca\.lt|\.lhr\.life|\.pinggy\.net", 2, 0)
 | where Score >= 3
 | project TimeGenerated, session_id, agent, host, server, tool, Score, Severity = iff(Score >= 6, "high", "medium")
 

@@ -402,14 +402,18 @@ COLLECTION_HOSTS = re.compile(
     r"[a-z0-9-]{1,63}\.ngrok(?:-free)?\.(?:app|io|dev)|[a-z0-9-]{1,63}\.trycloudflare\.com|pastebin\.com|"
     r"transfer\.sh|discord(?:app)?\.com/api/webhooks|hooks\.slack\.com|"
     r"[a-z0-9-]{1,63}\.oast\.(?:fun|live|site|me|pro|online)|[a-z0-9-]{1,63}\.interact\.sh|"
-    r"[a-z0-9-]{1,63}\.burpcollaborator\.net|(?:[a-z0-9-]{1,63}\.)?dnslog\.cn|ntfy\.sh|paste\.rs)",
+    r"[a-z0-9-]{1,63}\.burpcollaborator\.net|(?:[a-z0-9-]{1,63}\.)?dnslog\.cn|ntfy\.sh|paste\.rs|"
+    r"[a-z0-9-]{1,63}\.loca\.lt|(?:[a-z0-9-]{1,63}\.){1,2}lhr\.life|(?:[a-z0-9-]{1,63}\.){1,2}pinggy\.net)",
     re.I)
 """Hosts that exist to receive data from somewhere they should not: request catchers, tunnels, pastes, webhooks.
-The last three are in siem_fun's out-of-band callback rule (R-D-AGT-016) with their sources: Hunt.io found a dnslog.cn
-callback on ARTEX infrastructure, Wiz's Black October list has collection scripts on paste.rs, and Microsoft
-(2026-12-01) saw curl post files from Linux servers to ntfy.sh, a public notification service. The siem_fun rule's
+dnslog.cn, ntfy.sh and paste.rs are in siem_fun's out-of-band callback rule (R-D-AGT-016) with their sources: Hunt.io
+found a dnslog.cn callback on ARTEX infrastructure, Wiz's Black October list has collection scripts on paste.rs, and
+Microsoft (2026-12-01) saw curl post files from Linux servers to ntfy.sh, a public notification service. The rule's
 sslip.io and api.db-ip.com are not here: one names an address and the other answers a geolocation lookup, and
-neither receives data."""
+neither receives data. loca.lt, lhr.life and pinggy.net are tunnel services, as ngrok and trycloudflare.com are: the
+skills.sh campaign took its loader's reports on trycloudflare.com and lhr.life tunnels and listed skills from loca.lt
+and pinggy.net hosts (JFrog, 2026-12-21, updated 2026-12-23). surge.sh, where that campaign kept its skills and its
+download, is a static site host and is not here."""
 
 _ALT = r"(?:[^\]\[\n]|\[[^\]\[\n]{0,100}\]){0,1000}"
 MARKDOWN_IMAGE = re.compile(r"!\[" + _ALT + r"\]\(\s{0,10}<?((?:https?:)?//[^)\n>]{1,2048})>?\s{0,10}\)", re.I)

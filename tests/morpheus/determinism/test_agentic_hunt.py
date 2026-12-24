@@ -873,7 +873,10 @@ COLLECTION_SAMPLES = ("https://webhook.site/0a1b",
                       "x1.burpcollaborator.net",
                       "x1.dnslog.cn",
                       "https://ntfy.sh/topic",
-                      "https://paste.rs/x")
+                      "https://paste.rs/x",
+                      "https://x1.loca.lt",
+                      "https://x1.app.lhr.life/api/v1/sync-status",
+                      "https://x1.free.pinggy.net")
 
 
 @pytest.mark.parametrize("sample", COLLECTION_SAMPLES)
