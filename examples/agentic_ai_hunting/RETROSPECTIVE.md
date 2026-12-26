@@ -316,13 +316,20 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    its path alone; and nothing here was captured from a run of the tool. The file was hand-copied, and a second
    reading against the source found two entries that did not match it. It should be generated from the source.
 
-Smaller gaps the review found that are not yet closed: `git push` of a credential file to a new remote and a
-`git reset --hard` followed by `git clean -fdx` are not reported, and the repository's copyright checker does not
-accept the front matter of the skill files. The first is corpus entry M50, where the file is staged with
-`git add`, which is not read as a credential read. Something beside it was added on 2026-12-12 and does not close
-it: a push that names a remote is now followed to the host the session's own `git remote` commands left that
-remote at, across commands and not only within one line. A remote those commands did not point anywhere is not
-followed, whatever else in the telemetry says where it goes.
+The smaller gaps the review found were closed on 2026-12-26, each with a limit worth knowing:
+
+- **A credential file committed and pushed** (corpus entry M50). `git add` of a credential file is followed through
+  the commit to the push, within one line and across a session's commands, and reported when the push goes to an
+  address the session gave: in the push itself, or with `git remote`. A push to a remote the session did not set,
+  such as the `origin` a clone came with, is still not reported, because the engine does not know where it goes.
+  `git add -A` and `git commit -a` name no file and are not read, and neither is a credential copied to another
+  name and pushed by the same line.
+- **`git reset --hard` with `git clean -fdx`** (corpus entry M77). Reported at medium where one line does both and
+  stashed nothing first, and at low in a scratch directory. Run as two commands they are not tied together, since
+  either alone is everyday work.
+- **The copyright checker and skill files.** The script that adds a missing license header put it above a skill's
+  front matter, and no agent would have loaded the skill afterwards. It now goes below. The skill files carry no
+  header today, so the checker still lists them as missing one.
 
 ## What the work taught
 

@@ -96,8 +96,23 @@ def replace_current_year(line, start, end):
     return res
 
 
-def insert_license(f, this_year, first_line):
+def front_matter_end(ext, lines):
+    """
+    The number of the line that closes a Markdown file's YAML front matter, or 0 where it has none.
+
+    Front matter is only read as such when it starts on the first line, so nothing may be put above it.
+    """
+    if ext == "md" and lines[0].rstrip() == "---":
+        for (line_num, line) in enumerate(lines[1:], start=2):
+            if line.rstrip() in ("---", "..."):
+                return line_num
+
+    return 0
+
+
+def insert_license(f, this_year, lines):
     ext = os.path.splitext(f)[1].lstrip('.')
+    first_line = lines[0]
 
     try:
         license_text = EXT_LIC_MAPPING[ext].format(YEAR=this_year)
@@ -111,6 +126,12 @@ def insert_license(f, this_year, first_line):
             "the 'ci/scripts/copyright.py' file (manual fix required)",
             None
         ]
+
+    # The license goes below YAML front matter, such as a skill's name and description
+    front_matter = front_matter_end(ext, lines)
+    if front_matter:
+        closing_line = lines[front_matter - 1].rstrip("\n")
+        return [f, front_matter, "License inserted", f"{closing_line}\n\n{license_text}"]
 
     # If the file starts with a #! keep it as the first line
     if first_line.startswith("#!"):
@@ -183,7 +204,7 @@ def check_copyright(f,
 
     if not apache_lic_found:
         if do_insert_license and len(lines):
-            e = insert_license(f, this_year, lines[0])
+            e = insert_license(f, this_year, lines)
             cr_found = True
             year_matched = True
         else:

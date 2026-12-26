@@ -433,7 +433,7 @@ a change that costs recall or precision fails a test.
 
 | Measured on | First version | Now |
 | --- | --- | --- |
-| 140 attacks in the spellings attackers use, found at medium or above (a secret in agent traffic, AAH-012, at any severity) | 24% | 96% |
+| 140 attacks in the spellings attackers use, found at medium or above (a secret in agent traffic, AAH-012, at any severity) | 24% | 97% |
 | 85 things a coding agent does all day, reported at medium or above | 40% | 1% |
 | 110 injections across twelve evasion families, reported | 13% | 84% |
 | The same, reported as likely injection | 1% | 58% |

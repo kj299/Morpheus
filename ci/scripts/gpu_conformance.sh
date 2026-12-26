@@ -186,6 +186,7 @@ UNMARKED=(
     tests/morpheus/utils/test_cipher_strength.py
     tests/morpheus/utils/test_collector_schemas.py
     tests/morpheus/utils/test_community_id.py
+    tests/morpheus/utils/test_copyright_headers.py
     tests/morpheus/utils/test_counter_delta.py
     tests/morpheus/utils/test_cpp_tests.py
     tests/morpheus/utils/test_cyclic_histogram.py
