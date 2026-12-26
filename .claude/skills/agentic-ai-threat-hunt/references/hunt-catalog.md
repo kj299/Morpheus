@@ -133,7 +133,7 @@ Triage:
 
 Known benign causes:
 
-- A legitimate release that reworded documentation.
+- A legitimate release that reworded documentation. A definition is compared with every one seen before, so a fleet on two releases is reported once.
 
 ## AAH-008: Risky MCP server configuration
 

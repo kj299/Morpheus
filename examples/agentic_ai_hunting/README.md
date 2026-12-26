@@ -387,16 +387,27 @@ pipeline.add_stage(AgenticHuntStage(config, window_seconds=600, min_severity="me
 pipeline.add_stage(SerializeStage(config))
 ```
 
-A stream is not a file read whole, and three things follow from that:
+A stream is not a file read whole, and this follows from that:
 
 - **Chains across batches.** Each session keeps its events for `window_seconds` (at least a minute), so an
   injection in one batch and the command it caused in the next are joined. What the hunts compare against
   history, MCP tool definitions (AAH-007) and the networks each agent identity has used (AAH-009), is kept for
   the life of the stage, and `tool_baseline` seeds the first with approved definitions.
-- **Written once, when complete.** A finding is written on the newest row it rests on, when it first completes,
-  and again only if it grows more severe: an injection followed by a command is written at high, and written at
-  critical if egress follows. `tests/morpheus/stages/test_agentic_hunt_stage.py` holds the stream, in batches of
+- **Written once, and again when it says more.** A finding is written on the newest row it rests on, when it first
+  completes, and again if it grows more severe: an injection followed by a command is written at high, and written at
+  critical if egress follows. A chain (AAH-002, AAH-003) that goes on without growing worse is written again when it
+  reaches a new host, or when its events have doubled. Each later writing carries `"update": true`. `tests/morpheus/stages/test_agentic_hunt_stage.py` holds the stream, in batches of
   one, five and the whole file, to what the engine finds reading each fixture whole.
+- **Delivered twice, counted once.** An event is known by what it holds, so rows a source delivers again are neither
+  counted nor reported again while their session is held, across a restart from a checkpoint included. Two events
+  alike in every field, time included, that arrive in different batches are taken for one.
+- **Two releases of a server are one finding.** AAH-007 compares a tool with every definition the stage has seen, so
+  a fleet that runs two releases is reported once and not at every session start. A tool that changes under a running
+  session is reported whether or not another session has shown the new definition.
+- **Times by their size.** A numeric time is read as seconds, milliseconds, microseconds or nanoseconds by its
+  magnitude, as `hunt.py` reads it; `time_unit` names a unit instead.
+- **Work that follows the batch.** What a text says is worked out once. On a session of 20-row batches, the hundredth
+  takes about twice as long as the first, where it took over twenty times as long.
 - **Each session ages by its own clock.** A session's history is measured against that session's newest event, so
   a host whose clock runs ahead shortens nobody else's window. A row timed further ahead of the stream than
   `max_clock_skew_seconds` (seven days unless set) is refused and marked in `clock_refused`, as in every stateful
@@ -408,9 +419,8 @@ A stream is not a file read whole, and three things follow from that:
   with no usable time is hunted with its batch and not kept, which the stage says once in its log. List cells
   may arrive as arrays, as Parquet and Arrow sources hand them over.
 
-What the stage does not do yet is in [the retrospective](./RETROSPECTIVE.md): its cost per batch grows with the
-length of a session, replayed rows are hunted again, and numeric times are read in `time_unit` and not by their
-size.
+What the stage does not do yet is in [the retrospective](./RETROSPECTIVE.md): a first row with a very old time leaves
+the event clock behind the stream, and every row after it is refused.
 
 ## How far to trust it
 

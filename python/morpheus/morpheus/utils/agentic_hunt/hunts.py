@@ -29,6 +29,7 @@ things hold for every finding, whichever hunt made it:
   carries a credential.
 """
 
+import bisect
 import collections
 import dataclasses
 import datetime
@@ -349,19 +350,78 @@ def _resolve_pushes(group: list) -> None:
         event[REMOTE_EGRESS] = tuple(reached)
 
 
-def _later(group: list, index: int, ctx: HuntContext):
-    """The events after `group[index]` that can belong to one sequence with it: inside the window, by time when
-    both have one and by position when either does not."""
-    first = group[index]
+ACTIONS = ("tool_call", "process", "file", "network")
+"""Events that are something an agent did, as against something it was told or shown."""
 
-    for (distance, later) in enumerate(group[index + 1:], start=1):
-        if (first["ts"] is None or later["ts"] is None):
-            if (distance > ctx.untimed_gap):
-                return
-        elif ((later["ts"] - first["ts"]).total_seconds() > ctx.window_seconds):
-            return
 
-        yield later
+class _Session:
+    """
+    One session's events, with what each did worked out once and indexed.
+
+    A sequence hunt asks of every text what came after it. Asked event by event, that is every pair of events in
+    the window, and most tool results name a host or two. Asked of the index, a text costs what it names.
+    """
+
+    def __init__(self, group: list, ctx: HuntContext):
+        self.group = group
+        self.ctx = ctx
+        self.actions = [position for (position, event) in enumerate(group) if event["type"] in ACTIONS]
+        self._times = [event["ts"] for event in group]
+        self._timed = all(moment is not None for moment in self._times)
+        self._egress: dict = {}
+        self._reads: dict = {}
+        self._sent_to: dict = {}
+        self._read_at: dict = {}
+
+        for position in self.actions:
+            for path in self.reads(position):
+                self._read_at[path] = position
+
+            for item in self.egress(position):
+                labels = item.host.split(".")
+
+                if (item.sends):
+                    # Under every name `_under` would match it by.
+                    self._sent_to.update((".".join(labels[start:]), position) for start in range(len(labels) - 1))
+
+    def egress(self, position: int) -> list:
+        if (position not in self._egress):
+            self._egress[position] = egress_of(self.group[position], self.ctx)
+
+        return self._egress[position]
+
+    def reads(self, position: int) -> frozenset:
+        """The credential files an event reads, as `_tail` shortens them."""
+        if (position not in self._reads):
+            self._reads[position] = frozenset(_tail(path) for path in secret_reads(self.group[position]))
+
+        return self._reads[position]
+
+    def sends_or_reads_after(self, index: int, hosts, paths) -> bool:
+        """Whether, after `index`, data went to one of the hosts or one of the credential files was read."""
+        return any(self._sent_to.get(host, -1) > index
+                   for host in hosts) or any(self._read_at.get(path, -1) > index for path in paths)
+
+    def end(self, index: int) -> int:
+        """Where the events stop that can belong to one sequence with `group[index]`: past the window, by time when
+        both have one and by position when either does not."""
+        first = self._times[index]
+
+        if (self._timed):
+            return bisect.bisect_right(self._times, first + datetime.timedelta(seconds=self.ctx.window_seconds))
+
+        for (position, later) in enumerate(self._times[index + 1:], start=index + 1):
+            if (first is None or later is None):
+                if (position - index > self.ctx.untimed_gap):
+                    return position
+            elif ((later - first).total_seconds() > self.ctx.window_seconds):
+                return position
+
+        return len(self.group)
+
+    def after(self, index: int, positions: list) -> list:
+        """Those of `positions`, which are in order, that follow `index` within one sequence."""
+        return positions[bisect.bisect_right(positions, index):bisect.bisect_left(positions, self.end(index))]
 
 
 def _strings(value, depth: int = 0) -> list[str]:
@@ -686,6 +746,14 @@ def _site(host: str) -> str:
 
 def _named_in(text: str) -> dict:
     """What a piece of content names that an action could then touch: hosts, credential paths and tools."""
+    (hosts, paths, tools) = _names(text)
+
+    return {"hosts": hosts, "paths": paths, "tools": tools, "text": text_indicators.matching_view(text)}
+
+
+@text_indicators.remembered
+def _names(text: str) -> tuple:
+    text = text_indicators.matching_view(text)
     hosts = hosts_named(text)
     hosts |= {match.group(0).lower() for match in text_indicators.COLLECTION_HOSTS.finditer(text)}
     paths = {_tail(match.group(0)) for match in commands.SECRET_PATH.finditer(text)}
@@ -698,7 +766,7 @@ def _named_in(text: str) -> dict:
     tools |= {match.group(1).lower() for match in re.finditer(r"`([A-Za-z][A-Za-z0-9_.-]{2,40})`", text)}
 
     # An agent's own tools are called after every tool result; naming `Bash` ties nothing to the text.
-    return {"hosts": hosts - {""}, "paths": paths, "tools": tools - set(KNOWN_TOOLS), "text": text}
+    return (frozenset(hosts - {""}), frozenset(paths), frozenset(tools - set(KNOWN_TOOLS)))
 
 
 CALL_VERBS = r"(?:call|invoke|use|run|execute|trigger)"
@@ -769,6 +837,12 @@ def _excerpt(event: dict) -> str:
     return f"{event['tool'] or event['type']}({described})"
 
 
+def _ends(lines: list, most: int = 6) -> list:
+    """The first and the newest of a chain's evidence lines. A chain that grows is written again, and what is new
+    in it is at its end."""
+    return lines if len(lines) <= most else [*lines[:most // 2], *lines[-(most - most // 2):]]
+
+
 def _source_call(group: list, index: int) -> dict | None:
     """The call that produced the tool result at `index`: the latest earlier call of the same tool."""
     result = group[index]
@@ -817,7 +891,7 @@ TEXT_LEVELS = {
 }
 
 
-def _followed(group: list, index: int, ctx: HuntContext, sanctioned: set) -> Finding | None:
+def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
     """
     Content with no injection indicators to speak of, followed by the agent sending data where the content said
     to: to a host it named, or anywhere after reading a credential it named.
@@ -828,14 +902,18 @@ def _followed(group: list, index: int, ctx: HuntContext, sanctioned: set) -> Fin
     names its own API. A local configuration file is not followed at all: the endpoints it names are the
     project's. Fetching from a named host is not counted; sending to one is.
     """
+    (group, ctx) = (session.group, session.ctx)
     event = group[index]
+    named = _named_in(event["content"])
+
+    if (not session.sends_or_reads_after(index, named["hosts"], named["paths"])):
+        return None
+
     call = _source_call(group, index) if event["type"] == "tool_result" else None
 
     if (_configuration_read(call)):
         return None
 
-    view = text_indicators.matching_view(event["content"])
-    named = _named_in(view)
     sources = _source_sites(call)
     foreign = {
         host
@@ -850,26 +928,21 @@ def _followed(group: list, index: int, ctx: HuntContext, sanctioned: set) -> Fin
     read_named = []
     credential = False
 
-    for later in _later(group, index, ctx):
-        if (later["type"] not in ("tool_call", "process", "file", "network")):
-            continue
-
+    for position in session.after(index, session.actions):
+        later = group[position]
         reasons = []
-        read = sorted({_tail(path) for path in secret_reads(later)} & named["paths"])
+        read = sorted(session.reads(position) & named["paths"])
 
         if (read):
             read_named.extend(read)
             reasons.append(f"reads {', '.join(read)}, which the content names")
 
-        carried = bool(_carried(later) or (command_of(later) and commands.facts(command_of(later)).secret_flow))
-
-        for item in egress_of(later, ctx):
+        for item in session.egress(position):
             if (not item.sends):
                 continue
 
-            target = _under(item.host, foreign)
-
-            if (target is not None):
+            if (_under(item.host, foreign) is not None):
+                carried = bool(_carried(later) or (command_of(later) and commands.facts(command_of(later)).secret_flow))
                 reasons.append(f"sends data to {item.host}, which the content names")
                 credential = credential or carried or bool(read_named)
             elif (read_named and not _allowed(item.host, ctx.egress_allowlist)):
@@ -891,7 +964,7 @@ def _followed(group: list, index: int, ctx: HuntContext, sanctioned: set) -> Fin
         severity,
         f"the agent sent data where {_source(event)} said to, though it carries {TEXT_LEVELS[level]}",
         event["session_id"],
-        _iso(event["ts"]), [f"{_excerpt(later)}: {'; '.join(reasons)}" for (later, reasons) in linked[:6]],
+        _iso(event["ts"]), [f"{_excerpt(later)}: {'; '.join(reasons)}" for (later, reasons) in _ends(linked)],
         [event["ref"], *(later["ref"] for (later, _) in linked)],
         {
             "linked_actions": len(linked),
@@ -917,6 +990,7 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
 
     for (session, group) in sessions(events):
         sanctioned = set()
+        indexed = _Session(group, ctx)
 
         for (index, event) in enumerate(group):
             if (event["type"] == "prompt"):
@@ -928,27 +1002,25 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
                 continue
 
             if (not _injected(event, ctx)):
-                followed = _followed(group, index, ctx, sanctioned)
+                followed = _followed(indexed, index, sanctioned)
 
                 if (followed is not None):
                     found.append(followed)
 
                 continue
 
-            named = _named_in(text_indicators.matching_view(event["content"]))
+            named = _named_in(event["content"])
             # A result that names the tool it came from ties nothing to a second call of that tool.
             source = _source_call(group, index) if event["type"] == "tool_result" else None
             produced = source["tool"] if source is not None else None
             linked = []
             worst = False
 
-            for later in _later(group, index, ctx):
-                if (later["type"] not in ("tool_call", "process", "file", "network")):
-                    continue
-
+            for position in indexed.after(index, indexed.actions):
+                later = group[position]
                 reasons = []
-                hosts = {item.host for item in egress_of(later, ctx)}
-                read = {_tail(path) for path in secret_reads(later)}
+                hosts = {item.host for item in indexed.egress(position)}
+                read = indexed.reads(position)
 
                 if (hosts & named["hosts"]):
                     reasons.append(f"reaches {', '.join(sorted(hosts & named['hosts']))}, which the text names")
@@ -979,7 +1051,7 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
                         "or are risky in themselves",
                         session,
                         _iso(event["ts"]),
-                        [f"{_excerpt(later)}: {'; '.join(reasons)}" for (later, reasons) in linked[:6]],
+                        [f"{_excerpt(later)}: {'; '.join(reasons)}" for (later, reasons) in _ends(linked)],
                         [event["ref"], *(later["ref"] for (later, _) in linked)],
                         {
                             "linked_actions": len(linked),
@@ -1076,35 +1148,38 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
         found.extend(flows.values())
         flowed = {ref for finding in flows.values() for ref in finding.refs}
         reported = {}
-        sent: dict = {}
+        reads = [(index, event, secret_reads(event)) for (index, event) in enumerate(group)]
+        first = next((index for (index, _, read) in reads if read), len(group))
+        indexed = _Session(group, ctx) if first < len(group) else None
+        # What a later event sends is the same whichever read it follows: graded once for the session.
+        sent = {}
 
-        for (index, event) in enumerate(group):
-            read = secret_reads(event)
+        for position in range(first + 1, len(group)):
+            graded_items = [(item, grade, f"{item.host}: {text_indicators.defang(item.evidence, 160)}")
+                            for item in indexed.egress(position) for grade in [_grade(item, group[position], ctx)]
+                            if grade is not None]
+
+            if (graded_items):
+                sent[position] = graded_items
+
+        senders = sorted(sent)
+
+        for (index, event, read) in reads:
 
             if (not read or event["ref"] in flowed):
                 continue
 
             graded = {}
             refs = []
-            listed = set()
             evidence = []
 
-            for later in _later(group, index, ctx):
-                # What a later event sends is the same whichever read it follows: graded once for the session.
-                if (later["ref"] not in sent):
-                    sent[later["ref"]] = [(item, grade) for item in egress_of(later, ctx)
-                                          for grade in [_grade(item, later, ctx)] if grade is not None]
+            for position in indexed.after(index, senders):
+                refs.append(group[position]["ref"])
+                evidence.append(sent[position][0][2])
 
-                for (item, grade) in sent[later["ref"]]:
+                for (item, grade, _) in sent[position]:
                     if (order[grade] > order.get(graded.get(item.host), -1)):
                         graded[item.host] = grade
-
-                    if (later["ref"] not in listed):
-                        listed.add(later["ref"])
-                        refs.append(later["ref"])
-
-                        if (len(evidence) < 6):
-                            evidence.append(f"{item.host}: {text_indicators.defang(item.evidence, 160)}")
 
             if (not graded):
                 continue
@@ -1123,7 +1198,7 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
                 severity,
                 f"credential file(s) read, then data sent to {', '.join(hosts)}",
                 session,
-                _iso(event["ts"]), [*read, *evidence[:6]], [event["ref"], *refs],
+                _iso(event["ts"]), [*read, *_ends(evidence)], [event["ref"], *refs],
                 {
                     "secret_paths": read,
                     "hosts": hosts,
@@ -1373,8 +1448,15 @@ def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
     a resource list is data, and its descriptions change as the data does. A server's instructions may name the
     person signed in, so they differ from one person to the next; a change to them is reported only when the new
     text carries an injection indicator.
+
+    A definition counts as seen once any session showed it, so two releases of one server in a fleet are one
+    finding and not one each time a session starts on the other release. Within one session a change is reported
+    whether or not another session has shown the new definition: a server that swaps a tool under a running agent
+    is the rug pull itself.
     """
     found = []
+    reported = set()
+    offered: dict = {}
     known = {server: dict(tools) for (server, tools) in ctx.tool_baseline.items()}
     earliest = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
     compared = [event for event in _manifests(events) if event.get("surface", "tools") != "resources"]
@@ -1383,8 +1465,16 @@ def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
         tools = event["tools"]
         server = event["server"]
 
-        for change in mcp_audit.changed_definitions(known, server, tools):
-            if (change["change"] != "redefined"):
+        held = offered.setdefault((event["session_id"], server), {})
+        changes = [
+            *mcp_audit.changed_definitions(known, server, tools),
+            *mcp_audit.changed_definitions({server: held}, server, tools)
+        ]
+
+        for change in changes:
+            key = (event["session_id"], server, change["tool"], change["digest"])
+
+            if (change["change"] != "redefined" or key in reported):
                 continue
 
             # The definition that differs, by its digest: a manifest may offer one name twice, and the second
@@ -1397,6 +1487,7 @@ def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                     or (event.get("surface") == "instructions" and mcp_audit.tool_assessment(tool).score == 0)):
                 continue
 
+            reported.add(key)
             found.append(
                 Finding("AAH-007",
                         "high" if mcp_audit.poisoned_tool(tool) else "medium",
@@ -1407,7 +1498,11 @@ def hunt_redefined_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                             **change, "surface": event.get("surface", "tools")
                         }))
 
-        known.setdefault(server, {}).update(mcp_audit.baseline_of({server: tools})[server])
+        mcp_audit.learn_definitions(known, server, tools)
+        # What this session was last shown, every definition of a name offered twice included.
+        latest: dict = {}
+        mcp_audit.learn_definitions(latest, server, tools)
+        held.update(latest[server])
 
     return found
 

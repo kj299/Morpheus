@@ -153,6 +153,8 @@ def test_one_row_from_the_future_changes_no_other_row(stage_name: str):
     time_column = _parameter(scenario, "time_column")
     time_unit = _parameter(scenario, "time_unit") if "time_unit" in inspect.signature(
         scenario.stage.__init__).parameters else "ns"
+    # The registry's frames give numeric times in nanoseconds, which `auto` reads them as.
+    time_unit = "ns" if time_unit == "auto" else time_unit
     frame = scenario.frame()
 
     (injected, _) = _with_one_row_from_the_future(frame, time_column, time_unit)

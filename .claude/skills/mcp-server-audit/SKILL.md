@@ -52,7 +52,8 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    hidden. Shadowing is reported per tool name offered by more than one server, at low unless one definition
    carries an indicator, and per description that names another server's tool.
 4. **Check for redefinition** (AAH-007): if the organization keeps approved manifests, build a baseline with
-   `hunt.py baseline <approved manifests>` and pass it as `baseline_path` / `--baseline`. Without a baseline the
+   `hunt.py baseline <approved manifests>` (every release it is given is approved) and pass it as
+   `baseline_path` / `--baseline`. Without a baseline the
    audit can only compare definitions within the files given.
 5. **Decide per server**: approve, approve with changes, or reject, with the reason. A poisoned description, a
    download piped to a shell, or a typosquat candidate is a reject until the owner explains it.

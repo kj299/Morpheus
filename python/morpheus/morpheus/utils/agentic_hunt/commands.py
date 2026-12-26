@@ -1800,7 +1800,7 @@ def _git_steps(commands: tuple, egress: dict) -> tuple:
     return tuple(steps)
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.lru_cache(maxsize=16384)
 def facts(command_line: str) -> Facts:
     """Everything the hunts ask of one command line. Never raises."""
     commands = shell.parse(command_line)
