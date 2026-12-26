@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import logging
 
 import pandas as pd
@@ -22,6 +23,7 @@ import pytest
 from morpheus.utils.event_clock import CLOCK_REFUSED_COLUMN
 from morpheus.utils.event_clock import DEFAULT_MAX_SKEW_SECONDS
 from morpheus.utils.event_clock import NS_PER_SECOND
+from morpheus.utils.event_clock import RESUME_ADVANCES
 from morpheus.utils.event_clock import EventClock
 from morpheus.utils.event_clock import clock_for_skew_seconds
 from morpheus.utils.event_clock import event_times_ns
@@ -127,6 +129,121 @@ def test_the_default_admits_an_operational_gap_and_refuses_a_broken_clock():
 def test_a_non_positive_skew_is_refused(skew: int):
     with pytest.raises(ValueError):
         EventClock(max_skew_ns=skew)
+
+
+# --- A clock left behind ----------------------------------------------------------------------------------------
+
+DAY_NS = 24 * HOUR_NS
+START = pd.Timestamp("2026-12-01").value
+
+
+def _refused(subject: EventClock, times) -> int:
+    return sum(not subject.accept(int(value)) for value in times)
+
+
+def _polls(start: int, count: int, every: int = 30 * NS_PER_SECOND, ports: int = 1) -> list:
+    """`count` polls, each of `ports` rows at one moment."""
+    return [start + index * every for index in range(count) for _ in range(ports)]
+
+
+@pytest.mark.parametrize("unset", ["1970-01-01T00:00:07", "1980-01-01", "1993-03-01T00:04:00"])
+def test_a_clock_nobody_set_does_not_hold_the_stream_to_its_time(unset: str):
+    subject = EventClock()
+    subject.accept(pd.Timestamp(unset).value)
+
+    # The device goes on reporting its own time. Its rows are late ones from here on.
+    times = [value for poll in _polls(START, 20) for value in (poll, pd.Timestamp(unset).value + poll - START)]
+
+    assert _refused(subject, times) == 0
+    assert subject.value_ns == START + 19 * 30 * NS_PER_SECOND
+
+
+def test_a_stream_numbered_from_zero_is_guarded_as_any_other():
+    subject = EventClock()
+
+    assert _refused(subject, [0, HOUR_NS, 10 * YEAR_NS, 2 * HOUR_NS]) == 1
+    assert subject.value_ns == 2 * HOUR_NS
+
+
+def test_a_stream_quiet_for_longer_than_the_bound_resumes():
+    subject = EventClock()
+    _refused(subject, _polls(START, 5000))
+    resumed = _polls(START + 9 * DAY_NS, 500, ports=8)
+
+    # Sixty-four moments, whatever the number of rows at each: the last of them is believed.
+    assert _refused(subject, resumed) == 8 * (RESUME_ADVANCES - 1)
+    assert subject.value_ns == resumed[-1]
+
+
+def test_a_poll_of_many_ports_is_one_moment():
+    subject = EventClock()
+    subject.accept(START)
+
+    assert _refused(subject, [START + 30 * DAY_NS] * 5000) == 5000
+
+
+@pytest.mark.parametrize("ahead", [10 * YEAR_NS, 2 * YEAR_NS])
+def test_a_clock_wrong_by_years_never_moves_the_stream_however_much_it_sends(ahead: int):
+    subject = EventClock()
+
+    for hour in range(5):
+        # A batch arrives sorted, so all of the broken collector's rows stand together at its end.
+        good = _polls(START + hour * HOUR_NS, 60, ports=4)
+        broken = _polls(START + ahead + hour * HOUR_NS, 3000, every=NS_PER_SECOND)
+
+        assert _refused(subject, good) == 0
+        assert _refused(subject, broken) == len(broken)
+
+    assert subject.value_ns == START + 4 * HOUR_NS + 59 * 30 * NS_PER_SECOND
+
+
+def test_a_clock_wrong_by_weeks_does_not_move_a_stream_that_goes_on():
+    subject = EventClock()
+    good = _polls(START, 5000)
+    broken = _polls(START + 30 * DAY_NS, 500, every=300 * NS_PER_SECOND, ports=48)
+    times = sorted([(value, value) for value in good] + [(value - 30 * DAY_NS, value) for value in broken])
+
+    assert _refused(subject, [value for (_, value) in times]) == len(broken)
+    assert subject.value_ns == good[-1]
+
+
+def test_a_stream_resumes_past_a_collector_that_is_further_ahead():
+    subject = EventClock()
+    subject.accept(START)
+    resumed = _polls(START + 9 * DAY_NS, 400)
+    further = [value + 60 * DAY_NS for value in resumed[::10]]
+    times = [further[index // 10] if index % 10 == 0 else value for (index, value) in enumerate(resumed)]
+    _refused(subject, times)
+
+    assert subject.value_ns == resumed[-1]
+
+
+def test_a_clock_part_way_to_resuming_survives_a_restart_and_a_quiet_one_is_snapshotted_as_before():
+    subject = EventClock()
+    subject.accept(START)
+
+    assert [name for (name, _) in subject.to_state()["attrs"]] == ["_max_skew_ns", "_value_ns"]
+
+    resumed = _polls(START + 9 * DAY_NS, RESUME_ADVANCES)
+    _refused(subject, resumed[:40])
+    restored = EventClock.from_state(json.loads(json.dumps(subject.to_state())))
+
+    assert _refused(restored, resumed[40:]) == RESUME_ADVANCES - 41
+    assert restored.value_ns == resumed[-1]
+    assert [name for (name, _) in restored.to_state()["attrs"]] == ["_max_skew_ns", "_value_ns"]
+
+
+def test_moving_the_clock_is_said_in_the_log(caplog, monkeypatch):
+    # Morpheus's own loggers stop propagating once a pipeline has configured them.
+    monkeypatch.setattr("morpheus.utils.event_clock._LOGGER", logging.getLogger("clock"))
+    subject = EventClock()
+
+    with caplog.at_level(logging.WARNING):
+        subject.accept(0)
+        subject.accept(START)
+
+    (record, ) = caplog.records
+    assert "set by a time from before 2001" in record.getMessage()
 
 
 # --- The stage-side helpers -------------------------------------------------------------------------------------

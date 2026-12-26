@@ -215,3 +215,38 @@ def test_a_missing_column_is_refused_with_the_stage_s_name():
 
     with pytest.raises(KeyError, match="TC5RiskStage requires columns"):
         stage.on_data(MessageMeta(pd.DataFrame({"unrelated": [1]})))
+
+
+def _moved_to_2026(values: list, time_unit: str) -> list:
+    """Numeric times moved on by whole days so that the first is in 2026; any other kind is there already."""
+    if (not isinstance(values[0], (int, float)) or isinstance(values[0], bool)):
+        return values
+
+    day = 24 * 3600 * 10**9 // NS_PER_UNIT[time_unit]
+    days = (pd.Timestamp("2026-01-01").value // NS_PER_UNIT[time_unit] - int(values[0])) // day
+
+    return [type(value)(value + days * day) for value in values]
+
+
+@pytest.mark.parametrize("stage_name", _guarded_scenarios())
+def test_a_first_row_from_a_clock_nobody_set_costs_no_later_row_its_time(stage_name: str):
+    """
+    The total order puts a row from 1970 first, where it set the clock and every later row was refused for good. The
+    stage must take the jump of decades that follows: a tracker that walked the windows between would not finish.
+    """
+    scenario = liveness.REGISTRY[stage_name]
+    time_column = _parameter(scenario, "time_column")
+    time_unit = _parameter(scenario, "time_unit") if "time_unit" in inspect.signature(
+        scenario.stage.__init__).parameters else "ns"
+    time_unit = "ns" if time_unit == "auto" else time_unit
+    frame = scenario.frame()
+    frame[time_column] = _moved_to_2026(list(frame[time_column]), time_unit)
+    unset = type(frame[time_column][0])(3600 * 10**9 // NS_PER_UNIT[time_unit])
+    begun = {name: [unset if name == time_column else list(values)[0], *values] for (name, values) in frame.items()}
+
+    (alone, after) = (_output(scenario, frame), _output(scenario, begun))
+
+    assert len(after) >= len(alone) > 0
+
+    if (CLOCK_REFUSED_COLUMN in after):
+        assert not after[CLOCK_REFUSED_COLUMN].astype(bool).any()

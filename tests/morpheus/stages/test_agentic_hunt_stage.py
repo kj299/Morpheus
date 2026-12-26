@@ -691,3 +691,11 @@ def test_the_work_of_a_batch_does_not_grow_with_the_session(monkeypatch, logged)
     # text before it, which at the 300 texts and 300 actions held here would be 45,000 times.
     assert work[-1]["scans"] <= 1.5 * work[1]["scans"]
     assert work[-1]["actions"] <= 3 * 600
+
+
+def test_a_first_event_from_a_clock_nobody_set_does_not_end_the_joining_of_chains():
+    unset = {**_bash(0, "ls", session="kiosk"), "ts": "1970-01-01T00:00:07Z"}
+    frames = _stream(AgenticHuntStage(_config()), [unset, *_exfiltration()], 1)
+
+    assert not any(bool(frame["clock_refused"].iloc[0]) for frame in frames)
+    assert {finding["hunt_id"] for finding in _findings(frames)} == {"AAH-001", "AAH-002", "AAH-003"}
