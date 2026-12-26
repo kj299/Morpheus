@@ -227,7 +227,7 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    servers' instructions, prompts and resources, and eleven real servers' instructions (not in the repository),
    report nothing. Still not read: a package installed inside a container, one added by `uv run --with`, and
    elicitation requests.
-3. **The stage as a stream.** Done on 2026-12-26, but for the clock. Measured before and after: the hundredth
+3. ~~**The stage as a stream.**~~ Done on 2026-12-26. Measured before and after: the hundredth
    20-row batch of a session took 1,180 ms and takes about 90; a one-row batch with 20,000 sessions held took 63 ms
    and takes 8; two releases of one server gave 19 findings in 20 session starts and give one; rows delivered again
    were reported and counted again and are not; a chain that goes on is written again as it doubles or reaches a new
@@ -236,10 +236,14 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    session of 1,600 events whose results named hosts took 2.9 seconds a batch. It takes 0.06. The rewritten search was
    held to the old one on 2,100 random sessions and the real ones, 7,135 findings, with no difference.
 
-   Still owed: **the event clock cannot recover from a first row with a very old time**, after which every row is
-   refused. It is shared by every stateful telemetry stage and needs its own review. Also left: a replay that
-   reaches back past the sessions held is hunted as new, and a session's own events are still walked once a batch, up
-   to the 5,000 it keeps.
+   The event clock, which every stateful telemetry stage shares, was stranded for good by a first row from 1970 and by
+   any silence longer than its bound. It now recovers from both. It does not let a run of refused rows that agree
+   move it by itself, because a sorted batch always ends in such a run when one busy collector's clock is wrong: the
+   times must also be within 400 days and outnumber the rows that still fit.
+
+   Left: a clock first set by a row from the future stays there. A replay that reaches back past the sessions held is
+   hunted as new. A session's own events are still walked once a batch, up to the 5,000 it keeps.
+
 4. **Converters and usability.** There is no converter from any agent product's transcript format or from an EDR
    export, so every hunter writes one. Findings have no stable identifier and there is no way to suppress a known
    benign one.

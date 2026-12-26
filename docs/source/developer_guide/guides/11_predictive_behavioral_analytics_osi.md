@@ -865,16 +865,20 @@ explain is refused, the row carries no per-entity features, and the stage report
 `TC2CardinalityStage`, `TC2BaselineStage` and `TC2ArpStage`, since step 15 `TC1DeviceStage`, and since the repository
 research pass of 2026-10-24 the fifteen stateful TC-3 to TC-7 stages and `WindowSealStage`. All but the two binding
 stages write `clock_refused` on the row they refused, which the pipeline's health record counts. The guard is a bound
-on how far a row may run ahead of the rows believed before it, and the first row believed seeds it: a stream whose
-very first row comes from a broken clock is not caught here but by `EnvelopeValidateStage`, which quarantines a
-collector on the offset it reports, and by the total order the sources impose ahead of these stages.
+on how far a row may run ahead of the rows believed before it, and the first row believed seeds it. The total order
+ahead of these stages puts a row from a clock nobody set, reading 1970 or 1993, first of all, so a time from before
+2001 holds the clock only until a later one arrives. A first row from a clock running *ahead* is not caught here but
+by `EnvelopeValidateStage`, which quarantines a collector on the offset it reports.
 
 The guard has a property worth knowing before it is tuned. Its reference is the stream's own progress, so a stream
-that genuinely goes quiet for longer than the bound and then resumes is refused from then on: every later time is
-further ahead of the last accepted one than the bound allows, and nothing that arrives afterwards can move the
-reference forward. A port polled once a month is such a stream under a one-day bound. The bound is therefore a
-statement about the longest real gap a class's stream can have, not about how wrong a clock can be, and a class
-with a long natural silence needs a bound longer than it.
+that genuinely goes quiet for longer than the bound is refused when it resumes. Until 2026-12-26 it was refused from
+then on, since only a believed row moves the reference. Now the reference follows once the refused times have moved
+forward together sixty-four times, clearly outnumbering the rows that still fit the old one, and are no more than 400
+days ahead. Those first sixty-four moments still carry no per-entity features, and a stream slower than that, a port
+polled once a month under a one-day bound, waits as long as they take. The bound is therefore still a statement about
+the longest real gap a class's stream can have, not about how wrong a clock can be, and a class with a long natural
+silence needs a bound longer than it. A clock wrong by more than 400 days never moves the reference, however much its
+collector sends.
 
 **Validation, quarantine and health.** The envelope's two rules are enforced, not only stated.
 {py:class}`~morpheus.stages.lineage.envelope_validate_stage.EnvelopeValidateStage`, at the head of each class's
@@ -4861,7 +4865,7 @@ request from 2026-10-03 to 2026-10-12 -- no Actions run is recorded after that, 
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135.
 That is sixty-three stages and fifty-five supporting
-modules, covered by 3,093 distinct tests, itemized in
+modules, covered by 3,104 distinct tests, itemized in
 [Part 6](#provided). Sixty-two of the sixty-three rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

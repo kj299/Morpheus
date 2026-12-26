@@ -419,8 +419,9 @@ A stream is not a file read whole, and this follows from that:
   with no usable time is hunted with its batch and not kept, which the stage says once in its log. List cells
   may arrive as arrays, as Parquet and Arrow sources hand them over.
 
-What the stage does not do yet is in [the retrospective](./RETROSPECTIVE.md): a first row with a very old time leaves
-the event clock behind the stream, and every row after it is refused.
+- **The clock recovers.** A first event from a clock nobody set (1970) no longer stops later ones being believed, and
+  a stream quiet for longer than `max_clock_skew_seconds`, a shutdown over a holiday, resumes after 64 events that
+  move forward in time. Those are hunted one by one, so a chain among them is not joined.
 
 ## How far to trust it
 
