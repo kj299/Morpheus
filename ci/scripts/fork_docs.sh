@@ -44,7 +44,7 @@ if [[ -n "${SKIP_PROSE_CHECK}" ]]; then
     echo "== Vale: skipped (SKIP_PROSE_CHECK is set)"
 else
     echo "== Vale: the prose of every tracked document"
-    vale sync > /dev/null || exit 1
+    # The styles are committed (ci/vale/README.md), so nothing is downloaded here.
     # CHANGELOG.md is upstream's and immutable, as ci/scripts/documentation_checks.sh also holds.
     git ls-files "*.md" "*.rst" | grep -v -E '^CHANGELOG\.md$' | xargs vale || exit 1
 fi
