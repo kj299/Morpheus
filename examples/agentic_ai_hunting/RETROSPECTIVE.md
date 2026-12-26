@@ -311,7 +311,10 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    do: the ports also name the same words in a value git does not run (`-c user.name=`) or in a commit message,
    and they miss a download run through a substitution, which has no pipe to match.
 7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
-   flags now, and none has a baseline behind its default.
+   flags now, and none has a baseline behind its default. Since 2026-12-26 `hunt.py measure` reads logs where they are
+   and returns counts only: what each threshold would report, and how sessions spread around it. The defaults are
+   unchanged, because the only real logs at hand are of the one session that wrote this package, which handles attack
+   samples all day and is no measure of ordinary work. Still owed: defaults set from logs of ordinary work.
 8. **Persistence the engine does not name.** Run on sixty commands copied from CyberStrike's two persistence
    files, one for each module and mode (`fixtures/persistence/cyberstrike_installs.json`), the engine named
    seven. It now names fifty: the registry keys Windows loads from, written by `reg add` or by

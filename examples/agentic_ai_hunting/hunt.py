@@ -27,6 +27,7 @@ Hunt agent telemetry for malicious agentic AI behavior from the command line.
     ./hunt.py run logs/ > results.json                                     # then silence one that is harmless:
     ./hunt.py suppress P-... --from results.json --file known.json --reason "nightly deploy"
     ./hunt.py run logs/ --suppressions known.json --table
+    ./hunt.py measure ~/.claude/projects > counts.json                     # what each threshold would report
     ./hunt.py catalog --markdown
 
 Needs only the Python standard library. Exit status: 0 with no findings at or above `--fail-on` (default
@@ -47,6 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from morpheus.utils.agentic_hunt import catalog  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import identity  # noqa: E402  pylint: disable=wrong-import-position
+from morpheus.utils.agentic_hunt import measure  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import service  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import text_indicators  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -189,6 +191,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
     commands.add_parser("summarize",
                         help="what event types, sessions and times the files cover").add_argument("paths", nargs="+")
+    commands.add_parser(
+        "measure",
+        help="how the thresholds sit against these files, as counts only: no name, path or text of them is printed"
+    ).add_argument("paths", nargs="+")
     commands.add_parser("baseline", help="digest every tool definition, for AAH-007").add_argument("paths", nargs="+")
 
     listing = commands.add_parser("catalog", help="the hunts, as JSON or as the skill's reference page")
@@ -332,6 +338,8 @@ def dispatch(args: argparse.Namespace) -> int:
         print(json.dumps(service.scan_text(text), indent=2))
     elif (args.command == "summarize"):
         print(json.dumps(service.summarize(args.paths), indent=2))
+    elif (args.command == "measure"):
+        print(json.dumps(measure.measure(args.paths), indent=2))
     elif (args.command == "baseline"):
         print(json.dumps(service.baseline(args.paths), indent=2, sort_keys=True))
     elif (args.markdown):

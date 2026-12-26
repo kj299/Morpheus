@@ -58,7 +58,8 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
      (`.example.com` allows every host under a domain; `replace_allowlist` / `--replace-allowlist` uses only yours);
    - `window_seconds` / `--window` for slower attack chains (default 600 s);
    - `calls_per_minute`, `distinct_files`, `injection_threshold` (and the same flags) for the rate, breadth and
-     score thresholds, none of which has a baseline behind its default;
+     score thresholds, none of which has a baseline behind its default (`hunt.py measure <ordinary logs>` counts what
+     each would report);
    - `baseline_path` / `--baseline` with a tool baseline (`hunt.py baseline approved_manifests.json`) so AAH-007
      compares against what was approved rather than only what the data saw first.
 4. **Triage each finding** with `explain_hunt <id>`: how its severity is set, its triage steps and known benign
