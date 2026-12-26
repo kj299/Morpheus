@@ -136,15 +136,20 @@ def parse_time(value) -> datetime.datetime | None:  # pylint: disable=too-many-r
     if (not usable):
         return None
 
-    # Seconds until the year 5138 are below 1e11; each larger unit is a thousand times that.
-    for (limit, divisor) in ((1e11, 1), (1e14, 1e3), (1e17, 1e6), (1e20, 1e9)):
-        if (value < limit):
-            try:
-                return datetime.datetime.fromtimestamp(value / divisor, tz=datetime.timezone.utc)
-            except (ValueError, OverflowError, OSError):
-                return None
+    try:
+        return datetime.datetime.fromtimestamp(value / EPOCH_UNITS[epoch_unit(value)][1], tz=datetime.timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
 
-    return None
+
+EPOCH_UNITS = {"s": (1e11, 1), "ms": (1e14, 1e3), "us": (1e17, 1e6), "ns": (1e20, 1e9)}
+"""Each unit an epoch number comes in: what a number of it stays below, and how many make a second. Seconds until the
+year 5138 are below 1e11, and each smaller unit is a thousand times that."""
+
+
+def epoch_unit(value) -> str:
+    """The unit of an epoch number, told by its size."""
+    return next((unit for (unit, (limit, _)) in EPOCH_UNITS.items() if value < limit), "ns")
 
 
 def _mapping(value) -> dict:

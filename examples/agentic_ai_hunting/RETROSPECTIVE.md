@@ -227,12 +227,19 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    servers' instructions, prompts and resources, and eleven real servers' instructions (not in the repository),
    report nothing. Still not read: a package installed inside a container, one added by `uv run --with`, and
    elicitation requests.
-3. **The stage as a stream.** Its cost per batch grows with the length of a session, because the session is hunted
-   again with every batch. Replayed rows are hunted again and counted twice. A chain that grows without growing
-   more severe is not written again. The learned tool baseline is global, so two releases of one server in a fleet
-   produce a finding on almost every session start. Numeric times are read in `time_unit` and not by their size.
-   The event clock cannot recover from a first row with a very old time; that is shared code and needs its own
-   review.
+3. **The stage as a stream.** Done on 2026-12-26, but for the clock. Measured before and after: the hundredth
+   20-row batch of a session took 1,180 ms and takes about 90; a one-row batch with 20,000 sessions held took 63 ms
+   and takes 8; two releases of one server gave 19 findings in 20 session starts and give one; rows delivered again
+   were reported and counted again and are not; a chain that goes on is written again as it doubles or reaches a new
+   host; and numeric times are read by their size. The first measurement used tool results with no links in them and
+   missed the worst of it: every text was compared with every later action, a cost item 1 above had added, and a
+   session of 1,600 events whose results named hosts took 2.9 seconds a batch. It takes 0.06. The rewritten search was
+   held to the old one on 2,100 random sessions and the real ones, 7,135 findings, with no difference.
+
+   Still owed: **the event clock cannot recover from a first row with a very old time**, after which every row is
+   refused. It is shared by every stateful telemetry stage and needs its own review. Also left: a replay that
+   reaches back past the sessions held is hunted as new, and a session's own events are still walked once a batch, up
+   to the 5,000 it keeps.
 4. **Converters and usability.** There is no converter from any agent product's transcript format or from an EDR
    export, so every hunter writes one. Findings have no stable identifier and there is no way to suppress a known
    benign one.

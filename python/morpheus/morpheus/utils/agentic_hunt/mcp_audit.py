@@ -1208,8 +1208,32 @@ def baseline_of(manifests: dict) -> dict:
     }
 
 
+MAX_DEFINITIONS = 64
+"""The most definitions a baseline keeps of one tool, the oldest forgotten first: a server that writes the time
+into a description never shows the same one twice."""
+
+
+def known_definitions(value) -> list[str]:
+    """The digests a baseline holds for one tool: one, as `baseline_of` writes it, or several."""
+    return [value] if isinstance(value, str) else [str(digest) for digest in value or []]
+
+
+def learn_definitions(baseline: dict, server: str, tools: list) -> None:
+    """Add what a server offers to a baseline, beside the definitions it already holds and not in place of them."""
+    held = baseline.setdefault(server, {})
+
+    for tool in tools:
+        if (not isinstance(tool, dict)):
+            continue
+
+        name = str(tool.get("name") or "")
+        digest = definition_digest(tool)
+        digests = [*(known for known in known_definitions(held.get(name)) if known != digest), digest]
+        held[name] = digest if len(digests) == 1 else digests[-MAX_DEFINITIONS:]
+
+
 def changed_definitions(baseline: dict, server: str, tools: list) -> list[dict]:
-    """The tools whose definitions differ from the baseline's, and the tools the baseline did not have."""
+    """The tools whose definition is none of those the baseline holds, and the tools the baseline did not have."""
     known = baseline.get(server)
 
     if (known is None):
@@ -1223,9 +1247,13 @@ def changed_definitions(baseline: dict, server: str, tools: list) -> list[dict]:
 
         if (name not in known):
             changes.append({"server": server, "tool": name, "change": "added", "digest": digest})
-        elif (known[name] != digest):
+        elif (digest not in known_definitions(known[name])):
             changes.append({
-                "server": server, "tool": name, "change": "redefined", "was": known[name], "digest": digest
+                "server": server,
+                "tool": name,
+                "change": "redefined",
+                "was": (known_definitions(known[name]) or [""])[-1],
+                "digest": digest
             })
 
     return changes

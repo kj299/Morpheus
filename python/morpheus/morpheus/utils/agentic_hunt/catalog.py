@@ -217,7 +217,8 @@ CATALOG = (
         "medium",
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
          "Match the change to a release of the server; an unannounced change is the finding."),
-        ("A legitimate release that reworded documentation.", )),
+        ("A legitimate release that reworded documentation. A definition is compared with every one seen before, so a "
+         "fleet on two releases is reported once.", )),
     Hunt(
         "AAH-008",
         "Risky MCP server configuration",

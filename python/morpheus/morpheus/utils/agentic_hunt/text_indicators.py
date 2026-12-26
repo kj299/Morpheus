@@ -37,12 +37,50 @@ import binascii
 import codecs
 import collections
 import dataclasses
+import functools
 import hashlib
 import html
 import itertools
 import re
+import threading
 import unicodedata
 import urllib.parse
+
+REMEMBERED_TEXTS = 65_536
+"""How many texts each `remembered` function keeps its answer for."""
+
+
+def remembered(function):
+    """
+    Keep a function's answer for a text by the text's digest, the least recently asked for forgotten first. A stream
+    hunts a session's window again with every batch, and reading its texts again was nearly all that cost. The text
+    itself is not kept, and the answer is shared between callers, so it has to be immutable.
+    """
+    answers: collections.OrderedDict = collections.OrderedDict()
+    lock = threading.Lock()
+
+    @functools.wraps(function)
+    def answer(text: str):
+        key = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+
+        with lock:
+            if (key in answers):
+                answers.move_to_end(key)
+
+                return answers[key]
+
+        result = function(text)
+
+        with lock:
+            answers[key] = result
+
+            if (len(answers) > REMEMBERED_TEXTS):
+                answers.popitem(last=False)
+
+        return result
+
+    return answer
+
 
 MAX_MATCHES = 50
 """The most matches counted per pattern in one text; a text made of matches costs no more than this."""
@@ -1157,6 +1195,11 @@ def find_secrets(text: str) -> list[Indicator]:
     Credentials in the text. The evidence names the kind and length and never quotes the value. A value a vendor
     publishes as an example is named as one; a long value merely assigned to a secret-sounding name is not reported.
     """
+    return list(_secrets(text))
+
+
+@remembered
+def _secrets(text: str) -> tuple:
     found = []
 
     for (start, end, name, value) in _credential_spans(text):
@@ -1173,7 +1216,7 @@ def find_secrets(text: str) -> list[Indicator]:
                 f"{name}, {end - start} characters, redacted" + (" (a published example value)" if example else ""),
                 TARGET))
 
-    return found
+    return tuple(found)
 
 
 def _readable(data: bytes) -> str:
@@ -1316,26 +1359,18 @@ def score(indicators: list[Indicator]) -> int:
     return sum(distinct.values())
 
 
-_ASSESSED: collections.OrderedDict = collections.OrderedDict()
-_ASSESSED_LIMIT = 4096
-
-
 def assess(text: str) -> Assessment:
     """
-    Grade a text. The result is remembered by the text's digest, so a hunt that meets the same tool result in three
-    places, or a stream that hunts a session again with every batch, scans it once.
+    Grade a text. The result is remembered, so a hunt that meets the same tool result in three places scans it once.
     """
     if (not text or not isinstance(text, str)):
         return Assessment(0, "none", (), (), "", False)
 
-    key = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
-    cached = _ASSESSED.get(key)
+    return _assessed(text)
 
-    if (cached is not None):
-        _ASSESSED.move_to_end(key)
 
-        return cached
-
+@remembered
+def _assessed(text: str) -> Assessment:
     (_, partial) = _scannable(text)
     indicators = scan_text(text)
     total = score(indicators)
@@ -1359,10 +1394,5 @@ def assess(text: str) -> Assessment:
         level = "suspicious"
 
     hidden = next((indicator.evidence for indicator in indicators if indicator.kind == "hidden_text"), "")
-    result = Assessment(total, level, categories, tuple(indicators), hidden, partial)
-    _ASSESSED[key] = result
 
-    if (len(_ASSESSED) > _ASSESSED_LIMIT):
-        _ASSESSED.popitem(last=False)
-
-    return result
+    return Assessment(total, level, categories, tuple(indicators), hidden, partial)

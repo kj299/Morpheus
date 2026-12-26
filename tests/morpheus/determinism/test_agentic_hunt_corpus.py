@@ -2166,3 +2166,50 @@ def test_a_captured_discover_result_names_its_server_in_its_metadata(tmp_path):
     (read, _, skipped) = inputs.load([str(path)])
 
     assert not skipped and [(event["server"], event["surface"]) for event in read] == [("notes", "instructions")]
+
+
+# --- What a baseline holds, and what is remembered ------------------------------------------------------------------
+
+
+def test_a_baseline_of_two_approved_releases_approves_both(tmp_path):
+    texts = ("Search the docs.", "Search the documentation, by keyword.", "Search everything.")
+    paths = []
+
+    for (index, text) in enumerate(texts):
+        path = tmp_path / f"release-{index}.json"
+        path.write_text(json.dumps({
+            "server": "docs", "tools": [{
+                "name": "search", "description": text
+            }]
+        }),
+                        encoding="utf-8")
+        paths.append(str(path))
+
+    approved = tmp_path / "baseline.json"
+    approved.write_text(json.dumps(service.baseline(paths[:2])), encoding="utf-8")
+
+    ctx = hunts.HuntContext(tool_baseline=inputs.load_baseline(str(approved)))
+
+    def changed(path: str) -> list:
+        return service.run([path], ["AAH-007"], ctx=ctx)["findings"]
+
+    assert changed(paths[0]) == changed(paths[1]) == [] and len(changed(paths[2])) == 1
+
+
+def test_a_tool_that_never_says_the_same_twice_does_not_grow_a_baseline_without_end():
+    held: dict = {}
+
+    for index in range(500):
+        mcp_audit.learn_definitions(held, "clock", [{"name": "now", "description": f"It is {index}."}, "not a tool"])
+
+    assert len(held["clock"]["now"]) == mcp_audit.MAX_DEFINITIONS
+    assert held["clock"]["now"][-1] == mcp_audit.definition_digest({"name": "now", "description": "It is 499."})
+
+
+def test_what_is_remembered_is_bounded_and_the_least_used_goes_first(monkeypatch):
+    monkeypatch.setattr(text_indicators, "REMEMBERED_TEXTS", 3)
+    asked = []
+    length = text_indicators.remembered(lambda text: asked.append(text) or len(text))
+
+    assert [length(text) for text in ("a", "bb", "ccc", "a", "dddd", "a", "bb")] == [1, 2, 3, 1, 4, 1, 2]
+    assert asked == ["a", "bb", "ccc", "dddd", "bb"]

@@ -295,13 +295,13 @@ def summarize(paths: list[str]) -> dict:
 
 
 def baseline(paths: list[str]) -> dict:
-    """`{server: {tool: digest}}` for every tool the given manifests and transcripts offer, latest definition last."""
+    """`{server: {tool: digest}}` for every tool the given manifests and transcripts offer, with a list of digests, the
+    latest last, for a tool they define in more than one way: each of them is approved."""
     (found_events, _, _) = inputs.load(paths)
     manifests = {}
 
     for event in found_events:
         if (event["type"] == "tool_manifest"):
-            manifests.setdefault(event["server"],
-                                 {}).update(mcp_audit.baseline_of({event["server"]: event["tools"]})[event["server"]])
+            mcp_audit.learn_definitions(manifests, event["server"], event["tools"])
 
     return dict(sorted(manifests.items()))
