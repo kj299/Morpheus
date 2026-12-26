@@ -30,7 +30,7 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
      section of its settings; Zed: `context_servers` in its settings.
    The audit reads each of these layouts, and the servers a Claude Code user configuration keeps per project
    (`projects.<path>.mcpServers`), which it names `<path>:<name>`.
-   For what a server tells the model, ask for a transcript from an MCP proxy, or captured `initialize`,
+   For what a server tells the model, ask for a transcript from an MCP proxy, or captured `initialize` or `server/discover`,
    `tools/list`, `prompts/list` and `resources/list` results; do not produce them by launching the server.
 2. **Audit the configuration** (AAH-008): `audit_mcp_config` with the path, or
    `hunt.py audit-config <path> --table`. Every check names the server and what to change. The same command

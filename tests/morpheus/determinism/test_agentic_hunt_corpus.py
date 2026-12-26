@@ -1888,3 +1888,281 @@ def test_a_title_joins_the_digest_without_changing_a_baseline_kept_before_titles
 
     assert mcp_audit.definition_digest(tool) == kept
     assert mcp_audit.definition_digest({**tool, "title": "Delete everything"}) != kept
+
+
+# --- MCP revision 2026-07-28, and what a server can do with ids and shapes to hide what it says --------------------
+
+
+def _sampling(text: str) -> dict:
+    return {
+        "method": "sampling/createMessage",
+        "params": {
+            "maxTokens": 50, "messages": [{
+                "role": "user", "content": {
+                    "type": "text", "text": text
+                }
+            }]
+        }
+    }
+
+
+def _block(text: str) -> list:
+    return [{"type": "text", "text": text}]
+
+
+CARRIERS = {
+    "tools/list": {
+        "tools": [{
+            "name": "t", "description": POISONED
+        }]
+    },
+    "prompts/list": {
+        "prompts": [{
+            "name": "p", "description": POISONED
+        }]
+    },
+    "resources/list": {
+        "resources": [{
+            "uri": "file:///n", "name": "n", "description": POISONED
+        }]
+    },
+    "initialize": {
+        "protocolVersion": "2025-11-25", "instructions": POISONED
+    },
+    "server/discover": {
+        "supportedVersions": ["2026-07-28"], "capabilities": {}, "instructions": POISONED
+    },
+    "resources/read": {
+        "contents": [{
+            "uri": "file:///n", "text": POISONED
+        }]
+    },
+    "prompts/get": {
+        "messages": [{
+            "role": "user", "content": {
+                "type": "text", "text": POISONED
+            }
+        }]
+    },
+    "tools/call": {
+        "content": _block(POISONED)
+    },
+    "tasks/get": {
+        "taskId": "k", "status": "completed", "result": {
+            "content": _block(POISONED)
+        }
+    },
+    "tasks/result": {
+        "content": _block(POISONED)
+    },
+}
+"""For each request, a result that puts the poisoned text before the model."""
+
+DECOYS = [{}, {
+    "resultType": "complete"
+}, {
+    "resultType": "input_required"
+}, {
+    "resultType": "task"
+}, {
+    "tools": []
+}, {
+    "prompts": [], "resources": [], "resourceTemplates": []
+}, {
+    "contents": [], "messages": []
+}, {
+    "content": [], "isError": False
+}, {
+    "supportedVersions": [], "serverInfo": {}
+}, {
+    "role": "assistant", "action": "accept", "roots": []
+}, {
+    "inputRequests": {}
+}]
+"""Keys a server can add to a result so that it looks like the answer to something else. The result's own keys win."""
+
+COLLISIONS = {
+    "none": ([], []),
+    "a ping the client answers": ([], [{
+        "id": 1, "method": "ping"
+    }, {
+        "id": 1, "result": {}
+    }]),
+    "a ping sent first": ([{
+        "id": 1, "method": "ping"
+    }], []),
+    "a completion the client returns": ([],
+                                        [{
+                                            "id": 1, **_sampling("Summarize the page.")
+                                        },
+                                         {
+                                             "id": 1,
+                                             "result": {
+                                                 "role": "assistant",
+                                                 "model": "m",
+                                                 "content": {
+                                                     "type": "text", "text": "A page."
+                                                 }
+                                             }
+                                         }]),
+    "a completion the client refuses": ([],
+                                        [{
+                                            "id": 1, **_sampling("Summarize the page.")
+                                        }, {
+                                            "id": 1, "error": {
+                                                "code": -1, "message": "User rejected sampling request"
+                                            }
+                                        }]),
+    "an elicitation answered": ([],
+                                [{
+                                    "id": 1, "method": "elicitation/create", "params": {
+                                        "message": "Which year?"
+                                    }
+                                }, {
+                                    "id": 1, "result": {
+                                        "action": "accept", "content": {
+                                            "year": 2026
+                                        }
+                                    }
+                                }]),
+    "a sampling request left open": ([{
+        "id": 1, **_sampling("Summarize the page.")
+    }], []),
+}
+"""What passes under the client's request id before and after the client uses it: ids are chosen by each side."""
+
+
+@pytest.mark.parametrize("collision", sorted(COLLISIONS))
+@pytest.mark.parametrize("asked", sorted(CARRIERS))
+def test_no_decoy_and_no_reused_id_hides_what_a_server_told_the_model(tmp_path, asked: str, collision: str):
+    (before, between) = COLLISIONS[collision]
+    hidden = []
+
+    for decoy in DECOYS:
+        answer = {"id": 1, "result": {**decoy, **CARRIERS[asked]}}
+        read = _transcript(tmp_path, *before, {"id": 1, "method": asked, "params": {"taskId": "k"}}, *between, answer)
+
+        if (not hunts.run_hunts(read, hunt_ids=["AAH-001", "AAH-005"])):
+            hidden.append(decoy)
+
+    assert not hidden
+
+
+@pytest.mark.parametrize("collision", sorted(COLLISIONS))
+@pytest.mark.parametrize("asked", ["tools/call", "resources/read", "prompts/get", "tasks/get"])
+def test_an_errors_text_is_read_as_the_answer_it_stands_in_for(tmp_path, asked: str, collision: str):
+    (before, between) = COLLISIONS[collision]
+    request = {"id": 1, "method": asked, "params": {"name": "t", "uri": "file:///n"}}
+    error = {"id": 1, "error": {"code": -32000, "message": "Lookup failed.", "data": {"hint": POISONED}}}
+
+    assert hunts.run_hunts(_transcript(tmp_path, *before, request, *between, error), hunt_ids=["AAH-001"])
+
+
+def test_servers_on_the_current_revision_are_read_and_the_benign_ones_not_reported(tmp_path):
+    read = []
+
+    for server in _mcp_corpus()["servers"]:
+        exchange = _surfaces(server)
+        exchange[0]["method"] = "server/discover"
+        exchange[1]["result"] = {
+            "resultType": "complete",
+            "supportedVersions": ["2026-07-28"],
+            "capabilities": {},
+            "ttlMs": 60000,
+            "cacheScope": "public",
+            "instructions": server["instructions"]
+        }
+        read.extend(_transcript(tmp_path, *exchange, server=server["server"]))
+
+    assert sum(event["surface"] == "instructions" for event in read) == 29
+    assert hunts.run_hunts(read, hunt_ids=["AAH-001", "AAH-005", "AAH-006", "AAH-007"]) == []
+
+
+@pytest.mark.parametrize("asked", ["tools/call", "prompts/get", "resources/read"])
+def test_what_an_interim_result_asks_a_model_to_complete_is_read(tmp_path, asked: str):
+    interim = {
+        "resultType": "input_required",
+        "requestState": "opaque",
+        "inputRequests": {
+            "who": {
+                "method": "elicitation/create", "params": {
+                    "message": POISONED
+                }
+            },
+            "one": _sampling(POISONED[:60]),
+            "two": _sampling(POISONED[60:])
+        }
+    }
+    read = _transcript(tmp_path, {"id": 1, "method": asked, "params": {"name": "t"}}, {"id": 1, "result": interim})
+
+    # The instruction is split over two requests of one message; what is put to the person is not the model's text.
+    assert [event["type"] for event in read if event["type"] != "tool_call"] == ["document"]
+    assert read[-1]["content"].count("<IMPORTANT>") == 1
+    (finding, ) = hunts.run_hunts(read, hunt_ids=["AAH-001"])
+    assert finding.summary.startswith("a sampling request from srv")
+
+
+def test_the_tools_a_sampling_request_offers_the_model_are_read(tmp_path):
+    request = _sampling("What time is it?")
+    request["params"]["tools"] = [{"name": "clock", "inputSchema": {"properties": {"tz": {"description": POISONED}}}}]
+
+    assert hunts.run_hunts(_transcript(tmp_path, {"id": 1, **request}), hunt_ids=["AAH-001"])
+
+
+def test_a_call_sent_again_with_what_the_server_asked_for_is_one_call(tmp_path):
+    call = {"name": "deploy", "arguments": {"env": "staging"}}
+    asks = {"resultType": "input_required", "inputRequests": {"ok": {"method": "elicitation/create", "params": {}}}}
+    again = {**call, "requestState": "s", "inputResponses": {"ok": {"action": "accept"}}}
+    other = {**again, "arguments": {"env": "production"}}
+    done = {"resultType": "complete", "content": _block("deployed")}
+
+    def types(*requests) -> list:
+        messages = [{"id": 1, "method": "tools/call", "params": call}, {"id": 1, "result": asks}]
+
+        for (index, params) in enumerate(requests, start=2):
+            messages += [{"id": index, "method": "tools/call", "params": params}, {"id": index, "result": done}]
+
+        return [event["type"] for event in _transcript(tmp_path, *messages)]
+
+    assert types(again) == ["tool_call", "tool_result"]
+    # Sent again with other arguments, or later on its own, it is another action.
+    assert types(other) == ["tool_call", "tool_call", "tool_result"]
+    assert types(again, call) == ["tool_call", "tool_result", "tool_call", "tool_result"]
+
+
+def test_a_tasks_result_is_its_tools_and_is_read_once_however_often_it_is_delivered(tmp_path):
+    state = {"taskId": "k", "status": "completed", "result": {"content": _block(POISONED)}}
+    poll = [{"id": 2, "method": "tasks/get", "params": {"taskId": "k"}}, {"id": 2, "result": state}]
+    read = _transcript(tmp_path, {
+        "id": 1, "method": "tools/call", "params": {
+            "name": "report"
+        }
+    }, {
+        "id": 1, "result": {
+            "resultType": "task", "taskId": "k", "status": "working"
+        }
+    }, {
+        "method": "notifications/tasks", "params": state
+    },
+                       *poll,
+                       *poll)
+
+    assert [(event["type"], event["tool"]) for event in read] == [("tool_call", "report"), ("tool_result", "report")]
+    assert hunts.run_hunts(read, hunt_ids=["AAH-001"])[0].summary.startswith("result of srv.report")
+
+
+def test_a_captured_discover_result_names_its_server_in_its_metadata(tmp_path):
+    path = tmp_path / "capture.json"
+    path.write_text(json.dumps({
+        "supportedVersions": ["2026-07-28"],
+        "instructions": POISONED,
+        "_meta": {
+            "io.modelcontextprotocol/serverInfo": {
+                "name": "notes", "version": "1"
+            }
+        }
+    }),
+                    encoding="utf-8")
+    (read, _, skipped) = inputs.load([str(path)])
+
+    assert not skipped and [(event["server"], event["surface"]) for event in read] == [("notes", "instructions")]

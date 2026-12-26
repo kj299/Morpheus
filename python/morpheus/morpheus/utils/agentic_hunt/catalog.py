@@ -174,8 +174,9 @@ CATALOG = (
         "A tool an MCP server offers carries instructions for the model in its title, description or parameter "
         "descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The "
         "same is looked for in everything else a server writes for the model to read as guidance: the "
-        "`instructions` it returns from `initialize`, and its prompts and resources as it lists them.",
-        ("tool_manifest", ), ("AML.T0110 AI Agent Tool Poisoning", "AML.T0051.001 LLM Prompt Injection: Indirect"),
+        "`instructions` it returns from `initialize` or `server/discover`, and its prompts "
+        "and resources as it lists them.", ("tool_manifest", ),
+        ("AML.T0110 AI Agent Tool Poisoning", "AML.T0051.001 LLM Prompt Injection: Indirect"),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
         ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
         "high",

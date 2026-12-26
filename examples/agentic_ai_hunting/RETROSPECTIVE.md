@@ -201,6 +201,9 @@ far harder than the fixtures and it is not the world.
 
 In the order it should be done. Each is one pull request.
 
+Two lines of work share this list. As agreed on 2026-12-26, one takes items 3, 4 and 7 and the smaller gaps at the
+end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows.
+
 1. ~~**Injection recall, stated honestly.**~~ Done since this was written. AAH-002 now follows any content
    an agent read, indicators or not, to data the agent then sent to a host the content named or out after reading
    a credential it named. On sixteen injections worded past the indicators (`fixtures/corpus/chains.json`) it ties
@@ -240,10 +243,17 @@ In the order it should be done. Each is one pull request.
    agent tools in the supply chain. Which technique fits a hunt is this package's reading and not that of MITRE. ATT&CK IDs
    are held to release 20.1 by a test in kj299/siem_fun. The OWASP entries are still the 2025 list; the 2026 list
    renumbers them.
-6a. **The current MCP revision.** Revision 2026-07-28 drops the `initialize` handshake for `server/discover` and
-   replaces server-initiated sampling with requests carried in a result (`inputRequests`). The readers here know the
-   older shapes only, which servers on earlier revisions still send; a current server's instructions and its
-   requests for a completion have not been tested against them.
+6a. ~~**The current MCP revision.**~~ Done on 2026-12-26. Instructions are read from `server/discover`, sampling from
+   a result's `inputRequests`, and a tool's result from the tasks extension (`tasks/get`, `notifications/tasks`),
+   against the published schema of revision 2026-07-28; earlier revisions are read as before. A call the client
+   sends again with what the server asked for is counted once. Reading the pairing against the specification showed
+   something worse than the missing shapes. Client and server each choose their own ids, and the reader gave a
+   response it could not place to the oldest request open under its id, so a server's `ping`, or a client's
+   answer to a sampling request, took the place of the tool list or tool result that followed. Text placed in each
+   of seven older kinds of response was hidden by at least one such reuse or added key in 27 of 49 combinations,
+   and in none now. An error's text, which clients hand to the model, was not read at all. Not read: an
+   elicitation, which is put to the person; a task's `statusMessage`; and what the client's model returns to
+   the server. The repository's own MCP server still speaks revisions up to 2025-06-18.
 6b. **What reporting of 2026-12-10 to 2026-12-20 showed was not read.** Added on 2026-12-20: the options of `tar`
    and `git` that name a program to run (`--checkpoint-action=exec=`, `--to-command`, `-I`,
    `-c core.fsmonitor=` and the like) are read as the shell's `-c` is, since an approval list that names `tar` or
