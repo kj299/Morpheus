@@ -81,7 +81,7 @@ together.
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,105 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,176 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -134,8 +134,8 @@ readers the D4 removals and the audit backlog had taken: `morpheus.utils.downloa
 
 | Verdict | Files |
 | --- | --- |
-| `keep-dependency` | 381 |
-| `keep` | 580 |
+| `keep-dependency` | 451 |
+| `keep` | 581 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream
@@ -621,7 +621,9 @@ that replaces it. Each item says how to know it is done.
     fails on a build error or a link to a page or file that does not exist. Getting there took 27 terms added to
     Vale's vocabulary, which were 66 of its 74 errors, eight sentences Vale refused rewritten, and 24 links from the guides to files outside the
     documentation tree, which Sphinx cannot follow, written as repository URLs. The upstream configuration's other
-    warnings, most from generated API pages, are counted and do not fail the build.
+    warnings, most from generated API pages, are counted and do not fail the build. The two styles Vale applies
+    were downloaded at their newest release on every run until 2026-12-26, when they were committed under
+    `ci/vale/styles`; `ci/vale/README.md` names their releases.
 15. **A throughput baseline.** No benchmark measures the telemetry and lineage stages. Done when a benchmark tier
     records rows per second per stage and a change that halves it is visible. *Built under plan section 4.8a:*
     `ci/scripts/stage_throughput.py` runs every segment runner over its samples three times, times each telemetry
