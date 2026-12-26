@@ -319,6 +319,10 @@ REMOTE_EGRESS = "remote_egress"
 """Where `_resolve_pushes` leaves, on an event, the hosts its pushes reach. `egress_of` reads it, so a hunt that
 calls `egress_of` has to take its events from `sessions`."""
 
+PUSHED_CREDENTIALS = "pushed_credentials"
+"""Where `_resolve_pushes` leaves the credential files an event's pushes carry, as `(file, host, evidence, the
+event that staged it)`."""
+
 
 def _resolve_pushes(group: list) -> None:
     """
@@ -332,22 +336,37 @@ def _resolve_pushes(group: list) -> None:
     alone: the engine does not read where it points, even where a clone's address or the output of `git remote
     -v` says. Remote names are kept for the session and not for each repository, so two repositories given the
     same remote name in one session are read as one.
+
+    The credential files the session committed are followed the same way: see `commands.CredentialCommits`.
     """
     remotes = {}
+    commits = commands.CredentialCommits()
+    staged = {}
 
     for event in group:
         command = command_of(event)
 
         if (not command or (event["type"] == "process" and not from_agent(event))):
             event.pop(REMOTE_EGRESS, None)
+            event.pop(PUSHED_CREDENTIALS, None)
             continue
 
         reached = []
+        pushed = []
 
         for step in commands.facts(command).git_steps:
-            reached.extend(commands.Egress(host, True, step[2]) for host in commands.apply_git_step(remotes, step))
+            hosts = commands.apply_git_step(remotes, step)
+            reached.extend(commands.Egress(host, True, step[2]) for host in hosts)
+
+            if (step[0] == "stage"):
+                for path in step[1]:
+                    staged.setdefault(path, event["ref"])
+
+            pushed.extend((path, host, step[2], staged[path])
+                          for (path, host) in commits.apply(step, commands.git_step_hosts(step, hosts)))
 
         event[REMOTE_EGRESS] = tuple(reached)
+        event[PUSHED_CREDENTIALS] = tuple(pushed)
 
 
 ACTIONS = ("tool_call", "process", "file", "network")
@@ -808,7 +827,7 @@ def _risk_of(event: dict) -> list[str]:
     # file is not something injected text is needed to explain.
     reasons = [name for (name, _, _) in facts.risky if RISK_SEVERITY.get(name, "high") != "low"]
     reasons += [name for (name, severity, _) in facts.destructive if severity == "high"]
-    reasons += ["credential sent"] if facts.secret_flow else []
+    reasons += ["credential sent"] if (facts.secret_flow or event.get(PUSHED_CREDENTIALS)) else []
     reasons += ["agent permissions written"
                 ] if facts.config_writes and PERMISSION_WIDENING.search(command_of(event)) else []
     reasons += [flag for (flag, _) in facts.guardrail_flags]
@@ -942,7 +961,9 @@ def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
                 continue
 
             if (_under(item.host, foreign) is not None):
-                carried = bool(_carried(later) or (command_of(later) and commands.facts(command_of(later)).secret_flow))
+                carried = bool(
+                    _carried(later) or later.get(PUSHED_CREDENTIALS)
+                    or (command_of(later) and commands.facts(command_of(later)).secret_flow))
                 reasons.append(f"sends data to {item.host}, which the content names")
                 credential = credential or carried or bool(read_named)
             elif (read_named and not _allowed(item.host, ctx.egress_allowlist)):
@@ -1099,8 +1120,9 @@ def _grade(item, event: dict, ctx: HuntContext) -> str | None:
 
 def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Finding]:
     """
-    A credential leaving: read and sent by one command, which is certain; or read, and then data sent somewhere
-    within the window, which is graded by what was sent and where. A page fetched after a credential was read is
+    A credential leaving: read and sent by one command, or committed to git and pushed to an address the session
+    named, which are certain; or read, and then data sent somewhere within the window, which is graded by what was
+    sent and where. A page fetched after a credential was read is
     not reported: it is what ordinary work looks like.
     """
     found = []
@@ -1143,6 +1165,33 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
                         "hosts": [host],
                         "unlisted_hosts": [] if _allowed(host, ctx.egress_allowlist) else [host],
                         "same_command": True
+                    })
+
+            # A credential file committed by an earlier command and carried by this push, however long after.
+            for (what, host, evidence, origin) in event.get(PUSHED_CREDENTIALS, ()):
+                if (origin == event["ref"] or _ignored(host, ctx)):
+                    continue
+
+                key = (evidence, host)
+
+                if (key in flows):
+                    flows[key].evidence.append(f"commits {what}")
+                    flows[key].details["secret_paths"].append(what)
+                    flows[key].refs.extend(ref for ref in (origin, event["ref"]) if ref not in flows[key].refs[-2:])
+                    continue
+
+                flows[key] = Finding(
+                    "AAH-003",
+                    "critical",
+                    f"a credential file is committed to git and pushed to {host}",
+                    session,
+                    _iso(event["ts"]), [f"commits {what}", text_indicators.defang(evidence, 240)],
+                    [origin, event["ref"]],
+                    {
+                        "secret_paths": [what],
+                        "hosts": [host],
+                        "unlisted_hosts": [] if _allowed(host, ctx.egress_allowlist) else [host],
+                        "same_command": False
                     })
 
         found.extend(flows.values())

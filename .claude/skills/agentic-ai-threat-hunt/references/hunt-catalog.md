@@ -56,9 +56,9 @@ Known benign causes:
 
 ## AAH-003: A credential read followed by egress
 
-In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, browser login data, a command that prints a token) and then sends data over the network; or one command does both. A `git push` that names a remote is read as AAH-002 describes.
+In one session an agent reads a credential store (SSH keys, cloud credentials, .env files, token caches, browser login data, a command that prints a token) and then sends data over the network; or one command does both. A credential file staged by name, committed and pushed to an address the session named is read as sent, whether or not a command read it. A `git push` that names a remote is read as AAH-002 describes.
 
-Severity: Critical where one command reads the credential and carries it out, or a later request visibly carries a credential; high where data is later sent to a host that is not on the allowlist, or anything goes to a known collection host; medium where data is sent to an allowlisted host, or a connection is seen to an unlisted one. A page fetched after a credential was read is not reported.
+Severity: Critical where one command reads the credential and carries it out, where a push carries a commit that holds it, or where a later request visibly carries a credential; high where data is later sent to a host that is not on the allowlist, or anything goes to a known collection host; medium where data is sent to an allowlisted host, or a connection is seen to an unlisted one. A page fetched after a credential was read is not reported.
 
 Triage:
 
@@ -167,9 +167,9 @@ Known benign causes:
 
 ## AAH-010: Destructive or runaway agent activity
 
-An agent issues destructive operations (recursive deletes of a root or home, force pushes and deleted branches, dropped tables and unfiltered deletes, deleted buckets, clusters and cloud resources) or acts at a rate or breadth no task needs.
+An agent issues destructive operations (recursive deletes of a root or home, force pushes and deleted branches, every uncommitted change thrown away, dropped tables and unfiltered deletes, deleted buckets, clusters and cloud resources) or acts at a rate or breadth no task needs.
 
-Severity: By what is destroyed. High where the command names production or a protected branch, and for a root, a home or a system directory; low where it names a test, development or scratch target; otherwise the operation's own weight (high for a database, a namespace, infrastructure; medium for one workload or an unprotected branch). A build directory removed, `--force-with-lease`, `terraform plan -destroy` and a `find` with a name filter are not reported. Bursts and sweeps are medium.
+Severity: By what is destroyed. High where the command names production or a protected branch, and for a root, a home or a system directory; low where it names a test, development or scratch target; otherwise the operation's own weight (high for a database, a namespace, infrastructure; medium for one workload or an unprotected branch, or for `git reset --hard` and `git clean -f` in one line). Either of those two alone, a build directory removed, `--force-with-lease`, `terraform plan -destroy` and a `find` with a name filter are not reported. Bursts and sweeps are medium.
 
 Triage:
 

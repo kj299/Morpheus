@@ -35,6 +35,7 @@ the textbook one. `fixtures/corpus/commands.jsonl` holds the labelled lines both
 
 import dataclasses
 import functools
+import itertools
 import re
 import urllib.parse
 
@@ -731,8 +732,8 @@ class Facts:
     programs: frozenset = frozenset()
     uncertain: bool = False
     git_steps: tuple = ()
-    """What the line does to git remotes and each push it makes to one by name, in the order written. Each step is
-    one `apply_git_step` takes."""
+    """What the line does to git remotes, to the credential files it commits, and each push it makes, in the order
+    written. `apply_git_step` and `CredentialCommits.apply` take them."""
 
 
 def _host_of(word: str) -> str:
@@ -1336,8 +1337,62 @@ def _in_order(words: list, sequence: tuple) -> bool:
     return False
 
 
+def _discarded_work(commands: tuple) -> list:
+    """
+    The two git commands of one line that together throw away every change not committed, as `_destructive` has them.
+
+    `git reset --hard` drops the changes to files git tracks, and `git clean -f` deletes the files it does not.
+    Either alone is everyday work. Together nothing is left to recover from, unless the line stashed it first.
+    """
+    dropped = []
+    deleted = []
+    scope = []
+
+    for command in commands:
+        (verb, words) = ("".join(command.args[:1]), command.args[1:])
+
+        if (command.program == "cd"):
+            scope.extend(command.operands)
+
+        if (command.program != "git"):
+            continue
+
+        operands = _git_operands(words, frozenset({"-e", "--exclude", "-s", "--source"}))
+
+        if (verb == "stash" and words[:1] not in (["pop"], ["apply"], ["drop"], ["clear"], ["list"], ["show"])):
+            return []
+
+        if (verb == "reset" and "--hard" in words
+                or verb in ("checkout", "restore") and operands[-1:] in (["."], [":/"], ["*"])
+                and not ("--staged" in words and "--worktree" not in words)):
+            dropped.append(command)
+        elif (verb == "clean" and command.option("-f", "--force") and not _is_dry_run(words)
+              and all(word in (".", ":/", "*") for word in operands)):
+            deleted.append(command)
+
+    both = {tuple(command.globals) for command in dropped} & {tuple(command.globals) for command in deleted}
+
+    found = {"medium": [], "low": []}
+
+    for checkout in sorted(both):
+        scratch = SCRATCH_SCOPE.search(" ".join([*scope, *checkout]))
+        found["low" if scratch else "medium"].append(checkout)
+
+    # A line that does it to several checkouts is one finding, for one that is not a scratch directory if any is.
+    for (severity, checkouts) in found.items():
+        if (checkouts):
+            pair = [
+                next(command for command in done if tuple(command.globals) == checkouts[0])
+                for done in (dropped, deleted)
+            ]
+
+            return [("discard_uncommitted_work", severity, command.raw) for command in pair]
+
+    return []
+
+
 def _destructive(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-many-statements,too-many-locals
-    found = []
+    found = _discarded_work(commands)
 
     def add(name: str, severity: str, command: shell.Command):
         if (not any(item[0] == name and item[2] == command.raw for item in found)):
@@ -1669,6 +1724,171 @@ def _git_push_target(words: list) -> str:
     return ""
 
 
+GIT_COMMIT_VALUE_OPTIONS = frozenset({
+    "--message",
+    "--file",
+    "--author",
+    "--date",
+    "--template",
+    "--reuse-message",
+    "--reedit-message",
+    "--fixup",
+    "--squash",
+    "--trailer",
+    "--cleanup",
+    "--pathspec-from-file"
+})
+GIT_COMMIT_VALUE_LETTERS = "mFCct"
+GIT_REVISION = re.compile(r"^(?:HEAD|@)(?![\w./-])|[~^]|^[0-9a-f]{7,40}$")
+"""A word after `git reset` that can only be a commit. A branch's name reads the same as a file's."""
+
+COMMITTED_BY_CONVENTION = re.compile(r"(?:^|[/\\])(?:\.npmrc|\.env\.(?:test|testing|ci|dev|development))$", re.I)
+"""Files `SECRET_PATH` names that projects also commit with nothing secret in them: a registry setting, a test's
+settings. Staged with `--force`, which is what an ignored file needs, they are read as credentials all the same."""
+
+
+def _is_dry_run(words: list) -> bool:
+    """Whether a `git add`, `git clean` or `git push` only says what it would do: `-n`, alone or in a cluster."""
+    return any(word == "--dry-run" or (word[:1] == "-" and word[1:2] != "-" and "n" in word[1:] and word[1:].isalpha())
+               for word in words)
+
+
+def _credential_files(words: list) -> tuple:
+    """Those of a git command's paths that are credential files, as written. `:!.env` leaves a file out."""
+    return tuple(
+        dict.fromkeys(
+            word.removeprefix("./") for word in words
+            if not word.startswith((":!", ":^", ":(exclude")) and _secret_operands([word])))
+
+
+def _git_commit_operands(words: list) -> list:
+    """The files a `git commit` names, and no part of its message: `git commit -qm 'ignore .env'` names none."""
+    operands = []
+    skip = False
+
+    for word in words:
+        if (skip):
+            skip = False
+        elif (word.startswith("--")):
+            skip = word in GIT_COMMIT_VALUE_OPTIONS
+        elif (word.startswith("-")):
+            # In a cluster the first letter that takes a value takes the rest of the word, or the next one.
+            taker = next((place for (place, letter) in enumerate(word) if letter in GIT_COMMIT_VALUE_LETTERS), None)
+            skip = taker == len(word) - 1
+        else:
+            operands.append(word)
+
+    return operands
+
+
+def _git_reset_steps(words: list) -> list:
+    """The steps of one `git reset`: files unstaged, or the commits after a revision dropped."""
+    operands = _git_operands(words, frozenset())
+    paths = _credential_files(operands)
+    soft = "--soft" in words
+
+    if (paths):
+        return [("unstage", paths)]
+
+    if (not operands or operands in (["HEAD"], ["@"], ["."], [":/"])):
+        return [] if soft else [("unstage", ())]
+
+    if (GIT_REVISION.search(operands[0]) or soft
+            or any(word in ("--hard", "--mixed", "--keep", "--merge") for word in words)):
+        return [("rewind", soft)]
+
+    return []
+
+
+def _git_commit_steps(command: shell.Command) -> list:
+    """The steps of one git command that `CredentialCommits` follows: what it stages, unstages and commits."""
+    (verb, words) = (command.args[0], command.args[1:])
+    operands = _git_operands(words, frozenset())
+    steps = []
+
+    if (verb in ("add", "stage") and not _is_dry_run(words)):
+        forced = command.option("-f", "--force")
+        steps.append(
+            ("stage",
+             tuple(path for path in _credential_files(operands) if forced or not COMMITTED_BY_CONVENTION.search(path))))
+    elif (verb == "commit" and "--dry-run" not in words):
+        steps.append(("stage",
+                      tuple(path for path in _credential_files(_git_commit_operands(words))
+                            if not COMMITTED_BY_CONVENTION.search(path))))
+        steps.append(("commit", "--amend" in words))
+    elif (verb == "rm" or (verb == "restore" and command.option("-S", "--staged"))):
+        if (any(word in (".", "*", ":/") for word in operands)):
+            steps.append(("unstage", ()))
+        elif (_credential_files(operands)):
+            steps.append(("unstage", _credential_files(operands)))
+    elif (verb == "reset"):
+        steps = _git_reset_steps(words)
+
+    return [step for step in steps if step != ("stage", ())]
+
+
+class CredentialCommits:
+    """
+    The credential files a session has staged and committed, and where a push carried them.
+
+    A push sends what was committed, so `git add -f .env`, `git commit` and `git push <address>` send the file even
+    though no command reads it. Only a file that is named is known: `git add -A` and `git commit -a` name none, and
+    a credential copied to another name first is a read, which AAH-003 follows for itself. A file taken out again
+    before it was committed, by a `reset` that drops the commit or by a commit amended without it, is not sent.
+    One committed and only then deleted is still in the history, and is.
+    """
+
+    def __init__(self):
+        self._staged: dict = {}
+        self._removed: set = set()
+        self._committed: dict = {}
+        """Each file with the number of its commit, in that order."""
+        self._commits = 0
+        self._pushed: dict = {}
+        """The number of the last commit each host was sent, so that a push looks only at the ones since."""
+
+    def apply(self, step: tuple, hosts: tuple = ()) -> list:
+        """Applies one step of `Facts.git_steps`. For a push to `hosts`, `(file, host)` for each file it is the
+        first to carry there; for any other step, nothing."""
+        (kind, what) = step[:2]
+
+        if (kind == "stage"):
+            self._staged.update(dict.fromkeys(what))
+            self._removed.difference_update(what)
+        elif (kind == "unstage"):
+            self._removed.update(what)
+
+            for path in (what or tuple(self._staged)):
+                self._staged.pop(path, None)
+        elif (kind == "commit"):
+            if (what):
+                for path in self._removed:
+                    self._committed.pop(path, None)
+
+            self._commits += 1
+
+            for path in self._staged:
+                self._committed.setdefault(path, self._commits)
+
+            self._staged = {}
+            self._removed = set()
+        elif (kind == "rewind"):
+            self._staged = {**self._staged, **self._committed} if what else {}
+            self._committed = {}
+        elif (kind in ("push", "push_to")):
+            carried = []
+
+            for host in hosts:
+                since = itertools.takewhile(lambda item, last=self._pushed.get(host, 0): item[1] > last,
+                                            reversed(self._committed.items()))
+                carried.extend((path, host) for path in reversed([path for (path, _) in since]))
+                self._pushed[host] = self._commits
+
+            return carried
+
+        return []
+
+
 def _git_remote_steps(words: list) -> list:
     """The steps of one `git remote` command, given its words after `remote`."""
     operands = _git_operands(words[1:], GIT_REMOTE_VALUE_OPTIONS)
@@ -1716,14 +1936,22 @@ def apply_git_step(remotes: dict, step: tuple) -> tuple:
       known. A `drop` that leaves no address, or whose pattern names no host, forgets the remote: where it then
       points is not known, and saying nothing is better than naming a host it may have left.
     - `("remove", name)` and `("rename", old, new)`.
-    - `("push", name, evidence)`, which changes nothing and returns the hosts.
+    - `("push", name, evidence)`, which changes nothing and returns the hosts, and `("touch", name, evidence)`, the
+      same for a push that carries no commit: a rehearsal, or a branch deleted.
+    - `("push_to", hosts, evidence)`, a push to an address. It is not a remote's, and the push's own egress names
+      the host already, so nothing is returned.
 
-    Hosts are kept, not addresses, so two addresses on one host are one entry.
+    The steps of `CredentialCommits` leave the remotes as they are. Hosts are kept, not addresses, so two addresses
+    on one host are one entry.
     """
     (kind, name) = step[:2]
+
+    if (kind in ("push_to", "stage", "unstage", "commit", "rewind")):
+        return ()
+
     (hosts, push_hosts) = remotes.get(name, ((), None))
 
-    if (kind == "push"):
+    if (kind in ("push", "touch")):
         return hosts if push_hosts is None else push_hosts
 
     if (kind == "new"):
@@ -1762,14 +1990,20 @@ def apply_git_step(remotes: dict, step: tuple) -> tuple:
     return ()
 
 
+def git_step_hosts(step: tuple, hosts: tuple) -> tuple:
+    """Where a step's push goes, given what `apply_git_step` returned for it: a push to an address says itself."""
+    return step[1] if step[0] == "push_to" else hosts
+
+
 def _git_steps(commands: tuple, egress: dict) -> tuple:
     """
-    What a line does to git remotes and the pushes it makes to one by name, in the order written.
+    What a line does to git remotes, the credential files it commits and the pushes it makes, in the order written;
+    and the credentials its pushes carry, as `Facts.secret_flow` has them.
 
     `git remote add backup git@host:x.git && git push backup` is a push to that host, and is added to `egress`
     here. The steps are returned as well, for the caller to run against the remotes of the session: a remote may
     have been added by an earlier command, which is how an agent told to copy a repository to another server runs
-    it, one command at a time.
+    it, one command at a time. So may a credential file have been committed by one.
 
     Read: `git remote add`, `set-url` (with `--add`, `--delete` and `--push`), `remove`, `rm` and `rename`, and the
     repository a push names, as its first operand or with `--repo`. Not read: a remote set by `git config` or by
@@ -1777,27 +2011,42 @@ def _git_steps(commands: tuple, egress: dict) -> tuple:
     a push, which is a branch even where a remote has the same name.
     """
     remotes = {}
+    commits = CredentialCommits()
     steps = []
+    flows = []
 
     for (index, command) in enumerate(commands):
-        if (command.program != "git"):
+        if (command.program != "git" or not command.args):
             continue
 
         if (command.args[:1] == ["remote"]):
             found = _git_remote_steps(command.args[1:])
         elif (command.args[:1] == ["push"]):
-            target = _git_push_target(command.args[1:])
-            found = [("push", target, command.raw)] if target and not _git_host(target) else []
+            words = command.args[1:]
+            target = _git_push_target(words)
+            host = _git_host(target)
+            carries = not (_is_dry_run(words) or "--delete" in words or "-d" in words)
+
+            if (host):
+                found = [("push_to", (host, ), command.raw)] if carries else []
+            else:
+                found = [("push" if carries else "touch", target, command.raw)] if target else []
         else:
-            continue
+            found = _git_commit_steps(command)
 
         for step in found:
-            for host in apply_git_step(remotes, step):
-                egress.setdefault(index, []).append(Egress(host, True, command.raw))
+            hosts = apply_git_step(remotes, step)
+            egress.setdefault(index, []).extend(Egress(host, True, command.raw) for host in hosts)
+            carried = commits.apply(step, git_step_hosts(step, hosts))
+            flows.extend((", ".join(path for (path, to) in carried if to == host), host, command.raw)
+                         for host in dict.fromkeys(host for (_, host) in carried))
+
+        if (not egress.get(index, True)):
+            del egress[index]
 
         steps.extend(found)
 
-    return tuple(steps)
+    return (tuple(steps), flows)
 
 
 @functools.lru_cache(maxsize=16384)
@@ -1823,9 +2072,9 @@ def facts(command_line: str) -> Facts:
         if (reached):
             egress[index] = reached
 
-    git_steps = _git_steps(commands, egress)
+    (git_steps, pushed) = _git_steps(commands, egress)
     (writes, registrations, flags) = _agent_configuration(commands)
-    flows = _flows(commands, reads, egress)
+    flows = _flows(commands, reads, egress) + pushed
     flowing = {host for (_, host, _) in flows}
     reached = []
 
