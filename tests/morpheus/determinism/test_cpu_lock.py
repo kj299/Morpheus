@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 
 import pytest
 import yaml
@@ -197,6 +198,41 @@ def test_every_action_ci_runs_is_pinned_to_a_release_commit():
 
     for line in lines:
         assert re.fullmatch(r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*", line), line
+
+
+def test_the_prose_styles_are_committed_and_never_downloaded():
+    # `vale sync` fetches the newest release of every style `.vale.ini` lists under Packages. A release could then fail
+    # a change that had nothing to do with it, and a failed download did fail a run on main.
+    with open(os.path.join(REPO_ROOT, ".vale.ini"), encoding="utf-8") as handle:
+        config = handle.read()
+
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "fork_docs.sh"), encoding="utf-8") as handle:
+        commands = [line for line in handle if not line.strip().startswith("#")]
+
+    with open(os.path.join(REPO_ROOT, "ci", "vale", "README.md"), encoding="utf-8") as handle:
+        sources = handle.read()
+
+    assert re.search(r"^\s*Packages\s*=", config, re.MULTILINE) is None
+    assert not [line for line in commands if "vale sync" in line]
+
+    styles = re.search(r"^BasedOnStyles = (.+)$", config, re.MULTILINE).group(1).split(", ")
+    styles.remove("Vale")  # the one style built into Vale
+
+    assert styles, "the prose is checked against no style but Vale's own"
+
+    for style in styles:
+        directory = f"ci/vale/styles/{style}"
+        tracked = subprocess.run(["git", "ls-files", directory],
+                                 cwd=REPO_ROOT,
+                                 check=True,
+                                 capture_output=True,
+                                 text=True).stdout.splitlines()
+
+        assert f"{directory}/LICENSE" in tracked, style
+        assert any(path.endswith(".yml") for path in tracked), style
+        assert re.search(rf"^\| `styles/{re.escape(style)}` \|.*\| v[\d.]+ \| `[0-9a-f]{{40}}` \|$",
+                         sources,
+                         re.MULTILINE), style
 
 
 def test_the_pip_pins_are_everything_pip_installed():

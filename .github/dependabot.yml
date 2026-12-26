@@ -30,6 +30,7 @@
 # - the conda environments the jobs install, which are the explicit locks ci/scripts/cpu_env/make_lock.py writes,
 #   and the pip packages of the docs job, pinned by version in linux-64-docs.lock.pip.txt beside its lock;
 # - the micromamba version named in the workflow;
+# - the two Vale styles committed under ci/vale/styles, whose releases ci/vale/README.md names;
 # - the external/utilities submodule, which holds the C++ build's CMake modules. Git pins it to a commit, and
 #   moving that commit is a change to the C++ build, to be made with the build environment it is built in.
 # docker/Dockerfile and the pip requirements file under python/morpheus are upstream's, and no job here installs
