@@ -22,9 +22,9 @@ The files a hunt is pointed at, sorted by what they are.
 - `.json` holding hooks or folder-open tasks (`mcp_audit.startup_commands_in`): agent settings or a `tasks.json`,
   audited as a configuration is.
 - `.json` holding `tools`, `prompts`, `resources` or `resourceTemplates`: a captured `tools/list`, `prompts/list`
-  or `resources/list` result, read as one manifest event per list; and a captured `initialize` result holding
-  `instructions`, read as the server's instructions. The server is the document's `server` field (or its
-  `serverInfo.name`), or the file name without its extension.
+  or `resources/list` result, read as one manifest event per list; and a captured `initialize` or `server/discover`
+  result holding `instructions`, read as the server's instructions. The server is the document's `server` field (or
+  the name in its `serverInfo` or its `_meta`), or the file name without its extension.
 - A rule file, an instruction file or a skill (`mcp_audit.RULE_FILE`: `.cursorrules`, `.windsurfrules`, `AGENTS.md`,
   `CLAUDE.md`, `SKILL.md` and the like): text, audited for what it has the agent do (`mcp_audit.audit_rule`).
 - A `node_modules` folder inside a skill, found while a directory is walked.
@@ -59,7 +59,10 @@ MANIFEST_KEYS = {"tools": "tools", "prompts": "prompts", "resources": "resources
 
 def _manifest_events(document: dict, path: str) -> list[dict]:
     name = os.path.basename(path)
-    info = document.get("serverInfo") if isinstance(document.get("serverInfo"), dict) else {}
+    # A result names its server in `_meta` since revision 2026-07-28, and in `serverInfo` before.
+    meta = document.get("_meta") if isinstance(document.get("_meta"), dict) else {}
+    named = (document.get("serverInfo"), meta.get("io.modelcontextprotocol/serverInfo"))
+    info = next((item for item in named if isinstance(item, dict)), {})
     server = str(document.get("server") or info.get("name") or os.path.splitext(name)[0])
     base = {
         "type": "tool_manifest", "server": server, "session_id": document.get("session_id"), "ts": document.get("ts")

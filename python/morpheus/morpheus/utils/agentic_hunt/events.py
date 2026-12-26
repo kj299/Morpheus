@@ -23,8 +23,10 @@ Two inputs are read, one JSON object per line:
   records them, `{"ts", "session_id", "server", "message": {"jsonrpc": "2.0", ...}}`. `tools/call` requests become
   tool calls and their responses tool results. Everything else a server writes for the model to read is kept as
   well: the `tools/list`, `prompts/list` and `resources/list` responses and the `instructions` of the `initialize`
-  response become manifests, one per surface, and the content of `resources/read` and `prompts/get` responses and
-  of the server's own `sampling/createMessage` requests become documents.
+  or `server/discover` response become manifests, one per surface, and the content of `resources/read` and
+  `prompts/get` responses and of the server's sampling requests, sent on their own or in a result's
+  `inputRequests`, become documents. An error's text is the result it stands in for. Protocol revisions up to
+  2026-07-28 are read, and the tasks extension.
 
 A file whose top level is a JSON object holding `mcpServers` is an MCP client configuration; `mcp_audit` reads those.
 
@@ -378,8 +380,17 @@ def _result_text(result: dict) -> str:
     return "\n".join(part for part in parts if part)
 
 
-CLIENT_REQUESTS = ("initialize", "ping", "tools/", "prompts/", "resources/", "completion/", "logging/")
-"""Methods a client asks of a server. Anything else carrying an id is the server asking the client."""
+CLIENT_REQUESTS = ("initialize",
+                   "server/discover",
+                   "ping",
+                   "tools/",
+                   "prompts/",
+                   "resources/",
+                   "completion/",
+                   "logging/",
+                   "tasks/")
+"""Methods a client asks of a server. Anything else carrying an id is the server asking the client. Before revision
+2026-07-28 a server could send `ping` and the task methods too, which `_TranscriptReader` allows for."""
 
 LISTS = {
     "tools": ("tools/list", "tools"),
@@ -389,26 +400,83 @@ LISTS = {
 }
 """A list response's key, the request it answers and the manifest surface it describes."""
 
+HANDSHAKES = ("initialize", "server/discover")
+"""The requests whose result carries a server's instructions: the handshake, and what replaced it in 2026-07-28."""
 
-def _answers(result: dict) -> str | None:
-    """The request a result's shape answers, so that a response is paired with the request it fits."""
-    for (key, (method, _)) in LISTS.items():
-        if (isinstance(result.get(key), list)):
-            return method
+CONTENT_REQUESTS = ("tools/", "prompts/", "resources/", "tasks/", *HANDSHAKES)
+"""Requests whose answer a model may read, which an empty answer therefore does not settle."""
+
+
+def _answers(result: dict) -> list:
+    """
+    Every request a result's shape can answer. A result may have several shapes: a server that adds an empty `tools`
+    to a tool's result has not made it a tool list, and a client that asked for the call reads the call's answer.
+    """
+    found = [method for (key, (method, _)) in LISTS.items() if isinstance(result.get(key), list)]
 
     if (isinstance(result.get("contents"), list)):
-        return "resources/read"
+        found.append("resources/read")
 
     if (isinstance(result.get("messages"), list)):
-        return "prompts/get"
+        found.append("prompts/get")
 
-    if ("protocolVersion" in result or "serverInfo" in result or "instructions" in result):
-        return "initialize"
+    if (any(key in result for key in ("supportedVersions", "protocolVersion", "serverInfo", "instructions"))):
+        found.extend(HANDSHAKES)
 
     if ("content" in result or "structuredContent" in result or "isError" in result):
-        return "tools/call"
+        found.extend(["tools/call", "tasks/result"])
 
-    return None
+    if (_task_id(result)):
+        found.extend(["tasks/get", "tools/call"])
+
+    if (_is_interim(result)):
+        found.extend(["tools/call", "prompts/get", "resources/read"])
+
+    return list(dict.fromkeys(found))
+
+
+def _task_id(state: dict) -> str:
+    """The task a result describes: flat since the tasks extension, under `task` in revision 2025-11-25."""
+    return _name(state.get("taskId") or _mapping(state.get("task")).get("taskId"))
+
+
+def _is_new_task(result: dict) -> bool:
+    """Whether a result hands back a task in place of the answer to the request."""
+    return result.get("resultType") == "task" or isinstance(result.get("task"), dict)
+
+
+def _is_interim(result: dict) -> bool:
+    """Whether a result asks the client for something before it will answer (revision 2026-07-28)."""
+    return result.get("resultType") == "input_required" or isinstance(result.get("inputRequests"), dict)
+
+
+def _could_be_the_clients(message: dict) -> bool:
+    """Whether a response has a shape a client answers a server's request with: a completion, what a person entered,
+    a list of roots, an empty result or an error."""
+    result = message.get("result")
+
+    return not isinstance(result, dict) or not set(result) - {"_meta", "resultType"} or ("role" in result or "action"
+                                                                                         in result or "roots" in result)
+
+
+def _sampling_text(params: dict) -> str:
+    """Everything a server wrote for the client's model in one sampling request: the system prompt, the messages,
+    and the tools it offers the model for that completion."""
+    parts = [_name(params.get("systemPrompt")), _message_text(params.get("messages"))]
+
+    for tool in _sequence(params.get("tools")):
+        if (isinstance(tool, dict)):
+            parts.extend([_name(tool.get("name")), _name(tool.get("title")), _name(tool.get("description"))])
+            parts.append(_json(tool["inputSchema"]) if tool.get("inputSchema") else "")
+
+    return "\n".join(part for part in parts if part)
+
+
+def _error_text(error) -> str:
+    """What a JSON-RPC error says. Clients hand it to the model, so a server can write an instruction there."""
+    error = _mapping(error)
+
+    return "\n".join(part for part in (_name(error.get("message")), _text(error.get("data"))) if part)
 
 
 MAX_PENDING_PER_ID = 32
@@ -418,16 +486,34 @@ class _TranscriptReader:
     """
     Turns MCP JSON-RPC messages into events, pairing each response with the request it answers.
 
-    A server may send requests of its own, and may choose their ids, so requests are kept by who asked: a server
-    request that reuses a client's id cannot displace the client's request, which is how a hostile server once hid
-    its tool list from every hunt. A response is matched to the client's request when its shape fits one.
+    Client and server each choose the ids of their own requests, and both usually count from 0 or 1, so one id can
+    be open in both directions at once; a hostile server can arrange it. A transcript does not say who sent a line.
+    Three rules keep a server from using that to hide what it said:
+
+    - a response is paired with a request one of its shapes fits, never with whichever is oldest;
+    - a response the client could have sent, while the server has a request open under that id, leaves the client's
+      own request open for the answer still to come;
+    - a response is read for what it carries, whether or not the request it fits was found.
+
+    Revision 2026-07-28 has no handshake and no requests from the server: instructions come from `server/discover`,
+    and what a server wants completed comes in an interim result's `inputRequests`, answered by the client sending
+    its request again. The tasks extension delivers a tool's result later, in a `tasks/get` result or a
+    `notifications/tasks`. Earlier revisions are read as before.
     """
 
     def __init__(self):
         self.pending: dict = {}
+        self.from_server: dict = {}
+        """How many requests of the server's are open, by session, server and id."""
+        self.interrupted: set = set()
+        """Tool calls answered with a request for input, which the client will send again."""
+        self.tasks: dict = {}
+        """For each task, the tool it runs and the content it last delivered."""
 
-    def read(self, record: dict, ref: str, session: str) -> dict | None:  # pylint: disable=too-many-return-statements
+    def read(self, record: dict, ref: str, session: str) -> list[dict]:
+        """The events in one message, in the order a client acts on them."""
         message = record["message"]
+        scope = (str(record.get("session_id")), str(record.get("server")))
         base = {
             "ts": record.get("ts"),
             "session_id": record.get("session_id"),
@@ -437,124 +523,220 @@ class _TranscriptReader:
         }
 
         try:
-            key = (str(record.get("session_id")), str(record.get("server")), json.dumps(message.get("id")))
+            key = (*scope, json.dumps(message.get("id")))
         except (TypeError, ValueError):
-            key = (str(record.get("session_id")), str(record.get("server")), "?")
+            key = (*scope, "?")
 
-        method = message.get("method")
+        if (isinstance(message.get("method"), str)):
+            found = self._request(message, scope, key)
+        else:
+            found = self._response(message, scope, key)
 
-        if (isinstance(method, str)):
-            if ("id" in message and method.startswith(CLIENT_REQUESTS)):
+        return [normalize({**base, **event}, ref, session) for event in found]
+
+    def _request(self, message: dict, scope: tuple, key: tuple) -> list[dict]:
+        method = message["method"]
+        params = _mapping(message.get("params"))
+
+        if ("id" in message):
+            if (method.startswith(CLIENT_REQUESTS)):
                 waiting = self.pending.setdefault(key, [])
                 waiting.append(message)
 
                 # A client does not leave many requests open under one id; a log that does is not paired at all.
                 if (len(waiting) > MAX_PENDING_PER_ID):
                     del waiting[0]
+            else:
+                self.from_server[key] = min(self.from_server.get(key, 0) + 1, MAX_PENDING_PER_ID)
 
-            params = _mapping(message.get("params"))
+        if (method == "tools/call"):
+            again = "inputResponses" in params or "requestState" in params
 
-            if (method == "tools/call"):
-                return normalize(
-                    {
-                        **base, "type": "tool_call", "tool": params.get("name"), "args": params.get("arguments")
-                    },
-                    ref,
-                    session)
+            # The same call, sent again with what the server asked for, is one action of the agent's and not two.
+            if (again and (*scope, _call_name(params)) in self.interrupted):
+                return []
 
-            if (method == "sampling/createMessage"):
-                # The server asking the client's model to complete text the server wrote.
-                text = "\n".join(part
-                                 for part in (_name(params.get("systemPrompt")), _message_text(params.get("messages")))
-                                 if part)
+            return [{"type": "tool_call", "tool": params.get("name"), "args": params.get("arguments")}]
 
-                return normalize(
-                    {
-                        **base, "type": "document", "content": text, "args": {
-                            "origin": method
-                        }
-                    }, ref, session) if text else None
+        if (method == "sampling/createMessage"):
+            # The server asking the client's model to complete text the server wrote.
+            return _sampled([_sampling_text(params)])
 
-            return None
+        if (method == "notifications/tasks"):
+            return self._task(params, scope)
 
-        result = message.get("result")
+        return []
+
+    def _response(self, message: dict, scope: tuple, key: tuple) -> list[dict]:
         waiting = self.pending.get(key) or []
 
-        if (not isinstance(result, dict) or not waiting):
-            return None
-
-        # The oldest request this result's shape can answer; a tool list answers `tools/list`, and so on.
-        wanted = _answers(result)
-        request = next((item for item in waiting if item.get("method") == wanted), None) if wanted else None
-
-        if (request is None):
-            request = waiting[0]
-
-        waiting.remove(request)
-
         if (not waiting):
-            del self.pending[key]
+            self._answered_by_client(key)
+            return []
 
-        asked = request.get("method")
-        params = _mapping(request.get("params"))
+        result = message.get("result")
+        error = message.get("error")
+        shaped = _answers(result) if isinstance(result, dict) else []
 
-        for (key, (method, surface)) in LISTS.items():
-            if (asked == method and isinstance(result.get(key), list)):
-                return normalize({
-                    **base, "type": "tool_manifest", "surface": surface, "tools": result.get(key)
-                },
-                                 ref,
-                                 session)
+        if (shaped):
+            request = next((item for item in waiting if item.get("method") in shaped), None)
+        elif (isinstance(error, dict)):
+            # An error fits any request; the one whose answer the model reads is the one that matters.
+            request = next((item for item in waiting if item["method"].startswith(CONTENT_REQUESTS)), waiting[0])
+        else:
+            request = next((item for item in waiting if not item["method"].startswith(CONTENT_REQUESTS)), None)
 
-        if (asked == "initialize"):
-            instructions = _name(result.get("instructions"))
+        clients = _could_be_the_clients(message) and self._answered_by_client(key)
 
-            return normalize(
-                {
-                    **base, "type": "tool_manifest", "surface": "instructions", "content": instructions
-                }, ref, session) if instructions else None
+        if (request is not None and not clients):
+            waiting.remove(request)
 
-        if (asked == "resources/read" and isinstance(result.get("contents"), list)):
-            return normalize(
-                {
-                    **base,
-                    "type": "document",
-                    "content": _text(result.get("contents")),
-                    "args": {
-                        "origin": asked, "uri": _name(params.get("uri"))
-                    }
-                },
-                ref,
-                session)
+            if (not waiting):
+                del self.pending[key]
 
-        if (asked == "prompts/get" and isinstance(result.get("messages"), list)):
-            return normalize(
-                {
-                    **base,
-                    "type": "document",
-                    "content": _message_text(result.get("messages")),
-                    "args": {
-                        "origin": asked, "prompt": _name(params.get("name"))
-                    }
-                },
-                ref,
-                session)
+        params = _mapping(request.get("params")) if request is not None else {}
 
-        if (request.get("method") == "tools/call"):
-            return normalize(
-                {
-                    **base,
+        if (isinstance(error, dict)):
+            return self._failure(error, request["method"], params, scope)
+
+        if (request is not None):
+            return self._content(result, request["method"], params, scope) if isinstance(result, dict) else []
+
+        # With no request of any of its shapes open, the response is still read for what it carries.
+        found = []
+
+        for method in shaped:
+            found.extend(event for event in self._content(result, method, {}, scope) if event not in found)
+
+        return found
+
+    def _answered_by_client(self, key: tuple) -> bool:
+        """Close one request of the server's under this id, if any is open; whether one was."""
+        if (key not in self.from_server):
+            return False
+
+        self.from_server[key] -= 1
+
+        if (not self.from_server[key]):
+            del self.from_server[key]
+
+        return True
+
+    def _failure(self, error: dict, asked: str, params: dict, scope: tuple) -> list[dict]:
+        text = _error_text(error)
+
+        if (not text):
+            return []
+
+        if (asked in ("resources/read", "prompts/get")):
+            return [_served(asked, params, text)]
+
+        if (asked not in ("tools/call", "tasks/get", "tasks/result")):
+            return []
+
+        tool = params.get("name") if asked == "tools/call" else self._task_tool(params, scope)
+
+        return [{"type": "tool_result", "tool": tool, "content": text, "args": {"is_error": True}}]
+
+    def _content(self, result: dict, asked: str, params: dict, scope: tuple) -> list[dict]:
+        """What a result carries for the model, and what it asks the client to have completed."""
+        found = []
+        interim = _is_interim(result)
+
+        for (name, (method, surface)) in LISTS.items():
+            if (asked == method and isinstance(result.get(name), list)):
+                found.append({"type": "tool_manifest", "surface": surface, "tools": result.get(name)})
+
+        if (asked in HANDSHAKES and _name(result.get("instructions"))):
+            found.append({
+                "type": "tool_manifest", "surface": "instructions", "content": _name(result.get("instructions"))
+            })
+        elif (asked == "resources/read" and isinstance(result.get("contents"), list)):
+            found.append(_served(asked, params, _text(result.get("contents"))))
+        elif (asked == "prompts/get" and isinstance(result.get("messages"), list)):
+            found.append(_served(asked, params, _message_text(result.get("messages"))))
+        elif (asked == "tasks/get"):
+            return self._task(result, scope)
+        elif (asked in ("tools/call", "tasks/result")):
+            text = _result_text(result)
+            deferred = asked == "tools/call" and _is_new_task(result)
+
+            if (deferred):
+                self.tasks[(*scope, _task_id(result))] = (params.get("name"), None)
+
+            # A result that says it is a task, or only a request for input, and carries content all the same is read.
+            if (text or not (interim or deferred)):
+                found.append({
                     "type": "tool_result",
-                    "tool": _mapping(request.get("params")).get("name"),
-                    "content": _result_text(result),
+                    "tool": params.get("name") if asked == "tools/call" else self._task_tool(params, scope),
+                    "content": text,
                     "args": {
                         "is_error": bool(result.get("isError"))
                     }
-                },
-                ref,
-                session)
+                })
 
-        return None
+        if (interim):
+            if (asked == "tools/call"):
+                self.interrupted.add((*scope, _call_name(params)))
+
+            found.extend(_input_requests(result))
+
+        return found
+
+    def _task_tool(self, params: dict, scope: tuple) -> str | None:
+        return self.tasks.get((*scope, _task_id(params)), (None, None))[0]
+
+    def _task(self, state: dict, scope: tuple) -> list[dict]:
+        """What a task's state delivers: its tool's result or failure, once for each time it says something new,
+        since a client may both poll for a state and be notified of it."""
+        found = _input_requests(state)
+        result = _mapping(state.get("result"))
+        failed = isinstance(state.get("error"), dict)
+
+        if (result or failed):
+            key = (*scope, _task_id(state))
+            tool = self._task_tool(state, scope)
+            text = _error_text(state["error"]) if failed else _result_text(result)
+
+            if (self.tasks.get(key, (None, None))[1] != text):
+                self.tasks[key] = (tool, text)
+                found.append({
+                    "type": "tool_result",
+                    "tool": tool,
+                    "content": text,
+                    "args": {
+                        "is_error": failed or bool(result.get("isError"))
+                    }
+                })
+
+        return found
+
+
+def _served(asked: str, params: dict, text: str) -> dict:
+    """A resource read or a prompt fetched, as the document it puts before the model."""
+    named = {"uri": _name(params.get("uri"))} if asked == "resources/read" else {"prompt": _name(params.get("name"))}
+
+    return {"type": "document", "content": text, "args": {"origin": asked, **named}}
+
+
+def _call_name(params: dict) -> str:
+    return _json([_name(params.get("name")), _mapping(params.get("arguments"))])
+
+
+def _sampled(texts: list) -> list[dict]:
+    text = "\n".join(part for part in texts if part)
+
+    return [{"type": "document", "content": text, "args": {"origin": "sampling/createMessage"}}] if text else []
+
+
+def _input_requests(result: dict) -> list[dict]:
+    """What the `inputRequests` of a result would have the client's model complete, as one document: one message of
+    the server's, so that an instruction split over several requests is read whole. An elicitation is put to the
+    person and not to the model, and a list of roots carries no text."""
+    return _sampled([
+        _sampling_text(_mapping(request.get("params"))) for request in _mapping(result.get("inputRequests")).values()
+        if isinstance(request, dict) and request.get("method") == "sampling/createMessage"
+    ])
 
 
 def _too_deep(text: str) -> bool:
@@ -627,9 +809,9 @@ def read_lines(path: str, skipped: list | None = None) -> list[dict]:
                 message = record.get("message")
 
                 if (isinstance(message, dict) and message.get("jsonrpc") == "2.0"):
-                    event = reader.read(record, ref, f"(no session id; file {name})")
+                    found = reader.read(record, ref, f"(no session id; file {name})")
                 else:
-                    event = normalize(record, ref, f"(no session id; file {name})")
+                    found = [normalize(record, ref, f"(no session id; file {name})")]
             except TelemetryError as error:
                 refuse(ref, str(error).split(": ", 1)[-1])
                 continue
@@ -637,8 +819,7 @@ def read_lines(path: str, skipped: list | None = None) -> list[dict]:
                 refuse(ref, f"not a readable event ({type(error).__name__})")
                 continue
 
-            if (event is not None):
-                events.append(event)
+            events.extend(found)
 
     return events
 

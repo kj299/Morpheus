@@ -88,7 +88,7 @@ which `hunt.py catalog --markdown` writes from `morpheus.utils.agentic_hunt.cata
 [the telemetry schema](../../.claude/skills/agentic-ai-threat-hunt/references/telemetry-schema.md): agent events
 as JSON lines, MCP JSON-RPC transcripts as a proxy records them, MCP client configurations, agent settings and
 `tasks.json` files that run a command when a session or folder opens, rule, instruction and skill files, and captured `tools/list`, `prompts/list`,
-`resources/list` and `initialize` results.
+`resources/list`, `initialize` and `server/discover` results. MCP revisions up to 2026-07-28 are read.
 
 ## Importing the hunts into your own agentic hunter
 

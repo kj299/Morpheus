@@ -50,10 +50,18 @@ A proxy or client log of MCP traffic is read directly, one message per line:
 `tools/call` requests become `tool_call` events and their responses `tool_result` events (text and structured
 content joined). Everything else a server writes for the model is read too. `tools/list`, `prompts/list` and
 `resources/list` responses (and `resources/templates/list`) become `tool_manifest` events of the surface `tools`,
-`prompts` or `resources`, and the `instructions` of an `initialize` response one of the surface `instructions`.
-`resources/read` and `prompts/get` responses, and the server's own `sampling/createMessage` requests, become
-`document` events whose `args.origin` names the method. Responses are paired with requests by session, server and
-id, and by the shape of the result; two requests that reuse an id are answered in the order they were sent.
+`prompts` or `resources`, and the `instructions` of an `initialize` or `server/discover` response one of the surface
+`instructions`. `resources/read` and `prompts/get` responses, and the server's sampling requests, become `document`
+events whose `args.origin` names the method. The text of an error is read as the result it stands in for.
+
+Protocol revisions up to 2026-07-28 are read, and the tasks extension. In that revision a sampling request comes in
+the `inputRequests` of an interim result, and the client answers by sending its call again, which is not counted as a
+second call. A task's result becomes the `tool_result` of the tool that started it. Responses are paired with
+requests by session, server and id, and by the shape of the result, since client and server may both have a request
+open under one id; two requests that reuse an id are answered in the order they were sent.
+
+That revision also removed protocol sessions and the `Mcp-Session-Id` header. A collector that took `session_id` from
+the header has to set its own, one per agent conversation, or every client in one file is hunted as one session.
 
 ## Other files
 
@@ -73,7 +81,7 @@ id, and by the shape of the result; two requests that reuse an id are answered i
 - None of these files leaves an event when it arrives by `git pull`. `hunt.py audit-pull` reads the two revisions
   of a checkout instead and audits what the update added or changed among them.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
-  as one manifest event per list, and a captured `initialize` result as the server's instructions (the server is
+  as one manifest event per list, and a captured `initialize` or `server/discover` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).
 - A directory is read whole: every `.jsonl`, `.jsonlines`, `.ndjson` and `.json` file under it, in any letter case.
 

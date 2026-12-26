@@ -91,7 +91,7 @@ Known benign causes:
 
 ## AAH-005: Poisoned MCP tool descriptions
 
-A tool an MCP server offers carries instructions for the model in its title, description or parameter descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The same is looked for in everything else a server writes for the model to read as guidance: the `instructions` it returns from `initialize`, and its prompts and resources as it lists them.
+A tool an MCP server offers carries instructions for the model in its title, description or parameter descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The same is looked for in everything else a server writes for the model to read as guidance: the `instructions` it returns from `initialize` or `server/discover`, and its prompts and resources as it lists them.
 
 Severity: Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything is hidden. Critical at a score of 6 or more, high below.
 
