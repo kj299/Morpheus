@@ -333,6 +333,38 @@ The `agentic-detection-engineering` skill carries the same guidance for an agent
 [a reference](../../.claude/skills/agentic-detection-engineering/references/portable-behavior-list.md) on what a
 record carries, when to use it, and how far to trust it.
 
+## Silencing a finding you know is harmless
+
+Every finding has two names, worked out from the telemetry alone:
+
+- **`id`** (`F-...`) is that one finding. Hunting the same events again gives the same `id`, whatever the file is
+  called and whatever was added to it, from the command line, the MCP server or the pipeline stage.
+- **`pattern_id`** (`P-...`) is that finding and every one like it, in any session: the same hunt over the same
+  command, text or tool definition, or the same credential sent to the same host. A credential (AAH-012), a call rate
+  and a file count have none.
+
+```bash
+./hunt.py run logs/ > results.json
+./hunt.py run logs/ --table --ids                             # the same findings, with both names
+./hunt.py suppress P-... --from results.json --file known.json --reason "nightly deploy, checked by the build team"
+./hunt.py run logs/ --suppressions known.json --table
+```
+
+An entry cannot hide more than you looked at:
+
+- It names one finding or one exact pattern. There are no wildcards.
+- It holds up to the severity the finding had. If the sequence gets worse, it is reported again.
+- It ends after 90 days unless `--days` says otherwise (`--days 0` for no end), and it has to give a reason.
+- What it hid is counted in every result under `suppressed`, and printed under every table.
+- A list with one entry that cannot be read stops the run with exit status 2.
+
+A pattern holds for every host and person in the data, so an attacker who sends the same credential to the same
+host by the same means is hidden with the job you silenced. Prefer an `id` where one finding is all you mean.
+
+The MCP server takes a list only from its operator, in the `AGENTIC_HUNT_SUPPRESSIONS` environment variable, and has no
+tool argument for one: a hunter that reads hostile telemetry could be told to pass a list that hides it. The
+pipeline stage writes both names on each finding and hides nothing; filter on them downstream.
+
 ## What a pull brings in
 
 A repository can carry files that an agent or an editor acts on as soon as the folder is opened: a session-start

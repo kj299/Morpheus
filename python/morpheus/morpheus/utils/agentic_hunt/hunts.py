@@ -39,6 +39,7 @@ import urllib.parse
 
 from . import catalog
 from . import commands
+from . import identity
 from . import mcp_audit
 from . import text_indicators
 
@@ -281,12 +282,18 @@ class Finding:
     evidence: list = dataclasses.field(default_factory=list)
     refs: list = dataclasses.field(default_factory=list)
     details: dict = dataclasses.field(default_factory=dict)
+    basis: list = dataclasses.field(default_factory=list)
+    """What the finding was judged on, where its evidence is not all of it. Read by `identity` and never shown."""
+    id: str = ""
+    pattern_id: str = ""
 
     def to_dict(self) -> dict:
         """The finding as it leaves the engine: every string cleaned, whatever telemetry field it came from."""
         hunt = catalog.BY_ID[self.hunt_id]
 
         return {
+            "id": self.id,
+            "pattern_id": self.pattern_id or None,
             "hunt_id": self.hunt_id,
             "severity": self.severity,
             "summary": _clean(self.summary, 300),
@@ -1192,7 +1199,7 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
                         "hosts": [host],
                         "unlisted_hosts": [] if _allowed(host, ctx.egress_allowlist) else [host],
                         "same_command": False
-                    })
+                    }, ["pushed", host])
 
         found.extend(flows.values())
         flowed = {ref for finding in flows.values() for ref in finding.refs}
@@ -1410,7 +1417,7 @@ def hunt_poisoned_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                         "surface": event.get("surface", "tools"),
                         "score": poisoned["score"],
                         "categories": poisoned["categories"]
-                    }))
+                    }, [key[2]]))
 
     return found
 
@@ -1561,6 +1568,8 @@ def audit_configs(configs: list[tuple]) -> list[Finding]:
     found = []
 
     for (name, document) in configs:
+        servers = mcp_audit.servers_in(document)
+
         for item in mcp_audit.audit_config(document):
             found.append(
                 Finding("AAH-008",
@@ -1569,7 +1578,7 @@ def audit_configs(configs: list[tuple]) -> list[Finding]:
                         "",
                         None, [item["detail"]], [name], {
                             "server": item["server"], "check": item["check"]
-                        }))
+                        }, [servers.get(item["server"], document)]))
 
     return found
 
@@ -1581,22 +1590,22 @@ def hunt_agent_credentials(events: list[dict], ctx: HuntContext) -> list[Finding
 
     for event in sorted((event for event in events if event["type"] == "auth"), key=lambda e: e["ts"] or earliest):
         auth = event["auth"]
-        identity = str(auth.get("identity") or auth.get("token_id") or "")
+        holder = str(auth.get("identity") or auth.get("token_id") or "")
 
-        if (not identity or not (event["agent"] or auth.get("identity_type") in ("agent", "service", "workload"))):
+        if (not holder or not (event["agent"] or auth.get("identity_type") in ("agent", "service", "workload"))):
             continue
 
         source = str(auth.get("source_asn") or auth.get("source_ip") or "")
 
-        if (source and known[identity] and source not in known[identity]):
+        if (source and known[holder] and source not in known[holder]):
             found.append(
                 Finding("AAH-009",
                         "high",
-                        f"agent identity {identity} used from new source {source}",
+                        f"agent identity {holder} used from new source {source}",
                         event["session_id"],
-                        _iso(event["ts"]), [f"known sources: {', '.join(sorted(known[identity])[:10])}"],
-                        [event["ref"]], {
-                            "identity": identity, "source": source
+                        _iso(event["ts"]), [f"known sources: {', '.join(sorted(known[holder])[:10])}"], [event["ref"]],
+                        {
+                            "identity": holder, "source": source
                         }))
 
         declared = set(auth.get("declared_scopes") or [])
@@ -1606,15 +1615,15 @@ def hunt_agent_credentials(events: list[dict], ctx: HuntContext) -> list[Finding
             found.append(
                 Finding("AAH-009",
                         "high",
-                        f"agent identity {identity} used scopes beyond its declaration",
+                        f"agent identity {holder} used scopes beyond its declaration",
                         event["session_id"],
                         _iso(event["ts"]),
                         extra, [event["ref"]], {
-                            "identity": identity, "extra_scopes": extra
+                            "identity": holder, "extra_scopes": extra
                         }))
 
         if (source):
-            known[identity].add(source)
+            known[holder].add(source)
 
     return found
 
@@ -1915,6 +1924,7 @@ def run_hunts(events: list[dict],
 
             failures.append((hunt_id, type(error).__name__))
 
+    identity.identify(found, events, command_of)
     floor = catalog.SEVERITIES.index(min_severity)
     kept = [finding for finding in found if catalog.SEVERITIES.index(finding.severity) >= floor]
 
