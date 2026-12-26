@@ -244,9 +244,16 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    Left: a clock first set by a row from the future stays there. A replay that reaches back past the sessions held is
    hunted as new. A session's own events are still walked once a batch, up to the 5,000 it keeps.
 
-4. **Converters and usability.** There is no converter from any agent product's transcript format or from an EDR
-   export, so every hunter writes one. Findings have no stable identifier and there is no way to suppress a known
-   benign one.
+4. **Converters and usability.** Half done on 2026-12-26: Claude Code and Codex CLI session logs, and endpoint
+   events from Microsoft Defender XDR and in the Elastic Common Schema, are read as they are. The Claude Code reader
+   was run on the logs of the session that wrote this package, 4,092 events. Its credential and injected-action
+   findings were the package's own test commands, two deleted branches were deleted, and the 14 redefined tools
+   belonged to servers that did change over a month. The other three
+   were written from the published source or schema and run only on the examples in `fixtures/exports/`, so the
+   first real export may show something they do not read; it is counted in `coverage.not_hunted`, by kind. Not read:
+   Gemini CLI, Cursor and Copilot logs, CrowdStrike exports, a model's reasoning, and an agent started from a program
+   the hunts do not know by name. Still owed: findings have no stable identifier, and there is no way to suppress a
+   known benign one.
 5. **SIEM ports generated from the engine.** The SPL, KQL and Sigma ports match command lines as text and have
    drifted. They should be generated from the same tables the engine uses, and tested against the corpus.
 6. **Catalog names.** Done on 2026-12-20 for ATLAS, against data release 2026.11: `AML.T0057` had been withdrawn

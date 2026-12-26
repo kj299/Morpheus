@@ -29,7 +29,8 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
   agent configuration unless they ask you to.
 - A hunt that finds nothing over data that lacks the event types it needs has tested nothing. Say which hunts could
   not run, every time. The same goes for what was not read: `coverage.skipped` (lines and files that could not be
-  read), `coverage.failed_hunts` (hunts that did not complete) and `truncated` (findings left out of a result)
+  read), `coverage.not_hunted` (what was read and gave the hunts nothing), `coverage.failed_hunts` (hunts that did
+  not complete) and `truncated` (findings left out of a result)
   each belong in the report whenever they are not zero, empty or false.
 
 ## Workflow
@@ -40,9 +41,11 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
 2. **Check coverage.** Run `summarize_telemetry` (or `hunt.py summarize <files or directories>`). Compare `by_type`
    with each hunt's `data` from `list_hunts`; report the hunts the data cannot support before running anything, and
    how many events have no time (the `untimed` count) or no session id (`without_session_id`), since sequence hunts are
-   weaker over those. Data in another shape (an agent product's own transcript format, an EDR export) has to be
-   mapped onto [the telemetry schema](references/telemetry-schema.md) first; write the mapping as a small script
-   rather than editing the data by hand. There is no converter for any product's format yet.
+   weaker over those. Claude Code and Codex CLI session logs, and process, network and file events exported from
+   Microsoft Defender XDR or in the Elastic Common Schema, are read as they are; `not_hunted` in the coverage says
+   which of their lines held nothing for a hunt, and how many endpoint events belonged to no agent's process tree.
+   Data in any other shape has to be mapped onto [the telemetry schema](references/telemetry-schema.md) first; write
+   the mapping as a small script rather than editing the data by hand.
 3. **Run the hunts.** `run_hunts` with files or directories (or `hunt.py run <paths> --table`, then without
    `--table` for the JSON). The MCP tool returns the 50 most severe findings unless given a `limit`; read `total`
    and `truncated` before concluding anything from the list. Narrow with `hunt_ids` / `--hunt` and

@@ -1,8 +1,9 @@
 # Agent telemetry schema
 
 The hunts in `examples/agentic_ai_hunting` read JSON lines, one event per line, in this shape. Every field is
-optional except `type`; a hunt uses the fields its catalog entry names and ignores the rest. Map other sources onto
-it with a small script.
+optional except `type`; a hunt uses the fields its catalog entry names and ignores the rest. The session logs and
+endpoint exports named [below](#session-logs-and-endpoint-exports) are read as they are. Map any other source onto
+the schema with a small script.
 
 A line the reader cannot use (not JSON, not an object, no known `type`, nested past 64 levels, longer than 8 MB) is
 skipped and counted, and the rest of the file is still read. `coverage.skipped` in every result is that count and
@@ -63,6 +64,26 @@ open under one id; two requests that reuse an id are answered in the order they 
 That revision also removed protocol sessions and the `Mcp-Session-Id` header. A collector that took `session_id` from
 the header has to set its own, one per agent conversation, or every client in one file is hunted as one session.
 
+## Session logs and endpoint exports
+
+| Source | Files | What is read |
+| --- | --- | --- |
+| Claude Code | `.jsonl` under `~/.claude/projects/` | Messages, tool calls and results, and what the product puts beside them: attached files, instruction files, hook output, skills, MCP server instructions and MCP tool definitions |
+| Codex CLI | `rollout-*.jsonl` under `~/.codex/sessions/` | Messages, function, shell, patch and web search calls, and their output |
+| Microsoft Defender XDR | `DeviceProcessEvents`, `DeviceNetworkEvents` and `DeviceFileEvents` rows: the portal's CSV, an API response, or JSON lines. Microsoft Sentinel's copies of the tables too | Processes created, outbound connections, files created, changed, renamed and deleted |
+| Elastic Common Schema | JSON lines, search hits, or CSV with dotted column names | The same, and file reads where the source records them |
+
+- **Only what the person typed is a `prompt`.** Both agent products send a model instruction files, hook output and
+  notices under the person's role. Those become `document`, and what a model wrote to a subagent `model_output`.
+- **An endpoint export is cut down to the agents.** Each event is followed up its process tree, through every row of
+  every file given, and kept when an agent is at or above it. Export the process events with the others, since a
+  connection's own row names only its parent and grandparent. The session is the outermost agent's process. An
+  agent the hunts do not know by its program name is left out with everything it did.
+- **What was read and not used is counted** by kind in `coverage.not_hunted`: a model's reasoning, bookkeeping lines,
+  and endpoint events that belong to no agent. A kind added by a later version of a product shows up there.
+- Defender does not record file reads, so a credential read shows only in a command line.
+- A Claude Code tool result too long for the log is cut short there, as the model saw it.
+
 ## Other files
 
 - An MCP client configuration is audited by AAH-008, in any of the layouts clients use: top-level `mcpServers`
@@ -87,10 +108,10 @@ the header has to set its own, one per agent conversation, or every client in on
 
 ## Mapping hints
 
-- **Agent session logs** (transcripts an agent product writes): user turns are `prompt`, assistant text is
+- **Session logs of other agents**: user turns are `prompt`, assistant text is
   `model_output`, each tool invocation is a `tool_call` with its input as `args`, and its output a `tool_result`.
   Keep the user turns: AAH-002 reads them to tell a destination the person asked for from one a page asked for.
-- **EDR process events**: `process` with `image`, `cmdline` and `parent_image`; keep the session id if the agent
+- **Process events of other EDR tools**: `process` with `image`, `cmdline` and `parent_image`; keep the session id if the agent
   sets one in the environment, otherwise use the agent process id plus host.
 - **Proxy or firewall logs** from developer machines: `network`, attributed by process where the source allows.
 - **Identity provider or cloud audit logs** for agent tokens: `auth`, with `declared_scopes` from the token's
