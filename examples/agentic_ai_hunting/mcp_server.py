@@ -25,6 +25,9 @@ It reads only files under the directories in `AGENTIC_HUNT_ROOTS` (separated by 
 directory when unset), resolved through symbolic links, so a prompt-injected client cannot point it at `~/.ssh`.
 It never returns a file's content: only findings, whose quotes are defanged and whose credentials are redacted.
 
+Findings the operator knows to be harmless are left out when `AGENTIC_HUNT_SUPPRESSIONS` names a list of them, and
+counted in every result. No tool takes such a list: a client that reads hostile telemetry could be told to pass one.
+
 What a client sends is checked against each tool's input schema before anything is read, and what the server
 returns is bounded: `run_hunts` gives the `limit` most severe findings (50 unless asked) and says how many there
 were, so one noisy file cannot fill the calling model's context. A request line the server cannot read gets an
@@ -44,6 +47,7 @@ import traceback
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "python", "morpheus"))
 
 from morpheus.utils.agentic_hunt import catalog  # noqa: E402  pylint: disable=wrong-import-position
+from morpheus.utils.agentic_hunt import identity  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import inputs  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import service  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import text_indicators  # noqa: E402  pylint: disable=wrong-import-position
@@ -310,6 +314,13 @@ def resolve(path: str, directories: bool = False) -> list[str]:
     raise ToolError(f"{shown} is not a file" + (" or a directory" if directories else ""))
 
 
+def suppressions() -> list | None:
+    """The operator's list of findings known to be harmless, read each time so that an entry added is heeded."""
+    path = os.environ.get("AGENTIC_HUNT_SUPPRESSIONS")
+
+    return identity.load(path) if path else None
+
+
 def _one(path: str) -> str:
     return resolve(path)[0]
 
@@ -324,13 +335,15 @@ def _bounded(arguments: dict, resolved: list[str], baseline: str | None) -> dict
                           distinct_files=arguments.get("distinct_files"),
                           injection_threshold=arguments.get("injection_threshold"))
     limit = arguments.get("limit") or DEFAULT_LIMIT
+    known = suppressions()
 
     while (True):
         result = service.run(resolved,
                              arguments.get("hunt_ids"),
                              ctx=ctx,
                              min_severity=arguments.get("min_severity") or "info",
-                             limit=limit)
+                             limit=limit,
+                             suppressions=known)
 
         if (limit <= 1 or len(json.dumps(result)) <= MAX_RESULT):
             return result
@@ -359,7 +372,7 @@ def call_tool(name: str, arguments: dict) -> dict:
     baseline = _one(arguments["baseline_path"]) if arguments.get("baseline_path") else None
 
     if (name == "audit_mcp_config"):
-        return service.audit_config(_one(arguments["path"]), baseline, limit=MAX_LIMIT)
+        return service.audit_config(_one(arguments["path"]), baseline, limit=MAX_LIMIT, suppressions=suppressions())
 
     resolved = [found for path in arguments["paths"] for found in resolve(path, directories=True)]
 

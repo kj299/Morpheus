@@ -151,6 +151,8 @@ def test_a_stream_finds_what_the_engine_finds_whole(size: int):
 
     assert len(expected) > 10
     assert _settled(found) == _settled(expected)
+    # And under the same names, so a finding of the stream can be looked up in, or silenced from, a file.
+    assert {finding["id"] for finding in found} == {finding["id"] for finding in expected}
 
 
 @pytest.mark.parametrize("size", [100, 1])

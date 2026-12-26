@@ -28,6 +28,7 @@ import subprocess
 from . import catalog
 from . import events
 from . import hunts
+from . import identity
 from . import inputs
 from . import mcp_audit
 from . import text_indicators
@@ -100,8 +101,14 @@ def run(paths: list[str],
         ctx: hunts.HuntContext | None = None,
         min_severity: str = "info",
         strict: bool = False,
-        limit: int | None = None) -> dict:
-    """The findings of the chosen hunts over the given files, with what the files covered and what was skipped."""
+        limit: int | None = None,
+        suppressions: list | None = None) -> dict:
+    """
+    The findings of the chosen hunts over the given files, with what the files covered and what was skipped.
+
+    `suppressions` are the entries of a list of findings known to be harmless, from `identity.load`. The findings
+    they hide are left out of `findings`, `total` and `counts`, and counted in `suppressed`.
+    """
     unread = collections.Counter()
     (found_events, configs, skipped) = inputs.load(paths, strict, unread)
     failed = []
@@ -115,6 +122,7 @@ def run(paths: list[str],
     if (failed and strict):
         raise RuntimeError(f"hunt(s) did not complete: {', '.join(hunt_id for (hunt_id, _) in failed)}")
 
+    (findings, suppressed) = identity.apply(findings, suppressions or [])
     by_severity = {}
 
     for finding in findings:
@@ -137,16 +145,21 @@ def run(paths: list[str],
         "total": len(findings),
         "truncated": len(shown) < len(findings),
         "coverage": coverage,
+        "suppressed": suppressed,
         "counts": by_severity,
         "findings": [finding.to_dict() for finding in shown]
     }
 
 
-def audit_config(path: str, baseline_path: str | None = None, limit: int | None = None) -> dict:
+def audit_config(path: str,
+                 baseline_path: str | None = None,
+                 limit: int | None = None,
+                 suppressions: list | None = None) -> dict:
     """AAH-005 to AAH-008 over one configuration or tool manifest file."""
     return run([path], ["AAH-005", "AAH-006", "AAH-007", "AAH-008"],
                ctx=context(baseline_path=baseline_path),
-               limit=limit)
+               limit=limit,
+               suppressions=suppressions)
 
 
 MAX_CARRIER_BYTES = 1024 * 1024
@@ -249,7 +262,9 @@ def audit_update(repo: str, old: str = "ORIG_HEAD", new: str = "HEAD", limit: in
     """
     carriers = changed_carriers(repo, old, new)
     configs = [(path, mcp_audit.carrier_document(path, text, change)) for (path, change, text) in carriers]
-    findings = sorted(hunts.audit_configs(configs),
+    found = hunts.audit_configs(configs)
+    identity.identify(found, [], hunts.command_of)
+    findings = sorted(found,
                       key=lambda finding: (-catalog.SEVERITIES.index(finding.severity), finding.refs, finding.summary))
     by_severity = {}
 

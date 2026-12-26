@@ -24,6 +24,9 @@ Hunt agent telemetry for malicious agentic AI behavior from the command line.
     ./hunt.py audit-config ~/.cursor/mcp.json                              # MCP configuration and tool checks
     ./hunt.py scan-text --file suspicious_issue.md                         # injection indicators in one text
     ./hunt.py baseline approved_tools.json > tool_baseline.json            # for AAH-007 later
+    ./hunt.py run logs/ > results.json                                     # then silence one that is harmless:
+    ./hunt.py suppress P-... --from results.json --file known.json --reason "nightly deploy"
+    ./hunt.py run logs/ --suppressions known.json --table
     ./hunt.py catalog --markdown
 
 Needs only the Python standard library. Exit status: 0 with no findings at or above `--fail-on` (default
@@ -43,11 +46,28 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "python", "morpheus"))
 
 from morpheus.utils.agentic_hunt import catalog  # noqa: E402  pylint: disable=wrong-import-position
+from morpheus.utils.agentic_hunt import identity  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import service  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import text_indicators  # noqa: E402  pylint: disable=wrong-import-position
 
 
-def table(result: dict) -> str:
+def suppressed_lines(suppressed: dict) -> list[str]:
+    """What a list of suppressions did, so that a result it shortened never reads as a clean one."""
+    lines = []
+
+    if (suppressed["total"]):
+        counts = ", ".join(f"{suppressed['counts'][severity]} {severity}" for severity in reversed(catalog.SEVERITIES)
+                           if severity in suppressed["counts"])
+        lines.append(f"{suppressed['total']} finding(s) hidden by suppressions ({counts})")
+
+    for (key, why) in (("outgrown", "above the severity its entry holds to"), ("ended", "its entry has ended")):
+        if (suppressed[key]):
+            lines.append(f"reported again, {why}: {', '.join(suppressed[key])}")
+
+    return lines
+
+
+def table(result: dict, ids: bool = False) -> str:
     """Findings as aligned text for a terminal. Every cell is already cleaned of control characters."""
     rows = [("SEVERITY", "HUNT", "SESSION", "TIME", "SUMMARY")]
 
@@ -60,9 +80,18 @@ def table(result: dict) -> str:
 
     widths = [max(len(row[column]) for row in rows) for column in range(4)]
     lines = ["  ".join(cell.ljust(width) for (cell, width) in zip(row[:4], widths)) + "  " + row[4] for row in rows]
+
+    if (ids):
+        named = [
+            f"\n          {finding['id']}  {finding['pattern_id'] or ''}".rstrip() for finding in result["findings"]
+        ]
+        lines = [line + name for (line, name) in zip(lines, ["", *named])]
+
     coverage = result["coverage"]
     lines.append(f"\n{result['total']} finding(s) over {coverage['events']} event(s), "
                  f"{coverage['sessions']} session(s), {coverage['configs']} configuration(s)")
+
+    lines.extend(suppressed_lines(result["suppressed"]))
 
     if (result["truncated"]):
         lines.append(f"showing the first {len(result['findings'])}; raise --limit to see the rest")
@@ -116,6 +145,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     run.add_argument("--limit", type=int, help="the most findings to print; all of them by default")
     run.add_argument("--strict", action="store_true", help="exit 2 if any line or file could not be read")
     run.add_argument("--table", action="store_true", help="print a table rather than JSON")
+    run.add_argument("--ids", action="store_true", help="with --table, each finding's id and pattern id")
+    run.add_argument("--suppressions", help="a file of findings known to be harmless, as the suppress command writes")
 
     audit = commands.add_parser(
         "audit-config",
@@ -123,6 +154,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "file, or a tool manifest")
     audit.add_argument("path")
     audit.add_argument("--baseline", dest="baseline_path")
+    audit.add_argument("--suppressions", help="a file of findings known to be harmless")
+    audit.add_argument("--ids", action="store_true", help="with --table, each finding's id and pattern id")
     audit.add_argument("--fail-on", default="high", choices=catalog.SEVERITIES)
     audit.add_argument("--table", action="store_true")
 
@@ -139,6 +172,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                       action="store_true",
                       help="write post-merge, post-checkout and post-rewrite hooks into the checkout that run this "
                       "audit after every update, and exit")
+
+    suppress = commands.add_parser(
+        "suppress",
+        help="record that a finding is harmless, by its id (that one) or its pattern id (every one like it)")
+    suppress.add_argument("name", help="the finding's id (F-...) or pattern_id (P-...)")
+    suppress.add_argument("--from", dest="results", required=True, help="the JSON a run printed, holding the finding")
+    suppress.add_argument("--file", required=True, help="the list to add it to; made if it is not there")
+    suppress.add_argument("--reason", required=True, help="why it is harmless, for whoever reads the list next")
+    suppress.add_argument("--days", type=int, default=90, help="how long the entry holds (90); 0 for no end")
 
     scan = commands.add_parser("scan-text", help="score one text for injection indicators and credentials")
     source = scan.add_mutually_exclusive_group(required=True)
@@ -227,6 +269,8 @@ def _failed(result: dict, fail_on: str) -> bool:
 
 def dispatch(args: argparse.Namespace) -> int:
     if (args.command in ("run", "audit-config")):
+        suppressions = identity.load(args.suppressions) if args.suppressions else None
+
         if (args.command == "run"):
             ctx = service.context(window_seconds=args.window_seconds,
                                   allow_hosts=args.allow_hosts,
@@ -240,11 +284,12 @@ def dispatch(args: argparse.Namespace) -> int:
                                  ctx=ctx,
                                  min_severity=args.min_severity,
                                  strict=args.strict,
-                                 limit=args.limit)
+                                 limit=args.limit,
+                                 suppressions=suppressions)
         else:
-            result = service.audit_config(args.path, args.baseline_path)
+            result = service.audit_config(args.path, args.baseline_path, suppressions=suppressions)
 
-        print(table(result) if args.table else json.dumps(result, indent=2))
+        print(table(result, args.ids) if args.table else json.dumps(result, indent=2))
         warn_skipped(result["coverage"])
 
         if (_failed(result, args.fail_on)):
@@ -252,6 +297,18 @@ def dispatch(args: argparse.Namespace) -> int:
 
         # A hunt that did not finish is not a clean result, whatever the other hunts found.
         return 2 if result["coverage"].get("failed_hunts") else 0
+
+    if (args.command == "suppress"):
+        if (args.days < 0):
+            raise ValueError("--days must be 0 or more")
+
+        with open(args.results, encoding="utf-8-sig") as handle:
+            entry = identity.add(args.file, args.name, args.reason, json.load(handle), args.days)
+
+        print(f"{args.file}: {entry['id']} is hidden up to {entry['up_to']}, "
+              f"{'until ' + entry['until'] if entry['until'] else 'with no end'}")
+
+        return 0
 
     if (args.command == "audit-pull"):
         if (args.install_hooks):
