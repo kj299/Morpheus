@@ -146,6 +146,7 @@ UNMARKED=(
     tests/morpheus/determinism/test_agentic_hunt.py
     tests/morpheus/determinism/test_agentic_hunt_corpus.py
     tests/morpheus/determinism/test_agentic_hunt_mcp_server.py
+    tests/morpheus/determinism/test_agentic_hunt_sources.py
     tests/morpheus/determinism/test_clock_skew_experiment.py
     tests/morpheus/determinism/test_container_build.py
     tests/morpheus/determinism/test_cpu_lock.py

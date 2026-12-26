@@ -18,6 +18,8 @@ Hunt agent telemetry for malicious agentic AI behavior from the command line.
 
     ./hunt.py run fixtures/sessions/ fixtures/mcp/                         # every hunt, findings as JSON
     ./hunt.py run --hunt AAH-003 --min-severity high --table telemetry.jsonl
+    ./hunt.py run ~/.claude/projects ~/.codex/sessions --table             # the session logs agents keep
+    ./hunt.py run defender_export.csv --table                              # an EDR export
     ./hunt.py run --allow-host artifacts.example.com --window 900 --table logs/
     ./hunt.py audit-config ~/.cursor/mcp.json                              # MCP configuration and tool checks
     ./hunt.py scan-text --file suspicious_issue.md                         # injection indicators in one text
@@ -64,6 +66,11 @@ def table(result: dict) -> str:
 
     if (result["truncated"]):
         lines.append(f"showing the first {len(result['findings'])}; raise --limit to see the rest")
+
+    if (coverage["not_hunted"]):
+        kinds = list(coverage["not_hunted"].items())
+        more = f"; and {len(kinds) - 3} more kind(s)" if len(kinds) > 3 else ""
+        lines.append("read and not hunted: " + "; ".join(f"{count} x {kind}" for (kind, count) in kinds[:3]) + more)
 
     if (coverage["missing_types"]):
         lines.append(f"no {', '.join(coverage['missing_types'])} events: hunts that need them saw nothing")

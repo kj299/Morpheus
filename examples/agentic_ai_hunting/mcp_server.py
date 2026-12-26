@@ -70,9 +70,11 @@ PATHS = {
     },
     "minItems": 1,
     "maxItems": 200,
-    "description": "Files, or directories to read every telemetry file under: JSON-lines agent events or MCP "
-                   "transcripts, MCP configurations, tool manifests. Relative paths resolve against the first "
-                   "allowed root."
+    "description":
+        "Files, or directories to read every telemetry file under: JSON-lines agent events or MCP "
+        "transcripts, Claude Code or Codex CLI session logs, endpoint exports from Defender XDR or in "
+        "the Elastic Common Schema, MCP configurations, tool manifests. Relative paths resolve against the first "
+        "allowed root."
 }
 HUNT_IDS = {
     "type": "array",

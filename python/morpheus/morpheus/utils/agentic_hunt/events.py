@@ -28,6 +28,9 @@ Two inputs are read, one JSON object per line:
   `inputRequests`, become documents. An error's text is the result it stands in for. Protocol revisions up to
   2026-07-28 are read, and the tasks extension.
 
+The session logs of agent products and the exports of endpoint tools are read into the same shape by `transcripts`
+and `endpoint`, which `inputs` hands their lines to.
+
 A file whose top level is a JSON object holding `mcpServers` is an MCP client configuration; `mcp_audit` reads those.
 
 Real telemetry is untidy, and the reader is built for that. A value of the wrong type is coerced or dropped, a time
@@ -768,7 +771,7 @@ def _too_deep(text: str) -> bool:
     return False
 
 
-def read_lines(path: str, skipped: list | None = None) -> list[dict]:
+def read_lines(path: str, skipped: list | None = None, other=None) -> list[dict]:
     """
     The events in one JSON-lines file, of either kind, in file order.
 
@@ -779,6 +782,9 @@ def read_lines(path: str, skipped: list | None = None) -> list[dict]:
     skipped : list, optional
         Receives `(ref, reason)` for every line that could not be read as an event. Without it, the first such line
         raises `TelemetryError`, which is the strict reading.
+    other : callable, optional
+        Reads a line that is of neither kind, given the object, its ref and the session to give an event without one.
+        It returns the line's events, or `None` for a line it does not know either.
     """
     events = []
     reader = _TranscriptReader()
@@ -812,11 +818,16 @@ def read_lines(path: str, skipped: list | None = None) -> list[dict]:
                     raise TelemetryError(f"{ref}: a line must be a JSON object")
 
                 message = record.get("message")
+                session = f"(no session id; file {name})"
+                found = None
 
                 if (isinstance(message, dict) and message.get("jsonrpc") == "2.0"):
-                    found = reader.read(record, ref, f"(no session id; file {name})")
-                else:
-                    found = [normalize(record, ref, f"(no session id; file {name})")]
+                    found = reader.read(record, ref, session)
+                elif (other is not None and record.get("type") not in EVENT_TYPES):
+                    found = other(record, ref, session)
+
+                if (found is None):
+                    found = [normalize(record, ref, session)]
             except TelemetryError as error:
                 refuse(ref, str(error).split(": ", 1)[-1])
                 continue

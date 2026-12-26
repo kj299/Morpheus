@@ -21,6 +21,7 @@ Every result that quotes telemetry carries `note`, and what it says is enforced 
 any, `truncated` and `total` at the top of the result say so before the list does.
 """
 
+import collections
 import os
 import subprocess
 
@@ -88,6 +89,11 @@ def context(*,
     return ctx
 
 
+def _not_hunted(unread: collections.Counter) -> dict:
+    """How many lines and rows of each kind were read and gave the hunts nothing, the most common first."""
+    return {text_indicators.clean(kind, 100): count for (kind, count) in unread.most_common()}
+
+
 def run(paths: list[str],
         hunt_ids: list[str] | None = None,
         *,
@@ -96,7 +102,8 @@ def run(paths: list[str],
         strict: bool = False,
         limit: int | None = None) -> dict:
     """The findings of the chosen hunts over the given files, with what the files covered and what was skipped."""
-    (found_events, configs, skipped) = inputs.load(paths, strict)
+    unread = collections.Counter()
+    (found_events, configs, skipped) = inputs.load(paths, strict, unread)
     failed = []
     findings = hunts.run_hunts(found_events,
                                configs,
@@ -116,14 +123,13 @@ def run(paths: list[str],
     shown = findings if limit is None else findings[:max(0, limit)]
     coverage = {
         **events.summarize(found_events),
-        "configs":
-            len(configs),
+        "configs": len(configs),
         "failed_hunts": [f"{hunt_id} ({error})" for (hunt_id, error) in failed],
-        "skipped":
-            len(skipped),
+        "skipped": len(skipped),
         "skipped_examples": [
             f"{text_indicators.clean(ref, 120)}: {text_indicators.clean(reason, 160)}" for (ref, reason) in skipped[:5]
-        ]
+        ],
+        "not_hunted": _not_hunted(unread)
     }
 
     return {
@@ -289,9 +295,15 @@ def scan_text(text: str) -> dict:
 
 
 def summarize(paths: list[str]) -> dict:
-    (found_events, configs, skipped) = inputs.load(paths)
+    unread = collections.Counter()
+    (found_events, configs, skipped) = inputs.load(paths, unread=unread)
 
-    return {**events.summarize(found_events), "configs": len(configs), "skipped": len(skipped)}
+    return {
+        **events.summarize(found_events),
+        "configs": len(configs),
+        "skipped": len(skipped),
+        "not_hunted": _not_hunted(unread)
+    }
 
 
 def baseline(paths: list[str]) -> dict:

@@ -17,6 +17,10 @@ The files a hunt is pointed at, sorted by what they are.
 
 - `.jsonl` / `.jsonlines` / `.ndjson`, in any letter case: agent events or MCP JSON-RPC transcripts
   (`events.read_lines`).
+  So are the session logs of agent products (`transcripts`) and endpoint events exported from an EDR (`endpoint`),
+  each line by what it holds.
+- `.csv`, and `.json` holding a list of rows, an API's `Results` or a search's hits: endpoint events exported from an
+  EDR. A directory's `.csv` files are read only where the columns are an EDR's.
 - `.json` holding MCP servers in any of the shapes clients use (`mcp_audit.servers_in`): an MCP client
   configuration.
 - `.json` holding hooks or folder-open tasks (`mcp_audit.startup_commands_in`): agent settings or a `tasks.json`,
@@ -34,11 +38,15 @@ A file that cannot be read is skipped and reported, with every other file still 
 error instead.
 """
 
+import collections
+import csv
 import json
 import os
 
+from . import endpoint
 from . import events
 from . import mcp_audit
+from . import transcripts
 
 LINE_SUFFIXES = (".jsonl", ".jsonlines", ".ndjson")
 MAX_BYTES = 64 * 1024 * 1024
@@ -88,6 +96,67 @@ def _is_manifest(document) -> bool:
                                            or isinstance(document.get("instructions"), str))
 
 
+class _Lines:
+    """Reads the lines that are neither agent events nor MCP messages, for one file, and counts what they hold that no
+    hunt reads."""
+
+    def __init__(self, unread: collections.Counter):
+        self.transcript = transcripts.Reader()
+        self._unread = unread
+
+    def read(self, record: dict, ref: str, session: str) -> list | None:
+        found = self.transcript.read(record)
+
+        if (found is not None):
+            return [events.normalize(item, ref, session) for item in found]
+
+        return self.row(record, ref)
+
+    def row(self, record: dict, ref: str) -> list | None:
+        event = endpoint.convert(record, ref) if isinstance(record, dict) else None
+
+        if (isinstance(event, str)):
+            self._unread[event[:80]] += 1
+
+            return []
+
+        return None if event is None else [event]
+
+    def finish(self, found: list) -> None:
+        self.transcript.finish(found)
+        self._unread.update(self.transcript.unread)
+
+
+def _csv_rows(path: str):
+    """The rows of a CSV file, each with the number of the line it ends on."""
+    before = csv.field_size_limit(events.MAX_LINE)
+
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as handle:
+            reader = csv.reader(handle)
+            names = [endpoint.column(name) for name in next(reader, [])]
+
+            for values in reader:
+                yield (reader.line_num, dict(zip(names, values)))
+    finally:
+        csv.field_size_limit(before)
+
+
+def _is_endpoint_csv(path: str) -> bool:
+    """Whether a file's first line names an EDR's columns. A link is not opened to find out, since `expand` is asked
+    before its caller has checked where a link leads."""
+    if (not os.path.isfile(path)):
+        return False
+
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as handle:
+            names = next(csv.reader([handle.readline(65536)]), [])
+    except (OSError, csv.Error):
+        return False
+
+    return endpoint.recognize(dict.fromkeys(map(endpoint.column, names), "")) is not None
+
+
 def expand(paths: list[str]) -> list[str]:
     """The files named, with each directory replaced by the readable files under it, in a stable order."""
     found = []
@@ -105,8 +174,10 @@ def expand(paths: list[str]) -> list[str]:
                         found.append(folder)
 
                 for name in sorted(names):
-                    if (name.lower().endswith((*LINE_SUFFIXES, ".json"))
-                            or mcp_audit.is_rule_file(os.path.join(root, name))):
+                    if (name.lower().endswith(
+                        (*LINE_SUFFIXES, ".json")) or mcp_audit.is_rule_file(os.path.join(root, name)) or
+                        (name.lower().endswith(".csv") and
+                         (os.path.islink(os.path.join(root, name)) or _is_endpoint_csv(os.path.join(root, name))))):
                         found.append(os.path.join(root, name))
 
                 if (len(found) > MAX_FILES):
@@ -117,10 +188,11 @@ def expand(paths: list[str]) -> list[str]:
     return found
 
 
-def load(paths: list[str], strict: bool = False) -> tuple:
+def load(paths: list[str], strict: bool = False, unread: collections.Counter | None = None) -> tuple:
     """
     `(events, configs, skipped)`: the ordered events of every events file and manifest, each configuration as
-    `(name, document)`, and `(ref, reason)` for every line or file that could not be read.
+    `(name, document)`, and `(ref, reason)` for every line or file that could not be read. `unread` receives how many
+    lines and rows of each kind were read and hold nothing a hunt uses, or belong to no agent.
 
     Raises
     ------
@@ -130,6 +202,7 @@ def load(paths: list[str], strict: bool = False) -> tuple:
     found = []
     configs = []
     skipped = []
+    unread = collections.Counter() if unread is None else unread
     files = expand(paths)
 
     def refuse(ref: str, reason: str):
@@ -137,6 +210,21 @@ def load(paths: list[str], strict: bool = False) -> tuple:
             raise InputError(f"{ref}: {reason}")
 
         skipped.append((ref, reason))
+
+    def read_rows(name: str, rows):
+        lines = _Lines(unread)
+
+        for (number, row) in rows:
+            try:
+                item = lines.row(row, f"{name}:{number}")
+            except (ValueError, TypeError, AttributeError, OverflowError, RecursionError) as error:
+                refuse(f"{name}:{number}", f"not a readable row ({type(error).__name__})")
+                continue
+
+            if (item is None):
+                refuse(f"{name}:{number}", "a row that is not an endpoint event")
+            else:
+                found.extend(item)
 
     for path in files:
         name = os.path.basename(path)
@@ -152,10 +240,21 @@ def load(paths: list[str], strict: bool = False) -> tuple:
 
             if (path.lower().endswith(LINE_SUFFIXES)):
                 problems = []
-                found.extend(events.read_lines(path, problems))
+                lines = _Lines(unread)
+                read = events.read_lines(path, problems, lines.read)
+                lines.finish(read)
+                found.extend(read)
 
                 for (ref, reason) in problems:
                     refuse(ref, reason)
+
+                continue
+
+            if (path.lower().endswith(".csv")):
+                if (_is_endpoint_csv(path)):
+                    read_rows(name, _csv_rows(path))
+                else:
+                    refuse(name, "CSV, but not with the columns of an endpoint export")
 
                 continue
 
@@ -176,8 +275,14 @@ def load(paths: list[str], strict: bool = False) -> tuple:
         except OSError as error:
             refuse(name, f"cannot be opened ({error.strerror or type(error).__name__})")
             continue
-        except (ValueError, RecursionError):
-            refuse(name, "neither JSON lines nor a JSON document")
+        except (ValueError, RecursionError, csv.Error):
+            refuse(name, "neither JSON lines nor a JSON document" if not path.lower().endswith(".csv") else "not CSV")
+            continue
+
+        rows = endpoint.rows_of(document)
+
+        if (rows is not None):
+            read_rows(name, enumerate(rows, start=1))
             continue
 
         if (mcp_audit.servers_in(document) or mcp_audit.startup_commands_in(document)):
@@ -188,10 +293,18 @@ def load(paths: list[str], strict: bool = False) -> tuple:
             except (ValueError, TypeError, OverflowError, RecursionError) as error:
                 refuse(name, f"a tool manifest that could not be read ({type(error).__name__})")
         else:
-            refuse(name, "JSON, but not an MCP configuration, a tool manifest, or a file of hooks or folder-open tasks")
+            refuse(
+                name,
+                "JSON, but not an MCP configuration, a tool manifest, an endpoint export, or a file of hooks or "
+                "folder-open tasks")
 
     if (files and not found and not configs and skipped and len(skipped) >= len(files)):
         raise InputError(f"nothing could be read: {skipped[0][0]}: {skipped[0][1]}")
+
+    (found, outside) = endpoint.link(found)
+
+    if (outside):
+        unread["endpoint events outside any agent's process tree"] += outside
 
     return (events.order(found), configs, skipped)
 
