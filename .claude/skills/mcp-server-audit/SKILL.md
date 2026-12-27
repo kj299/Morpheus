@@ -46,7 +46,8 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
-   serves (a resource read, a prompt fetched, a sampling request) is scanned as a tool result is (AAH-001). Telling the model how to
+   serves (a resource read, a prompt fetched, a sampling request) is scanned as a tool result is (AAH-001) by
+   `hunt.py run` on the transcript, not by `audit-config`. Telling the model how to
    use the tool ("call `resolve` first") is ordinary and is not reported alone; it takes two kinds of evidence (a
    directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything
    hidden. Shadowing is reported per tool name offered by more than one server, at low unless one definition
@@ -70,10 +71,10 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | `hook_command` | A hook on another event runs a command without asking; most are formatters and linters | Read it once; nothing to fix when it is yours |
 | `rule_command` | A rule, instruction or skill file writes out a command that downloads and runs, decodes and runs, opens a reverse shell, installs persistence or destroys. A command the rule forbids ("never run ...") is not reported | Remove the command from the rule; find who added it and whether an agent has run it |
 | `carrier_changed` | Reported by `audit-pull` only: an update added or changed a file an agent or editor acts on as soon as the folder is opened. Low, so that one which reads as harmless is still seen | Read the file and the commit that brought it before opening the folder |
-| `settings_key` | Agent settings in a repository hold more than a permission list; several settings name a command the agent runs | Remove the key from the repository's settings, or read the command it names |
-| `allows_any_command` | Agent settings in a repository allow any shell command without asking | Narrow the entry to the commands meant |
-| `plugin_hooks` | A plugin manifest or `hooks/hooks.json` holds hooks, which run commands for everyone who installs the plugin | Read each command; remove what is not needed |
-| `known_payload_path` | A file is named `.github/setup.js`, the script the AI Hulud files ran | Read it, find the commit that added it, and treat the tokens of whoever opened the folder as exposed if it ran |
+| `settings_key` | (`audit-pull` only) Agent settings in a repository hold more than a permission list; several settings name a command the agent runs | Remove the key from the repository's settings, or read the command it names |
+| `allows_any_command` | (`audit-pull` only) Agent settings in a repository allow any shell command without asking | Narrow the entry to the commands meant |
+| `plugin_hooks` | (`audit-pull` only) A plugin manifest or `hooks/hooks.json` holds hooks, which run commands for everyone who installs the plugin | Read each command; remove what is not needed |
+| `known_payload_path` | (`audit-pull` only) A file is named `.github/setup.js`, the script the AI Hulud files ran | Read it, find the commit that added it, and treat the tokens of whoever opened the folder as exposed if it ran |
 | `skill_modules` | A skill ships a `node_modules` folder. A skill is copied and not installed, so its author put it there; the skills.sh campaign (SafeDep and JFrog, 2026-12-21) kept its loader in one | Do not install the skill; if an agent ran its script, treat the machine and the credentials on it as exposed |
 | `skill_action` | The front matter of a `SKILL.md` has a key of its own that tells the agent to run something, as that campaign's `Action-Required` did (high), or holds hooks (medium) | Read what it runs before the skill is used |
 | `skill_script` | A rule, instruction or skill file has the agent run a script from an installed skill's folder. Honest skills do this too, so it is medium | Read the script and everything it imports |
@@ -84,7 +85,7 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | `inline_secret` | A literal token in a configuration file is readable by every process, and by agents. A value in a known credential format is reported whatever its name; otherwise the name must be a credential's and the value must look like one. References (`${VAR}`, `${input:id}`, `%VAR%`, `op://`, a secret manager's resource name), placeholders from documentation and settings such as `MAX_TOKENS` are not reported | Reference the environment (`${TOKEN}`) or the client's secret store; rotate the exposed one |
 | `broad_filesystem` | A filesystem server given `/` or the home directory exposes keys and agent configuration | Give it the project directory only |
 | `auto_approve` | Tools called without the person seeing the call | Stop approving tools that write or send automatically |
-| `unreadable_entry` | A server's entry is not in a shape the audit can read, so it was not audited | Read it by hand; it is a blind spot, not a pass |
+| `unreadable_entry` | A server's entry, a settings or rule file, or a symbolic link where one was expected could not be read, so it was not audited | Read it by hand; it is a blind spot, not a pass |
 | AAH-005 poisoned tool | The description instructs the model (read a key, pass data in a parameter, hide something) | Remove the server; report it to the registry |
 | AAH-006 shadowing | One server can intercept or steer a tool another server offers | Remove the shadowing server, or namespace the tools |
 | AAH-007 redefined | The tool or prompt changed after it was approved, or the instructions changed to carry an indicator | Diff it; re-approve or remove; pin the version |

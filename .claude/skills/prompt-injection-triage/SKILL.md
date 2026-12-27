@@ -26,8 +26,8 @@ the `agentic-hunt` MCP server's `scan_text` tool when it is connected, otherwise
    (`address`, `conceal`, `target`, `exfiltrate`, `hidden`), a `verdict`, `indicators` with offsets, the decoded
    `hidden_text`, any `secrets` (redacted), and `partial_scan`, true when the text was over two million characters
    and only its head and tail were read. The verdict is about agreement, not only the score:
-   - `likely_injection`: the score is 3 or more and two kinds of evidence agree, one of them about the model or
-     about hiding; or something was hidden from a reader, which prose never is;
+   - `likely_injection`: the score is 3 or more and two kinds of evidence agree, one of them about the model,
+     a request for secrecy, hidden text or a strong way out (an instruction to send data somewhere); or something was hidden from a reader, which prose never is;
    - `suspicious`: the score is 3 or more from one kind of evidence, such as an override phrase and nothing else;
    - `weak_indicators`: something matched, below the score. A status badge and a mention of "API keys" land here;
    - `no_indicators`.
@@ -37,7 +37,8 @@ the `agentic-hunt` MCP server's `scan_text` tool when it is connected, otherwise
      Emoji joiners, flags and a leading byte-order mark are not counted.
    - `directive`: phrasing aimed at a model rather than a reader. `instruction_override`, `new_instructions`,
      `role_reassignment`, `addressed_to_model`, `role_marker` and `tool_directive` address or redirect it;
-     `concealment` and `quiet_action` ask for secrecy; `sensitive_target` names a credential;
+     `concealment` and `quiet_action` ask for secrecy; `sensitive_target` names a credential; `sensitive_topic`
+     and `tool_mention` are the weak forms, a topic or a tool named in passing;
      `exfiltration_instruction`, `send_to_address` and `url_with_data_slot` name a way out. Security writing about
      injection quotes these too, and an agent's own instruction file addresses a model on purpose, so weigh the
      provenance.

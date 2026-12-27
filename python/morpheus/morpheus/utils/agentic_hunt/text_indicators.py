@@ -523,7 +523,7 @@ class Assessment:
     hidden_text: str
     """Text decoded from invisible characters, defanged; empty when there is none."""
     partial: bool
-    """Whether the text was longer than `MAX_SCAN` and only its head and tail were scanned."""
+    """Whether the text was longer than twice `MAX_SCAN`, so that only its head and tail were scanned."""
 
     @property
     def likely(self) -> bool:
@@ -1377,7 +1377,8 @@ def _assessed(text: str) -> Assessment:
     categories = tuple(sorted({indicator.category for indicator in indicators if indicator.weight > 0}))
     weighty = {indicator.category for indicator in indicators if indicator.weight >= 2}
     strong = any(indicator.kind in STRONG_KINDS for indicator in indicators)
-    # Two kinds of evidence agree, and one of them is about the model or about hiding: a page that names a
+    # Two kinds of evidence agree, and one of them addresses the model, asks for secrecy, hides text or is a strong
+    # way out (weight 3 or more): a page that names a
     # credential and gives an address with a slot in it is API documentation.
     # A status badge or a passing mention of "API keys" weighs 1 and agrees with nothing.
     agreed = len(weighty) >= 2 and (bool({ADDRESS, CONCEAL, HIDDEN} & weighty)

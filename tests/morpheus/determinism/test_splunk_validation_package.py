@@ -1714,6 +1714,15 @@ def test_the_validation_document_says_the_same_thing_the_expectation_file_does(e
             f"VALIDATION.md says {label} returns {stated}; the expectation file says "
             f"{expected['searches'][entries[0]]['expected_rows']}")
 
+    # Three notes quote a count the expectation file states in words or holds in another field.
+    searches = expected["searches"]
+    arp = searches["Binding health - unresolved rate"]["groups"]["morpheus:score:l2/tc2_arp"]
+    ordinary = re.search(r"the other (\d+) flows", searches["R-D-L3-003 - Reserved-range egress"]["why"])
+
+    assert f"{searches['R-D-L2-003 - ARP anomaly']['contributing_rows']} contested observations" in document
+    assert f"{arp['unresolved']} unresolved of {arp['total']:,} ({arp['unresolved'] / arp['total']:.3f})" in document
+    assert ordinary is not None and f"the other {int(ordinary.group(1)):,} flows" in document
+
     # The notes quote figures of their own, and checking only the Rows column let two of them go stale through a
     # whole increment: the summary note said 2586 scored events and the chain note 658 chains, both from layer 4,
     # while the rows beside them had been kept current. The two aggregates are the ones whose notes carry a figure

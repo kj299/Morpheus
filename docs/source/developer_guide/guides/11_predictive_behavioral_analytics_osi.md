@@ -163,13 +163,14 @@ and
 | Lineage substrate: stable identifiers, Community ID, binding resolution, window sealing | Built |
 | Feature stages for every telemetry class from TC-0 to TC-7 | Built |
 | Layer 5 scoring: a learned model for each user, a fallback for users with no history | Built |
-| Host scoring: a learned model for each peer group of machines | Built; no rule reads it yet |
+| Host scoring: a learned model for each peer group of machines | Built; R-P-L3-009 reads its daily trajectory |
 | Detection rules from Part 3 | Sixty-two of the sixty-three rules Part 3 specifies ship as saved searches, five of them chained across layers |
 | Real-feed readers for every input class, from SNMP to the CMDB | Built, each tested against its sample |
-| Reproducibility checks (control 13) over every composed pipeline | Built; run in CPU mode on every push, and in GPU mode on one machine |
+| Reproducibility checks (control 13) over every composed pipeline | Built; run in CPU mode on every pull request, and in GPU mode on one machine |
 | Rule R-B-L4-001 as a detection | Design: its model scores every flow in the corpus above its threshold |
-| Hysteresis half of control 9, controls 10 and 11 as code, the sharding router's wiring | Design |
-| Clock correction from `clock_source` and `clock_offset_ms` | Design: nothing produces or checks those fields |
+| Sharding by entity | Built for layer 5 (`shards=N`); no other layer is composed with it |
+| Hysteresis half of control 9, controls 10 and 11 as code | Design |
+| Clock correction from `clock_source` and `clock_offset_ms` | The fields are checked and a record more than a second out is quarantined; subtracting the offset is design |
 
 Two limits apply to everything built. GPU execution has been measured on one machine only and is not part of CI.
 And the layer 5 models were trained on one week of five test users: that proves the scoring path is reproducible,
@@ -177,7 +178,7 @@ not that it detects anything in a real estate. The [verification history](#appen
 every run and count behind this table.
 
 **On the word "predictive."** Three of the four mechanisms in Part 1 are forward-looking in a defensible
-sense: trajectory features over reconstruction error, forecast residual from `TimeSeriesStage`, and
+sense: trajectory features over reconstruction error, the forecasts of `TC1ForecastStage` and `TC5DriftStage`, and
 ordered cross-layer precursor chains all fire before an objective is reached rather than after. The
 fourth, the premise that autoencoder reconstruction error rises during reconnaissance and staging, is
 a **hypothesis, not a measured result**. It is plausible and widely assumed, but this document does not
@@ -214,14 +215,15 @@ capability does not exist and must be built, the guide says so rather than imply
 
 #### Package topology
 
-The repository ships three Python packages plus a compiled core:
+The repository ships one Python package plus a compiled core. Upstream shipped three; the table keeps the rows for
+the parts this fork removed, because Part 0 reads them:
 
 | Path | Contents |
 | --- | --- |
 | `python/morpheus/morpheus` | Core SDK: configuration, pipeline, stages, messages, modules, parsers, controllers, I/O |
 | `python/morpheus/morpheus/_lib` | C++/CUDA core exposed through pybind11: messages, stages, tensors, cuDF interoperability |
 | [`python/morpheus/morpheus/_lib/doca`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus/morpheus/_lib/doca) | Optional NVIDIA DOCA GPUNetIO path for line-rate packet capture directly into GPU memory; removed from this fork by the [repository audit](./13_repository_audit.md)'s ruling D1 |
-| [`python/morpheus_dfp/morpheus_dfp`](https://github.com/nv-morpheus/Morpheus/tree/c6a3b56d/python/morpheus_dfp/morpheus_dfp) | Digital fingerprinting: per-entity behavioral modeling, the piece most relevant here |
+| [`python/morpheus_dfp/morpheus_dfp`](https://github.com/nv-morpheus/Morpheus/tree/c6a3b56d/python/morpheus_dfp/morpheus_dfp) | Digital fingerprinting: per-entity behavioral modeling, the piece most relevant here; removed from this fork by ruling D4, with the parts it reuses under `python/morpheus/morpheus` |
 | [`python/morpheus_llm/morpheus_llm`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus_llm/morpheus_llm) | LLM engine nodes, vector database services, retrieval-augmented enrichment; removed from this fork by the [repository audit](./13_repository_audit.md)'s ruling D1 |
 
 `docs/source/developer_guide/architecture.md` describes five conceptual layers: orchestration, pipeline,
@@ -351,9 +353,10 @@ the DFP module pipelines under the [repository audit](./13_repository_audit.md)'
 
 Lineage (`stages/lineage/`): `LineageStampStage`, `CommunityIdStage`, `EnvelopeStampStage`, `EnvelopeValidateStage`,
 `CollectorSequenceStage`, `ChainAnchorStage`, `BindingResolverStage`, `EdgeEmitStage`, `WindowSealStage`,
-`TotalOrderStage`, `DeterminismStampStage`, `PipelineHealthStage` and `MinimizationStage`. These were added to
-support the design in Parts 2, 4 and 5 and are covered in detail there, beside the forty-three telemetry stages
-under `stages/telemetry/` and the SIEM wire stage under `stages/output/`.
+`TotalOrderStage`, `DeterminismStampStage`, `PipelineHealthStage`, `PartitionMergeStage`, `ShardSplitStage` and
+`MinimizationStage`. These were added to
+support the design in Parts 2, 4 and 5 and are covered in detail there, beside the telemetry stages
+under `stages/telemetry/` and the two SIEM stages under `stages/output/`, `SiemWireStage` and `SiemWireSinkStage`.
 
 There is no Splunk sink. Delivery to Splunk goes through Kafka, HTTP Event Collector via
 `HttpClientSinkStage`, or a file drop consumed by a forwarder. Part 4 covers the tradeoffs.
@@ -567,10 +570,10 @@ window is satisfied, which is a deliberate choice between latency and stability.
 | 3-4 | Flow assembly and TCP flag features (removed; `TC4FlowStage` computes them now) | [`examples/abp_pcap_detection/abp_pcap_preprocessing.py`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/examples/abp_pcap_detection/abp_pcap_preprocessing.py) |
 | 3 | IP arithmetic and classification | `parsers/ip.py` |
 | 3-7 | Zeek log ingestion with typed headers | `parsers/zeek.py` |
-| 5-7 | Authentication behavior modeling | `morpheus_dfp` with Duo and Azure schemas |
+| 5-7 | Authentication behavior modeling (removed) | `morpheus_dfp` with Duo and Azure schemas |
 | 7 | Subword tokenization to transformer inference (removed; `morpheus.utils.wordpiece` produces the token ids on the CPU) | [`stages/preprocess/preprocess_nlp_stage.py`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus/morpheus/stages/preprocess/preprocess_nlp_stage.py) |
 | 7 | Named entity recognition over logs (removed) | [`examples/log_parsing/`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/examples/log_parsing) |
-| 7 | Sensitive information detection, phishing | [`models/inventory`](https://github.com/kj299/Morpheus/blob/main/models/inventory/README.md) (the SID model, moved), `models/phishing-models` |
+| 7 | Sensitive information detection, phishing | [`models/inventory`](https://github.com/kj299/Morpheus/blob/main/models/inventory/README.md) (the SID model, moved), `models/phishing-models` (removed) |
 | Host | Process, DLL, VAD, and handle snapshots (removed) | [`stages/input/appshield_source_stage.py`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus/morpheus/stages/input/appshield_source_stage.py) |
 | SIEM | Splunk notable event regex parsing (removed) | [`parsers/splunk_notable_parser.py`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus/morpheus/parsers/splunk_notable_parser.py) |
 
@@ -605,24 +608,25 @@ Grepping the repository:
 
 | File | Setting |
 | --- | --- |
-| `stages/inference/inference_stage.py:271` | `pe_count = self._thread_count` (defaults to `config.num_threads`) |
-| `stages/preprocess/preprocess_base_stage.py:67` | `pe_count = self._config.num_threads` |
-| `stages/input/kafka_source_stage.py:246` | `pe_count = self._max_concurrent` |
+| `stages/inference/inference_stage.py:271` (upstream; removed) | `pe_count = self._thread_count` (defaults to `config.num_threads`) |
+| `stages/preprocess/preprocess_base_stage.py:67` (upstream; removed) | `pe_count = self._config.num_threads` |
+| `stages/input/kafka_source_stage.py:344` | `pe_count = self._max_concurrent` |
 | `stages/general/multi_processing_stage.py:162` | `pe_count = self._max_in_flight_messages` |
 | `stages/general/router_stage.py:102` | `engines_per_pe = self._processing_engines` |
 | [`stages/doca/doca_source_stage.py:98`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus/morpheus/stages/doca/doca_source_stage.py#L98) (removed) | `pe_count = 1` |
 | [`morpheus_llm/stages/llm/llm_engine_stage.py:136`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/python/morpheus_llm/morpheus_llm/stages/llm/llm_engine_stage.py#L136) (removed) | `pe_count = 1` |
 
 Any node with `pe_count > 1` processes messages concurrently and emits them in completion order, not
-arrival order. The DFP inference and preprocessing stages have their `pe_count` lines commented out,
-which means they currently run single-engine. That is a fortunate default and should be treated as a
+arrival order. Upstream's DFP inference and preprocessing stages, removed here since, had their `pe_count`
+lines commented out, which means they ran single-engine. That was a fortunate default and should be treated as a
 requirement, not an accident.
 
 **Buffered edges.** `edge_buffer_size` sets `mrc.Config.default_channel_size`. Buffers do not reorder
 within a single edge, but combined with multiple engines they make interleaving across parallel paths
 unpredictable.
 
-**Batch composition.** `InferenceStage._build_single` splits an incoming message into batches of
+**Batch composition.** (This and the two paragraphs after it describe upstream code the fork has removed; the hazards
+are why the fork's own stages are built as they are.) `InferenceStage._build_single` splits an incoming message into batches of
 `model_max_batch_size`, dispatches each with a future, and reassembles:
 
 ```python
@@ -668,8 +672,9 @@ irrelevant until a score sits within a few ULPs of a threshold, at which point i
 - `python/morpheus/morpheus/utils/seed.py` provides `manual_seed(seed, cpu_only=False)`, seeding
   `random`, NumPy, Torch, CuPy, and all CUDA devices, and setting
   `torch.backends.cudnn.deterministic = True` with `benchmark = False`.
-- `_row_hash` (`pd.util.hash_pandas_object`) and `origin_hash` give row-level and batch-level provenance.
-- `_batch_id` gives a monotonic per-entity batch ordinal.
+- `_row_hash` (`pd.util.hash_pandas_object`) and `origin_hash` gave row-level and batch-level provenance in upstream's
+  DFP; the fork keeps `origin_hash` in its envelope and derives `event_uid` from it.
+- `_batch_id` gave a monotonic per-entity batch ordinal there, and went with it.
 - `ControlMessage.set_timestamp`/`filter_timestamp` gives per-message stage timing without touching the payload.
 - `Config.freeze()` guarantees configuration immutability once the pipeline is built; `Config.save()`
   serializes it for hashing.
@@ -760,7 +765,8 @@ Every layer segment follows the same seven-step shape, which is the DFP pattern 
 1. **Ingest** - `KafkaSourceStage` or `HttpServerSourceStage`.
 2. **Normalize** - a `DataFrameInputSchema` built from `column_info` primitives, applied through
    `process_dataframe`. This is where `json_columns` flattening and dtype enforcement happen. Status:
-   {py:mod}`~morpheus.utils.collector_schemas` holds one for each of six layer 5, 6 and 7 feeds (Microsoft
+   {py:mod}`~morpheus.utils.collector_schemas` holds a reader for every input class but the layer 3 flows, among
+   them the layer 5, 6 and 7 feeds (Microsoft
    Entra ID sign-in records, Zeek `ssl.log` with `x509.log`, `http.log` and `dns.log`, the Microsoft 365 unified audit
    log, Windows System Monitor events 1 and 7), and IPFIX flows reach layer 3 through `FlowRecordNormalizeStage`, which keeps the collector's sequence
    across a restart; `examples/behavioral_analytics/fixtures/` holds each feed's format and the test that it
@@ -780,7 +786,8 @@ Every layer segment follows the same seven-step shape, which is the DFP pattern 
    is not used, each for the reasons Pass 4 measured. The two shared models score from the model inventory in
    `TC4AbpScoreStage` and `TC7SidScoreStage`; `TritonInferenceStage`, the way upstream served one, went under the
    audit's ruling D2.
-7. **Emit** - `SiemWireStage`, which renders each row as the SIEM event, then `WriteToKafkaStage` or a file sink.
+7. **Emit** - `SiemWireStage`, which renders each row as the SIEM event, then `SiemWireSinkStage`, which writes it to a
+   file or a Kafka topic.
 
 ### Where "predictive" actually comes from
 
@@ -814,9 +821,15 @@ Four mechanisms in this architecture make it forward-looking, in increasing orde
 
 ## Part 2: Telemetry Class Requirements
 
+The **Required fields** each class lists below are the design's minimum. The columns the shipped readers and
+pipelines take, with their types, units and which are required, are in the
+[collector contract](https://github.com/kj299/Morpheus/blob/main/examples/behavioral_analytics/collector_contract.md),
+which is rendered from `input_contracts.json` and is the list to build a collector against.
+
 ### The universal envelope
 
-Every record from every layer must carry the same fourteen fields before it reaches Morpheus. Collectors
+Every record from every layer must carry the same fourteen fields before it reaches Morpheus, except the three the
+pipeline stamps (`ingest_time`, `event_uid`, `entity_key`) and `telemetry_class`, which the segment names. Collectors
 that cannot produce them must be fixed at the collector, not patched in the pipeline; patching in the
 pipeline is how lineage silently breaks.
 
@@ -859,11 +872,11 @@ against the time of day would make a replay of last week's data expire everythin
 one corpus produce different output depending on when it was run. The reference that keeps replay honest is
 the stream's own progress, so a time further ahead of everything seen so far than any operational gap could
 explain is refused, the row carries no per-entity features, and the stage reports how many it refused.
-{py:mod}`~morpheus.utils.event_clock` implements this, and thirty stages take `max_clock_skew_seconds`:
+{py:mod}`~morpheus.utils.event_clock` implements this, and every stage that keeps event-time state takes `max_clock_skew_seconds`:
 `TC1BindingStage`, `TC2BindingStage`, `TC2AuthStage` and `TC5SessionStage` from the start, since step 11
 `TC1NormalizeStage`, `TC1RateStage`, `TC1OpticalStage`, `TC1ForecastStage`, `TC1FlapStage`, `TC1ChangeStage`,
 `TC2CardinalityStage`, `TC2BaselineStage` and `TC2ArpStage`, since step 15 `TC1DeviceStage`, and since the repository
-research pass of 2026-10-24 the fifteen stateful TC-3 to TC-7 stages and `WindowSealStage`. All but the two binding
+research pass of 2026-10-24 the stateful TC-3 to TC-7 stages and `WindowSealStage`, as every stateful stage added since does. All but the two binding
 stages write `clock_refused` on the row they refused, which the pipeline's health record counts. The guard is a bound
 on how far a row may run ahead of the rows believed before it, and the first row believed seeds it. The total order
 ahead of these stages puts a row from a clock nobody set, reading 1970 or 1993, first of all, so a time from before
@@ -883,7 +896,7 @@ collector sends.
 **Validation, quarantine and health.** The envelope's two rules are enforced, not only stated.
 {py:class}`~morpheus.stages.lineage.envelope_validate_stage.EnvelopeValidateStage`, at the head of each class's
 segment, stamps `ingest_time` from the pipeline's own clock where the record has none; checks that every field
-above is present, or null with a reason code in `envelope_null_reasons`, and marks a record that is neither
+a collector owes (ten of those above, and `site_id` where the class has a site) is present, or null with a reason code in `envelope_null_reasons`, and marks a record that is neither
 `envelope_valid=false` with the defects listed in `envelope_defects`; fills `event_time` from `observed_time` where
 the source reports none; and takes a record out of the stream when its `clock_source` is `unsynchronized` or its
 `|clock_offset_ms|` exceeds `max_offset_ms`, a second by default. A quarantined record is sent to
@@ -898,7 +911,7 @@ and unpaired rows, abandoned exchanges, late rows, unresolved bindings, saturate
 gaps, the largest sensor-to-pipeline lag and the reported offsets -- and measures the row count against the same
 feed's own thirty-day peak. A row that arrives after its window sealed carries `window_complete=false` and goes to
 `morpheus:late` rather than to the detections' index, and every detection's base search reads
-`window_complete=true`. TC-0 context records carry `tenant_id` and no other envelope field: a context version is
+`window_complete=true` but R-D-L2-004's and R-P-L3-005's. TC-0 context records carry `tenant_id` and no other envelope field: a context version is
 dated by the source of record, not observed by a collector.
 
 ### TC-1: Physical
@@ -987,7 +1000,8 @@ Note that the baseline follows the link, so a step is a transient signal: once h
 rolled past the last pre-step reading the deviation returns to zero, because a median turns as soon as
 half the retained samples sit on the new level. A degradation slower than the window is invisible
 because the baseline drifts down with it. Catching that needs a commissioning value to
-compare against, which is inventory context: the network kinds of TC-0 below carry it, and R-D-L1-010 reads it.
+compare against, which is inventory context: the network kinds of TC-0, attached by
+{py:class}`~morpheus.stages.telemetry.tc0_network_stage.TC0NetworkStage`, carry it, and R-D-L1-010 reads it.
 
 Where the baseline asks how far the level sits from what it was,
 {py:class}`~morpheus.stages.telemetry.tc1_forecast_stage.TC1ForecastStage` over
@@ -1002,7 +1016,7 @@ R-P-L1-004 reads, and it is the slow degradation the baseline cannot see.
 Link flap counting ships as {py:class}`~morpheus.stages.telemetry.tc1_flap_stage.TC1FlapStage` over
 {py:mod}`~morpheus.utils.link_flap`, and the reason it is not a status comparison is worth stating: a
 port that drops and recovers inside one sixty-second polling gap shows the same `oper_status` at both
-polls, so a diff calls the flapping port stable. `last_change_time` is what closes that, since the
+polls, so a diff calls the flapping port stable. `if_last_change` is what closes that, since the
 device records the transition even though no poll saw it. Every count is consequently a lower bound,
 because the device retains only the most recent transition and a port that flapped nine times between
 polls still reports two. A floor is the right shape for this signal: an under-counted flapping port is
@@ -1168,7 +1182,7 @@ Emit an explicit end record on expiry rather than relying on the next binding's 
 
 {py:class}`~morpheus.stages.telemetry.tc2_binding_stage.TC2BindingStage`, over
 {py:mod}`~morpheus.utils.binding_closer`, is where that end comes from, because nothing upstream supplies
-it: a switch MAC table reports what is bound now, accounting stops go missing, and releases are advisory. Six things
+it: a switch MAC table reports what is bound now, accounting stops go missing, and releases are advisory. Eight things
 end a binding and only the first two are facts. An **explicit** stop states the end. A **grant** states it in
 advance: a DHCP server's acknowledgement hands an address to a MAC for a stated term, so the lease lasts until the
 term runs out however long the client stays silent, a renewal extends it, and it ends `granted` when the term runs
@@ -1180,7 +1194,8 @@ interval between the last sighting here and the sighting elsewhere, and that num
 tells a spoofed or duplicated MAC from a device that moved: a conflict is the limiting case where the gap is zero,
 and a cross-switch spoof is a displacement whose gap is shorter than any real move. Every other reason leaves the
 gap null, because nothing was seen elsewhere to measure against. A **snapshot absence** means a reconciliation pass
-over a scope no longer lists the key. An **idle timeout** is the backstop for the stop record that never arrived.
+over a scope no longer lists the key. An **idle timeout** is the backstop for the stop record that never arrived. An **eviction** ends the oldest binding when the stage holds
+as many as it may, and a **drain** ends what is open when the stream stops; neither says anything about the network.
 Every emitted record carries `bind_end_reason`, and `bind_end_observed` is true only for the first, so a rule that
 will act on a binding can insist on an end somebody actually reported.
 
@@ -1299,12 +1314,12 @@ explicitly in the rule documentation.
 [`abp_pcap_preprocessing.py`](https://github.com/nv-morpheus/Morpheus/blob/c6a3b56d/examples/abp_pcap_detection/abp_pcap_preprocessing.py)), plus `community_id` for cross-tool joins.
 
 **Sources:** the same as TC-3 with per-packet detail, plus Zeek `conn.log`, plus a per-packet
-capture source. Status: no per-packet source feeds this class. The upstream DOCA path never could: its
+capture source. Status: `collector_schemas.packets` reads a packet capture file into this class; a collector that captures live
+is the deployment's to supply. The upstream DOCA path never could feed it: its
 `DocaConvertStage` emitted two columns, `src_ip` and the payload as `data`, so the destination, the ports,
 the TCP flags and options, the MSS, the initial window, the timestamp and the length `TC4FlowStage` reads
 never reached a DataFrame, and it built only against the DOCA SDK on native Linux with a ConnectX or
-BlueField NIC. The [repository audit](./13_repository_audit.md)'s ruling D1 removed it, so a per-packet
-collector that emits those header fields is new work. Tracked in #66.
+BlueField NIC. The [repository audit](./13_repository_audit.md)'s ruling D1 removed it. Tracked in #66.
 
 **Required fields:** `src_port`, `dst_port`, `tcp_seq_initial`, `tcp_window_initial`, `tcp_options_order`,
 `tcp_mss`, `retransmit_count`, `out_of_order_count`, `zero_window_count`, `rtt_estimate_ms`,
@@ -1430,7 +1445,7 @@ generation algorithms. `DistinctIncrementColumn` over `target_object_type` per p
 novelty. Record-count-per-operation deviation from the principal's baseline for bulk extraction. Ratio of
 `4xx` to `2xx` per client for enumeration (`5xx` is about the server and is excluded; see R-D-L7-005). User agent novelty per principal. Process ancestry
 novelty using the parent-child pair as a categorical. Upstream shipped two pretrained models usable
-here: the sensitive-information model, now in the fork's [model inventory](https://github.com/kj299/Morpheus/blob/main/models/inventory/README.md), and `phishing-models`. The log parsing and
+here: the sensitive-information model, kept in the fork's [model inventory](https://github.com/kj299/Morpheus/blob/main/models/inventory/README.md), and `phishing-models`, which this fork does not carry. The log parsing and
 ransomware models, and `AppShieldSourceStage`, which Part 0 named as the host-telemetry analogue, were removed
 with their use cases under the [repository audit](./13_repository_audit.md)'s ruling D1. This fork composes none
 of the rest, R-B-L7-003 reads the SID model's findings in request bodies (see Part 6), and the endpoint class reads EDR process records
@@ -1829,15 +1844,15 @@ as specification; the layer 3 to 7 and chained rules that ship are recorded in t
 layer 1 rules before R-D-L1-010, R-B-L2-002, 006, 007 and 008, and R-D-L2-004 and 005 read columns the shipped stages produce and
 depend on nothing outside the pipeline; R-D-L1-010 reads the network inventory the estate supplies, and reads nothing on
 a port the inventory never recorded; R-D-L2-001 and 003 depend on a list the
-estate owns, and each ships with the hook for that list and fires on nothing until it is populated, while
+estate owns, and each ships with the hook for that list: R-D-L2-001 fires on nothing until it is populated, while
 R-D-L2-003 fires on every first-hop redundancy address until its exclusion list is supplied. R-B-L2-002 reads the
 designation list too, only to leave trunk and LAG-member ports out, and measures every port without it. All
-seventeen predicates are asserted in Python over the determinism harness's planted corpus: R-D-L1-001 fires
+the predicates are asserted in Python over the determinism harness's planted corpus: R-D-L1-001 fires
 exactly once and R-D-L2-004 and 005 twice each, once per spoof and once per bypass, R-P-L1-004 on the one failing
 optic, R-B-L2-002 once each on the hub and the spoofed port, 001 once per offending MAC, and 003 on the flooded
 gateway and not on the redundancy pair; R-D-L1-002, 003 and R-B-L1-005 each on the one port planted for it,
 R-D-L1-006 on the re-patch and the insertion, R-B-L1-007 on the surge and the silence, R-D-L1-008 on the change
-outside the window and not the push inside it, R-P-L1-009 on the storm and not the single restart, R-B-L2-006 on
+outside the window and not the push inside it, R-P-L1-009 on the storm and not the single restart, R-D-L1-010 on the port that departs from its inventory record, R-B-L2-006 on
 the two VLANs, and R-B-L2-007 and 008 each on one bench's exchange, with every control beside them quiet. R-D-L1-008
 fires on nothing in an estate that has declared no change window, which is the honest answer to a question it was
 not given; it shares that shape with R-D-L2-001's designation list, though it depends on no lookup.
@@ -1855,7 +1870,7 @@ own, looked up per `transceiver_type` from a mapping the deployment supplies, be
 a 1000BASE-LX one stop working five decibels apart. The harness corpus plants a failing optic whose level slides
 a few hundredths of a decibel every poll until a swap replaces it, and the fitted line gives it hours, which
 fires; the tap's three-decibel step on another port is reported as a step rather than a trend, the steady ports'
-jitter is not significant, and the replacement optic begins a history of its own. None of those four projects
+jitter is not significant, and the replacement optic begins a history of its own. None of those projects
 anything.
 
 ### Layer 3
@@ -1929,7 +1944,9 @@ together with the case beside it that must stay quiet; the ninth reads the host 
 its four scored hours, which is what a rule measuring a host against its own fortnight needs and what the harness
 asserts is quiet.
 
-Three departures from the text above are deliberate and recorded where they are made. R-B-L3-002 ships as a
+Four departures from the text above are deliberate and recorded where they are made. R-P-L3-005 tests that the count
+rises in each of three consecutive windows, not that its second difference is positive: a steady climb fires it.
+R-B-L3-002 ships as a
 coefficient of variation over inter-arrival times and sizes ({py:mod}`~morpheus.utils.arrival_regularity`,
 `TC3BeaconStage`) rather than through `TimeSeriesStage`; the periodogram path in `fftAD` exists upstream in
 `morpheus.stages.postprocess.timeseries_stage` and is not applied to the beacon rule. R-B-L3-001's baseline is
@@ -2093,8 +2110,8 @@ the slow climb no single day gives away, and a spike is R-D-L5-004's and R-B-L5-
 is a starting value, not a calibrated one. Three of the definitions are load-bearing and easy to get wrong in a way that reads
 plausibly: a gap in the windows restarts the run rather than extending it, the standard deviation is
 taken over prior windows only so a rise cannot inflate its own denominator, and a score that has never
-varied yields no rise in sigmas rather than an infinite one. Note also where the run begins: four
-increases means five windows, because a rise is measured from the window before it.
+varied yields no rise in sigmas rather than an infinite one. Note also where the run begins: the count is
+of windows, so four rising windows are three increases, because a rise is measured from the window before it.
 
 The three deterministic rules below read the per-principal baselines the layer 5 stages already compute.
 Each is the cheapest detection at this layer, because the baseline is the principal's own and the stage
@@ -2172,7 +2189,7 @@ new a stack as the managed endpoint stays quiet, and is the corpus's control. Th
 machine the source address resolved to through the DHCP leases and the EDR inventory, `host_key`, not on the
 address, which names a host only for as long as its lease does; the personal device holds a lease and runs no EDR
 agent, so it resolves to no machine. R-B-L6-001 is as cheap as this section claims: the layer rides collection points
-layers 3 and 4 already established, and four of the five rules reuse primitives the fork had before layer
+layers 3 and 4 already established, and four of its first five rules reuse primitives the fork had before layer
 6 existed.
 
 Two judgement tables ship beside the rules, because two of them cannot be written without one.
@@ -2276,7 +2293,7 @@ hundred. R-P-L7-009 and R-P-L7-010 carry both figures on the rows they write. Th
 the third predictive mechanism, for every trajectory rather than only for a port's receive light; no rule thresholds
 it yet.
 
-Six of these eleven are built and ship as saved searches over the client and service measurements: R-B-L7-001,
+All eleven are built and ship as saved searches. Six read the client and service measurements: R-B-L7-001,
 R-B-L7-008 and R-P-L7-009, reading {py:class}`~morpheus.stages.telemetry.tc7_dns_stage.TC7DnsStage`, the last
 through a daily {py:class}`~morpheus.stages.telemetry.tc5_drift_stage.TC5DriftStage`; R-D-L7-005 and R-P-L7-010,
 reading {py:class}`~morpheus.stages.telemetry.tc7_http_stage.TC7HttpStage`, the second through the same daily
@@ -2309,7 +2326,7 @@ memberships and the target object's data classification, and a weekly
 in `tests/morpheus/determinism/test_saas_harness.py` with the same one-control-per-condition discipline: a principal
 whose large exports are routine, one exporting just under five times their normal, a newcomer with no baseline and a
 denied export for the first; a rise with a role change in the middle, a rise of two weeks and a principal who has
-always reached everything for the second. A fifth reads the same store: R-B-L7-004, reading
+always reached everything for the second. A third reads the same store: R-B-L7-004, reading
 {py:class}`~morpheus.stages.telemetry.tc7_endpoint_stage.TC7EndpointStage` after
 {py:class}`~morpheus.stages.telemetry.tc0_enrich_stage.TC0EnrichStage` has attached the host's peer group, asserted
 in `tests/morpheus/determinism/test_endpoint_harness.py` beside a compile the host has never run and its peer runs
@@ -2318,6 +2335,8 @@ four days old. Its severity is the integrity weight scaled by the inventory's cr
 called high, half for one called low -- and the host's owner rides on the notable. A host is keyed with
 {py:func}`~morpheus.utils.entity_key.normalize_hostname`, so an EDR that starts spelling `fin-01` as `FIN-01`
 partway through the corpus, as an agent upgrade does, leaves one host with one history, which the harness asserts.
+R-P-L7-011 reads that stage's novelty as a trajectory: a daily
+{py:class}`~morpheus.stages.telemetry.tc5_drift_stage.TC5DriftStage` over the count of new pairs per host.
 R-B-L7-003 reads a model rather than a threshold:
 {py:class}`~morpheus.stages.telemetry.tc7_sid_score_stage.TC7SidScoreStage` scores R-B-L7-003's model on the CPU
 from the [model inventory](https://github.com/kj299/Morpheus/blob/main/models/inventory/README.md), reading a body longer than the model's 256 tokens in windows every 64 tokens as
@@ -2426,11 +2445,11 @@ time. This is impossible travel with physical-layer corroboration, and it is far
 geolocation version because it does not depend on IP geolocation accuracy.
 
 All five chains are asserted in
-`tests/morpheus/determinism/test_campaign_harness.py`, over a corpus written as one estate seen by three collectors
--- `tests/morpheus/determinism/campaign_pipeline.py` -- where an attacker completes all three steps and six others
+`tests/morpheus/determinism/test_campaign_harness.py`, over a corpus written as one estate seen by a collector at every layer
+-- `tests/morpheus/determinism/campaign_pipeline.py` -- where an attacker completes all three steps and seven others
 each fall one step short: the process before the login, the last step thirty-five minutes after the first, a login to
-the principal's own server, a login from another address, a busy host's flat fan-out, and a server running only its
-routine. The attacker reaches twenty-five new addresses, half what R-B-L3-001 fires on, which is what "no individual
+the principal's own server, a login from another address, a busy host's flat fan-out, a server running only its
+routine, and the whole sequence onto a finance workstation rather than a server. The attacker reaches twenty-five new addresses, half what R-B-L3-001 fires on, which is what "no individual
 step needs to breach its own threshold" means in practice. R-C-004's attacker exports, breaches and connects in that
 order inside two hours; four others do all three with one relation broken -- the breach from an address another
 principal's session held, the breach twenty minutes after logging off, the corporate issuer on the last connection,
@@ -2444,7 +2463,7 @@ address, one maturing after sixty-seven minutes, and a host with five handshakes
 
 R-C-005 is asserted there as well, on a principal who signs in at headquarters and, twenty minutes later, in Edinburgh, 534 km away.
 Five others fall one step short: two ports at headquarters, the same journey in three hours, a second address no
-lease names, a lease that had ended an hour before the sign-in, and a refused second attempt. Unlike the other three
+lease names, a lease that had ended an hour before the sign-in, and a refused second attempt. Unlike the other four
 it is **joined in the pipeline, not in the search**. The ladder above the rule is the identifier ladder: the
 sign-in's `source_ip` goes to a workstation through the estate's DHCP leases, supplied the way the estate
 harness supplies its directory, and the workstation to a `port_key` and `site_id` through the MAC bindings
@@ -2778,7 +2797,7 @@ identifiers that no other tool in the estate will agree with, which forfeits the
 Everything in this section ships as an installable app,
 [`examples/splunk_lineage_app`](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/README.md). The stanzas
 quoted below are the explanation; the app is the normative copy, and when the two disagree the app
-is what was meant to run. The app's README lists the three values that must match the Morpheus
+is what was meant to run. The app's README lists the values that must match the Morpheus
 pipeline configuration.
 
 #### Getting data in
@@ -2832,7 +2851,8 @@ That module also carries a fact the app could not previously state anywhere. Non
 stanzas is without a producer in this fork any longer: every score sourcetype from layer 1 to 7 has
 one, as does the host segment's, which shipped with its producer; the last two of the first fourteen, `context:identity` and `context:asset`, gained theirs with the TC-0 context
 store, and the three the pipeline reports on itself with -- `morpheus:quarantine`, `morpheus:health` and
-`morpheus:late` -- shipped with theirs, as did `context:application`, the store's application kind.
+`morpheus:late` -- shipped with theirs, as did `context:application` and `context:network`, the store's application
+and network kinds.
 It was eight until the layer 5 stages landed, seven until `TC1BindingStage` gave `binding:l1` one, then
 six, five, four and three as layers 3, 4, 6 and 7 landed, and two until the context store did -- the
 sort of number that goes stale silently, which is why `tests/morpheus/utils/test_siem_sourcetypes.py`
@@ -2868,7 +2888,9 @@ fail to parse, or the assertion proves nothing.
 
 #### Index and sourcetype layout
 
-Four indexes, split by volume and retention rather than by layer:
+Nine indexes, split by volume and retention rather than by layer. The five that carry the records themselves are
+listed here; `behavior_risk`, `behavior_health`, `behavior_quarantine` and `behavior_late` are declared the same way
+in the app's `indexes.conf`:
 
 ```ini
 # indexes.conf
@@ -2906,16 +2928,20 @@ frozenTimePeriodInSecs = 34128000
 Sourcetypes within them:
 
 ```text
-index=behavior_events     sourcetype=morpheus:score:l<N>     # one per layer
+index=behavior_events     sourcetype=morpheus:score:l<N> | morpheus:score:host     # one per layer, and the host segment
 index=behavior_lineage    sourcetype=morpheus:edge
-index=behavior_bindings   sourcetype=binding:l1 | binding:l2 | binding:l3 | binding:bucketed
+index=behavior_bindings   sourcetype=binding:l1 | binding:l2 | binding:l2:open | binding:bucketed
 index=behavior_summary    sourcetype=stash               # written by collect
-index=behavior_context    sourcetype=context:identity | context:asset
+index=behavior_context    sourcetype=context:identity | context:asset | context:application | context:network
+index=behavior_risk       sourcetype=stash               # written by each detection's collect
+index=behavior_health     sourcetype=morpheus:health
+index=behavior_quarantine sourcetype=morpheus:quarantine
+index=behavior_late       sourcetype=morpheus:late
 ```
 
-`behavior_summary` holds the 5-minute per-layer score rollups that the chained rules read; it is
+`behavior_summary` holds the 5-minute per-layer score rollups, which R-P-L3-005 reads; it is
 populated by a scheduled search rather than by Morpheus directly, and its retention matches
-`behavior_events` because a chained rule can look back as far as any event it correlates. Its
+`behavior_events`, whose rows it sums. Its
 sourcetype stays at `collect`'s default (`stash`) deliberately: that is what keeps summary volume
 exempt from license metering, so consumers filter on the index alone.
 
@@ -2948,12 +2974,11 @@ anywhere in the payload, and with four timestamps in the envelope it will regula
 KV_MODE            = json
 SHOULD_LINEMERGE   = false
 TRUNCATE           = 0
-TIME_PREFIX        = "event_time":"
+TIME_PREFIX        = "event_time"\s*:\s*"
 TIME_FORMAT        = %Y-%m-%dT%H:%M:%S.%6N%Z
 MAX_TIMESTAMP_LOOKAHEAD = 32
 MAX_DAYS_AGO       = 395
 category           = Custom
-disabled           = false
 ```
 
 `TIME_PREFIX` anchored to `event_time` is the single most important line in the Splunk configuration.
@@ -3062,8 +3087,9 @@ attribution it produces is suspect. `BindingTable` counts overlapping intervals 
 same reason and logs a warning.
 
 **Define the lookup.** The KV Store collection and its lookup definition, illustratively; the app's
-`collections.conf` and `transforms.conf` are the authority, and they add `[binding_l1_collection]`, the current-state
-lookup, and a `_key` field this listing omits:
+`collections.conf` and `transforms.conf` are the authority, and they add six more collections (the current-state layer 1 bindings, the layer 2 and 802.1X
+rungs, the two watchlists and the LLDP adjacency), `binding_uid` on the layer 1
+lookups, and a `_key` field this listing omits:
 
 ```ini
 # collections.conf
@@ -3159,7 +3185,7 @@ Three details carry the weight:
 - **`realtime_schedule = 0`** puts the search on continuous scheduling, so a run skipped during a restart
   is caught up rather than abandoned. With the default, a skipped run leaves a permanent hole in the
   lookup and every event in that window becomes unattributable.
-- **The window trails by five minutes and is twice the schedule interval.** The lag absorbs indexing
+- **The window trails by five minutes and is three times the schedule interval.** The lag absorbs indexing
   latency; the overlap means a single late-arriving binding still lands, and the idempotent `_key` makes
   the overlap harmless.
 
@@ -3171,7 +3197,7 @@ enableSched   = 1
 cron_schedule = 17 3 * * *
 search = | inputlookup binding_l2_l3 \
 | where bucket >= floor((now() - 34560000) / 300) \
-| outputlookup binding_l2_l3
+| outputlookup binding_l2_l3 key_field=_key
 
 [Binding lookup - L1 history expiry]
 enableSched          = 1
@@ -3220,7 +3246,7 @@ Full chain assembly from the edge index. This is the query that makes R-C-001 th
 expressible. {py:class}`~morpheus.stages.lineage.edge_emit_stage.EdgeEmitStage` writes the records it reads: one per
 binding a resolver placed a record through and one per layer a connection was seen at above the first, each with
 the parent and child `event_uid`, the relation, the `join_method`, the layer at each end and the child's
-`lineage_id`. The estate and the campaign emit them, and the sample events hold 2751 (gap G43, closed by #63). An
+`lineage_id`. The estate and the campaign emit them, and the sample events hold 2768 (gap G43, closed by #63). An
 edge has a layer at each end rather than one, so the layers are both:
 
 ```spl
@@ -3240,19 +3266,25 @@ index=behavior_lineage sourcetype=morpheus:edge earliest=-30m
 
 To attach the scores, do not reach for `join`. Its subsearch silently truncates at 50,000 rows by
 default, which is the same failure mode this document rejects `transaction` for, and it fails exactly
-when the environment is busy enough to matter. Union the two sources and let a single `stats` do the
+when the environment is busy enough to matter. Union the sources and let a single `stats` do the
 correlation. The scored events carry the methods every resolver recorded when it attributed them,
 `resolution_methods`, and the edges carry their own `join_method`; the chain's methods are both. The edges carry no
-`osi_layer` of their own, so the layer span is counted on the scored events alone:
+`osi_layer` of their own, so the layer span is counted on the scored events alone. The risk is on neither: each
+detection writes it to `behavior_risk`, so those records are the third source, counted once each:
 
 ```spl
-(index=behavior_lineage sourcetype=morpheus:edge) OR (index=behavior_events) earliest=-30m
+(index=behavior_lineage sourcetype=morpheus:edge) OR (index=behavior_events sourcetype=morpheus:score:l* window_complete=true) OR (index=behavior_risk rule_id=*) earliest=-45m latest=-15m
+| dedup index rule_id entity_key lineage_id _time keepempty=true
+| makemv delim=" " lineage_id
 | makemv delim=";" resolution_methods
-| stats dc(osi_layer)   AS layer_span
-        min(_time)      AS chain_start
-        max(_time)      AS chain_end
+| eval layer = if(index="behavior_risk", null(), osi_layer),
+       layer_time = if(index="behavior_risk", null(), _time),
+       risk = if(index="behavior_risk", risk_score, null())
+| stats dc(layer)       AS layer_span
+        min(layer_time) AS chain_start
+        max(layer_time) AS chain_end
         max(max_abs_z)  AS peak_z
-        sum(risk_score) AS total_risk
+        sum(risk)       AS total_risk
         values(rule_id) AS rules
         values(resolution_methods) AS methods
         values(join_method)        AS edge_methods
@@ -3264,7 +3296,7 @@ correlation. The scored events carry the methods every resolver recorded when it
 | sort - total_risk
 ```
 
-This works because both streams carry `lineage_id`, which is the entire point of minting it upstream.
+This works because all three carry `lineage_id`, which is the entire point of minting it upstream.
 The `layer_span >= 3` filter is what keeps it cheap: the overwhelming majority of chains are
 single-layer and are discarded before anything expensive happens.
 
@@ -3272,12 +3304,12 @@ Ordered-sequence detection for a specific chained rule, R-C-002, reading each st
 the pair both steps share:
 
 ```spl
-index=behavior_events sourcetype=morpheus:score:l6 ja4_client_first_seen=true ja4_client_observations>=20
+index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20
 | eval t_tls = _time
 | rename lineage_id AS tls_lineage
 | fields src_ip dst_ip t_tls ja4_client tls_lineage
 | join type=inner max=0 src_ip dst_ip
-    [search index=behavior_events sourcetype=morpheus:score:l3 flow_regularity_mature=true
+    [search index=behavior_events sourcetype=morpheus:score:l3 window_complete=true flow_regularity_mature=true
             flow_interval_cv<0.15 flow_size_cv<0.15
      | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY src_ip dst_ip]
 | where t_beacon >= t_tls - 120 AND t_beacon - t_tls <= 3600
@@ -3295,7 +3327,9 @@ and R-C-004 do.
 #### Scheduling the detections
 
 The queries above are the logic. Turning one into a detection that fires reproducibly is a matter of the
-stanza around it:
+stanza around it. The app's stanza does more than this one: it takes the pair from the flow record where one shares the
+handshake's `community_id`, reduces to one row per pair, writes that row to `behavior_risk` with its rule's
+`thresholds_hash`, and suppresses on `src_ip,dst_ip` for three hours:
 
 ```ini
 # savedsearches.conf
@@ -3309,11 +3343,11 @@ schedule_window        = 5
 allow_skew             = 5m
 description = A settled host's new TLS client fingerprint to a destination, followed within one hour by \
               that host beaconing to that destination. Join tolerance 120s. Determinism tier D1.
-search = index=behavior_events sourcetype=morpheus:score:l6 ja4_client_first_seen=true ja4_client_observations>=20 \
+search = index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20 \
 | eval t_tls = _time \
 | rename lineage_id AS tls_lineage \
 | fields src_ip dst_ip t_tls ja4_client tls_lineage \
-| join type=inner max=0 src_ip dst_ip [search index=behavior_events sourcetype=morpheus:score:l3 \
+| join type=inner max=0 src_ip dst_ip [search index=behavior_events sourcetype=morpheus:score:l3 window_complete=true \
     flow_regularity_mature=true flow_interval_cv<0.15 flow_size_cv<0.15 \
     | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY src_ip dst_ip] \
 | where t_beacon >= t_tls - 120 AND t_beacon - t_tls <= 3600 \
@@ -3348,8 +3382,8 @@ Point by point, because each line is there to prevent a specific failure:
   `dest_ip` *is* produced -- by the lineage pipeline, which is not the layer this rule reads. It now asks
   the narrower question a chained rule needs: whether each step's layer puts the field on its own events.
 
-Overlapping windows mean a chain can match on consecutive runs. Deduplicate downstream on
-`(rule_id, src_ip, dst_ip)` rather than by narrowing the window. The alternative trades duplicate alerts for
+Overlapping windows mean a chain can match on consecutive runs. Deduplicate on
+`(rule_id, src_ip, dst_ip)`, as the app's suppression does, rather than by narrowing the window. The alternative trades duplicate alerts for
 missed ones, which is the wrong trade. The pair is stable across runs by construction, which is what makes
 this deduplication reliable rather than best-effort; the two steps' lineage identifiers ride along as evidence,
 because a fingerprint and a beacon are sealed by different pipelines and share no chain.
@@ -3364,7 +3398,7 @@ For rules driven off the summary index rather than the raw index, the same stanz
   a summarization lag and document it in each rule's expected detection latency.
 - Summary-index the per-layer scores at 5-minute granularity. Chained rules should run against the summary,
   not the raw index, which makes their runtime independent of raw volume and their results independent of
-  index-time variability. Status: only R-P-L3-005 reads the summary today; the four shipped chained rules
+  index-time variability. Status: only R-P-L3-005 reads the summary today; the five shipped chained rules
   read scored events in `behavior_events`, and Chain assembly reads the detections' own risk records in
   `behavior_risk`, which every detection writes with `| collect`.
 - Pin every scheduled search to a fixed relative time range with a lag offset that exceeds the lateness
@@ -3379,7 +3413,7 @@ questions, because every additional hop is another `stats` over another index an
 with the estate rather than with the answer.
 
 For investigation, fan the edge stream out to a property graph as well (Neo4j, or the RAPIDS `cugraph`
-stack that is already in the Morpheus dependency set). Questions such as "every layer 7 operation
+stack, which this fork does not install). Questions such as "every layer 7 operation
 reachable from this physical port in the last 24 hours" are one Cypher clause and a page of SPL. This is
 an addition, not an alternative: the same Kafka topic feeds both, the graph carries no detection logic,
 and nothing in Part 3 depends on it.
@@ -3399,13 +3433,13 @@ binding tables, and the four-timestamp discipline. Those are properties of the d
 What does not transfer is everything from the index layout down. Two things are worth knowing before
 porting:
 
-- **Ordered-sequence detection is where backends differ most.** The `stats`-based sequence idiom below
+- **Ordered-sequence detection is where backends differ most.** The sequence idiom above
   exists because SPL has no native ordered-sequence operator that is safe at volume. Backends that do
   have one, such as Microsoft Sentinel's `scan` and Elastic's EQL `sequence`, express the chained rules in
   Part 3 far more directly, and a port should use them rather than transliterating the SPL.
 - **The bucketed binding lookup is a workaround for equality-only lookups.** A SIEM product with interval
   joins should use them and skip the discretization, which removes the bounded attribution error
-  described below.
+  described above.
 
 ### Handling time correctly
 
@@ -3423,9 +3457,9 @@ Splunk's `_time` must be set from `event_time`, never from ingest. Set a **laten
 telemetry class, typically 15 minutes for network and 60 minutes for SaaS audit APIs, which are
 notoriously delayed. A window is sealed only after the horizon has elapsed. Records arriving after the
 seal go to a late-arrival index and trigger a documented backfill procedure, rather than silently
-mutating an already-published result. Status: `WindowSealStage` marks late rows `is_late=true` and
-`window_complete=false` on the same stream; the app defines no late-arrival index, no search filters the
-flags, and the backfill procedure is unwritten (gap G61).
+mutating an already-published result. Status: built (gap G61, closed). `WindowSealStage` marks late rows `is_late=true`
+and `window_complete=false`; they go to `morpheus:late` in `behavior_late`, every detection over scored events reads
+`window_complete=true`, `Late arrivals by class` counts them, and the backfill procedure is in the app's README.
 
 ---
 
@@ -3463,16 +3497,16 @@ practice they do, so it is worth enabling for the layer 5 and layer 7 pipelines 
 
 ### Control 1: Pin the model
 
-Never resolve a model by "latest." `DFPInferenceStage` calls
+Never resolve a model by "latest." The upstream `DFPInferenceStage`, which this fork no longer ships, calls
 `ModelManager.load_user_model(client, user_id, fallback_user_ids)`, which resolves whatever version is
 current and caches it for `self._cache_timeout_sec = 600` with `self._model_cache_size_max = 10`. Two
 consequences: a retraining event mid-run changes scores, and a cache eviction can change them back.
 
 Resolve models once at window start into an explicit `{entity: "name:version"}` manifest, and hold that
 manifest for the whole window. Emit `model_version`, which `DFPInferenceStage` already writes as
-`f"{model_cache.reg_model_name}:{model_cache.reg_model_version}"`, on every scored event.
+`f"{model_cache.reg_model_name}:{model_cache.reg_model_version}"`, on every scored event. Here `TC5ScoreStage` and {py:mod}`~morpheus.utils.model_manifest` do this.
 
-Also emit `model_fallback_used` as a boolean. When a per-entity model does not exist, the pipeline
+Also emit `model_fallback_used` as a boolean. When a per-entity model does not exist, the upstream pipeline
 silently substitutes `generic_user`. An event scored against the generic model is a different kind of
 claim than one scored against the entity's own model, and the difference must be visible in the SIEM.
 
@@ -3553,8 +3587,8 @@ different row. A consumer reading those three columns is reading about the branc
 Use `stable_hash` from `hashlib`, not Python's built-in `hash`, which is randomized per process by
 `PYTHONHASHSEED` and will silently produce a different sharding on every restart.
 
-Set `pe_count = 1` explicitly on every stage in the scoring path. The DFP inference and preprocessing
-stages already have their `pe_count` assignments commented out; make that an explicit `= 1` with a
+Set `pe_count = 1` explicitly on every stage in the scoring path. The upstream DFP inference and preprocessing
+stages have their `pe_count` assignments commented out; make that an explicit `= 1` with a
 comment explaining why, so a future performance optimization does not silently re-enable it.
 
 ### Control 5: Make batching irrelevant
@@ -3575,7 +3609,7 @@ either is at least visible even before it is eliminated.
 
 ### Control 6: Event time only
 
-Replace the wall-clock read in `DFPPostprocessingStage`:
+The wall-clock read to avoid is the one in the upstream `DFPPostprocessingStage`, which this fork no longer ships:
 
 ```python
 df['event_time'] = datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ')   # nondeterministic
@@ -3592,8 +3626,8 @@ Audit for the same pattern anywhere else in a custom pipeline. `datetime.now()`,
 ### Control 7: Deterministic windows
 
 Define windows as half-open intervals `[t0 + k*P, t0 + (k+1)*P)` anchored to a fixed absolute epoch, not
-to the first observed event. `TimeSeriesStage.calc_bin` already does exactly this, and it is the pattern
-to copy:
+to the first observed event. `calc_bin` in `timeseries_stage.py` has this arithmetic, but `TimeSeriesStage` anchors it to
+the first event's day, so copy the form and fix the epoch:
 
 ```python
 window_id = (event_time_ns - EPOCH_NS) // period_ns
@@ -3654,7 +3688,7 @@ ties by default rather than falling back on stability. A stable sort makes the o
 input arrangement, which is the property determinism is supposed to remove, so leftover ties mean the
 order columns do not identify a row and the caller is told rather than handed plausible output.
 
-Apply the same discipline to the rolling window. `CachedUserWindow.append_dataframe` already computes
+Apply the same discipline to the rolling window. The upstream `CachedUserWindow.append_dataframe` computes
 `_row_hash` via `pd.util.hash_pandas_object` and uses it to find the boundary between seen and unseen
 rows; combined with a `max_history` expressed as a duration rather than a row count, window membership
 becomes a pure function of `(entity, window_id, lateness_horizon)`. A row-count `max_history` is
@@ -3690,7 +3724,7 @@ window rounded up to the hour and never under one: a row two overlapping windows
 `lookups/rule_metadata.csv` holds the key, the period, a `hysteresis` column that reads `none` for every rule and
 the `thresholds_hash` each detection writes into its risk record, and tests hold the stanzas to it. Suppression throttles the notable, not the record: every run still collects
 what it returned into `behavior_risk`, and the chain search counts each record once. Hysteresis waits for a
-model that scores near a threshold, which the reference arithmetic in every shipped pipeline does not.
+model that scores near a threshold, which the learned layer 5 scores, uncalibrated as they are, do not.
 
 ### Control 10: Keep LLM stages out of the decision path
 
@@ -3753,7 +3787,7 @@ determinism from a claim into a verifiable property:
 }
 ```
 
-Twelve fields of overhead per event is not free at billions of events per day. Two mitigations: put the
+Sixteen fields of overhead per event is not free at billions of events per day. Two mitigations: put the
 block on the scored and alerted events only, not on raw telemetry, and intern the static portion into a
 `pipeline_fingerprint` lookup so only the fingerprint and the varying fields travel with each event.
 
@@ -3885,13 +3919,14 @@ The linter had three blind spots of its own, now closed. It read `field=value` b
 could name anything; and it treated a search as one bag of fields, when `stats` replaces the rows with its own
 output and a field it neither aggregates nor groups by is null for the rest of the pipeline. A walk of each
 pipeline now tracks which fields survive every command, subsearches included, and flags a read of one a `stats`
-dropped. None of the 52 searches does that. The aggregate check found one real gap: Chain assembly collects
+dropped. None of the searches does that. The aggregate check found one real gap: Chain assembly collects
 `values(join_method) AS methods`, the name
 {py:class}`~morpheus.stages.lineage.lineage_stamp_stage.LineageStampStage` gives a parent-child edge's method, and
 no reference pipeline stamps parent-child edges, so the column was always empty. The method every scored event does
 carry is the one {py:class}`~morpheus.stages.lineage.binding_resolver_stage.BindingResolverStage` records as
-`resolution_method` -- `soft:mac_table`, `soft:dhcp_lease` or `unresolved`, the same vocabulary. The search now
-collects that, and all 15 of the validation package's three-layer chains say `soft:mac_table`.
+`resolution_method` -- `soft:mac_table`, `soft:dhcp_lease` or `unresolved`, the same vocabulary. The search
+was changed to collect that, and now reads the list every resolver appends to, `resolution_methods`: the 15 three-layer
+chains of the validation package name `soft:directory`, `soft:dot1x` and `soft:mac_table` between them.
 
 `tests/morpheus/determinism/test_representation_invariance.py` is check 6 one level down. Row order must not
 decide the output; neither must the type the values arrived in. Each key-bearing column is presented as an
@@ -3961,10 +3996,10 @@ What Morpheus provides versus what has to be built, stated plainly.
 
 Pass 4 measures each of these and records which the fork reuses.
 - Line-rate packet capture into GPU memory (DOCA; removed by the audit's ruling D1).
-- Protocol and log parsers for IP, Zeek, Windows events, URLs, and Splunk notables.
-- Kafka, Elasticsearch, HTTP, file, and Delta Lake sinks.
-- Pretrained models for sensitive information detection, phishing, log parsing, ransomware, fraud, and
-  anomalous behavior profiling (log parsing, ransomware and fraud removed by the audit's ruling D1).
+- Protocol and log parsers for IP and Zeek (those for Windows events, URLs and Splunk notables removed by the audit).
+- Kafka, Elasticsearch, HTTP and file sinks (the Delta Lake sink removed by the audit).
+- Pretrained models for sensitive information detection and anomalous behavior profiling (phishing, log parsing,
+  ransomware and fraud removed by the audit).
 - Seeding utility and golden-file comparison stages.
 - Deterministic lineage identifiers ({py:mod}`~morpheus.utils.lineage` and
   {py:class}`~morpheus.stages.lineage.lineage_stamp_stage.LineageStampStage`) and the Community ID flow
@@ -4047,18 +4082,17 @@ Pass 4 measures each of these and records which the fork reuses.
   {py:class}`~morpheus.stages.telemetry.tc5_cadence_stage.TC5CadenceStage`). Everything here is
   computable without a model, which is why it comes first: the autoencoder half has to be pinned,
   seeded and frozen under controls 1 through 4 before its output can be trusted to be reproducible, and
-  these features are what it would consume.
-- The scoring path's determinism substrate: controls 1, 2, 4 and 12 as code, ahead of the model that will
-  consume them. The envelope every scored event carries and the two hashes inside it
+  these features are what it consumes.
+- The scoring path's determinism substrate: controls 1, 2, 4 and 12 as code, written ahead of the model that now
+  consumes them. The envelope every scored event carries and the two hashes inside it
   ({py:mod}`~morpheus.utils.determinism_envelope`), the model manifest that is resolved once per window and
   refuses to answer for any other ({py:mod}`~morpheus.utils.model_manifest`), the stable hash that decides an
   entity's shard without depending on `PYTHONHASHSEED` ({py:mod}`~morpheus.utils.sharding`), and the stage that
   stamps all of it ({py:class}`~morpheus.stages.lineage.determinism_stamp_stage.DeterminismStampStage`), placed
   behind the feature stages of all thirteen composed pipelines, so every golden row carries the envelope and
   every scored layer 5 row and host row its `model_version` and `model_fallback_used`. These
-  come before the autoencoder rather than after it because this document says they must: retrofitting
+  came before the autoencoder rather than after it because this document says they must: retrofitting
   determinism onto a running detection pipeline means re-tuning every threshold, since the scores will move.
-  What is not here is the autoencoder itself, and the boundary is exact -- see the caveat below.
 - The autoencoder behind the `Scorer` protocol ({py:mod}`~morpheus.utils.dfencoder_scorer`): inference only,
   fitted models keyed by a pinned version that is a digest of their weights, a manifest builder that declares
   no fallback, and a training helper that refuses in plain words without Torch. `run_model.py` uses it to run
@@ -4295,8 +4329,8 @@ Pass 4 measures each of these and records which the fork reuses.
   {py:class}`~morpheus.stages.telemetry.tc0_asset_stage.TC0AssetStage` and
   {py:class}`~morpheus.stages.telemetry.tc0_enrich_stage.TC0EnrichStage`, composed in
   `tests/morpheus/determinism/context_pipeline.py`), which Part 6 had listed as must be built. `context:identity`
-  and `context:asset` have producers, which leaves none of the fourteen stanzas without one. Three layer 7 rules read
-  it: R-B-L7-002 through the object's data classification, R-P-L7-006 through the principal's group memberships,
+  and `context:asset` have producers, which left none of the fourteen stanzas of the time without one. Three layer 7 rules were the first to read
+  it, and seventeen detections name a `ctx_` column now: R-B-L7-002 through the object's data classification, R-P-L7-006 through the principal's group memberships,
   and R-B-L7-004 through the host's peer group. **What the corpus caught that the prose had not.** A
   snapshot is how most HR systems report a departure -- by leaving the person out -- and the text above describes
   snapshots and deltas without saying what an omission means. Read naively, an omitted principal stays current
@@ -4340,7 +4374,7 @@ Pass 4 measures each of these and records which the fork reuses.
   and pytest exits zero; a marker filter quietly dropping a file, which is how the digest equivalence gate went
   unchecked after the host digest changed; and `--run_slow` omitted, so the cross-restart checks report skipped among
   a wall of passes. Without a device it exits non-zero saying so, because a silent skip must never read as a pass.
-  It has since been run, and the verdict it rendered is the one recorded at the top of this guide.
+  It has since been run, and the verdict it rendered is the one recorded in the appendix of this guide.
   [`examples/splunk_lineage_app/validate`](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/validate/VALIDATION.md) does
   the same for the search head: one container, sample events generated by the same `run_pipeline` the tests call
   and put through the same `SiemWireStage` a deployment would, and an expectation per saved search. **One of the
@@ -4388,7 +4422,7 @@ Pass 4 measures each of these and records which the fork reuses.
   the middle of that silence no longer attributes an event to a port the device had left. Both run on
   each row's own event time rather than a batch boundary, which keeps the closure in the same place
   however the stream is divided.
-- Twenty per-entity trackers under `morpheus.utils`, each bespoke. Two conventions are followed silently
+- Twenty-four per-entity trackers under `morpheus.utils`, each bespoke. Two conventions are followed silently
   rather than shared: a tracker either excludes the current sample from the baseline it is judged against
   (`cyclic_histogram`, `transfer_envelope`, `bucket_peak`) or includes it (`distinct_window`), and
   `quantize_value` is applied inside four modules and at the stage in the rest. Recorded here so a new
@@ -4411,7 +4445,7 @@ Pass 4 measures each of these and records which the fork reuses.
   ({py:class}`~morpheus.stages.lineage.determinism_stamp_stage.DeterminismStampStage`, behind the feature
   stages of all thirteen composed pipelines): every golden row carries `determinism_tier`,
   `pipeline_fingerprint` and `config_hash`, every scored layer 5 row and host row carries `model_version` and
-  `model_fallback_used`, every `morpheus:score:*` contract requires the envelope, and the three layer 5
+  `model_fallback_used`, every `morpheus:score:*` contract requires the envelope, and eight layer 5
   searches select the model columns. The configuration hash digests the settings that decide a corpus's
   output rather than the `Config`, so the CPU and GPU runs agree on it; the fingerprint folds in the
   thresholds the layer's shipped rules state, read from the app's own stanzas; the commit and image digest
@@ -4463,7 +4497,7 @@ connection's and the machine's, and the rules that read them name them.
 | `dsts_per_src_baseline_buckets`, `srcs_per_dst_baseline_buckets`, `byte_asymmetry_baseline_buckets` | `TC3BaselineStage` | How deep the history is. The rules read `_baseline_mature`, which is this against the stage's floor. |
 | `flow_regularity_saturated` | `TC3BeaconStage` | The interval cap on one pair. A beacon is regular long before it binds. |
 | `ip_ttl_saturated` | `TC3TtlStage` | The sample cap on one source's TTL samples, which a stable path never reaches. |
-| `flow_bpp`, `flow_ppm`, `flow_psh`, `flow_fin`, `flow_ackpush_ratio`, `flow_fin_ratio`, `flow_rst_ratio`, `flow_syn_ratio` | `TC4FlowStage` | Per-flow model inputs. The searches recover the counts from their maxima rather than aggregate a running ratio -- an ordinary handshake opens with a bare SYN, so `max(flow_syn_ratio)` over it is 1.0, the scan's figure -- and no layer 4 model is pinned yet (#59). |
+| `flow_bpp`, `flow_ppm`, `flow_psh`, `flow_fin`, `flow_ackpush_ratio`, `flow_fin_ratio`, `flow_rst_ratio`, `flow_syn_ratio` | `TC4FlowStage` | Per-flow model inputs. The searches recover the counts from their maxima rather than aggregate a running ratio -- an ordinary handshake opens with a bare SYN, so `max(flow_syn_ratio)` over it is 1.0, the scan's figure -- and the pinned booster `TC4AbpScoreStage` reads takes its own feature row. |
 | `flow_bpp_envelope` | `TC4EnvelopeStage` | The envelope R-B-L4-005 measures against; it fires on `flow_bpp_envelope_breached`. |
 | `flow_bpp_envelope_mature`, `flow_data_len_envelope_mature` | `TC4EnvelopeStage` | Folded into the `_breached` flags, which are null until the envelope is mature. |
 | `logcount_saturated`, `asns_in_window_saturated` | `TC5NoveltyStage` | The sample caps on the two windowed features, which make them lower bounds. `PipelineHealthStage` counts saturated rows per collector. |
@@ -4505,31 +4539,30 @@ connection's and the machine's, and the rules that read them name them.
 ### Must be built
 
 Rewritten by [the retrospective](./12_behavioral_analytics_retrospective.md) on 2026-10-03 from the gaps it
-verified; each row names the GitHub issue that tracks it, and the retrospective's gap table carries the evidence. A row
-leaves the table when its step is merged: steps 1 to 5 (#52 to #56) have, so the documentation
-reconciliation, the read contracts and fork CI, the provenance columns, the layer 5 searches and the layer
-5 context are no longer listed.
+verified; each row names the GitHub issue that tracks it, and the retrospective's gap table carries the evidence. The rows for
+steps 1 to 5 (#52 to #56) left the table as they merged. The later ones stay, each saying it is built and what
+remains; only #66 is still open.
 
 | Component | Effort | Notes |
 | --- | --- | --- |
 | Upstream reuse decision | Small | Decided and measured, in Part 0's Pass 4: every DFP stage, the three identity-provider source stages, `MLFlowDriftStage` and `TimeSeriesStage` are rejected, each for a reason `examples/upstream_reuse/evaluate.py` measured and `test_upstream_reuse.py` holds to its artifact; the `dfencoder` `AutoEncoder` and `manual_seed` are reused, and the Azure sign-in fields are the normalization target. Closed by #67 |
-| Tracker state across a restart | Medium | Built, in step 16's first part. All twenty-four trackers under `morpheus.utils`, and the device stage's reboot counter, round-trip through `to_state` and `from_state` over plain JSON types, byte-identical for the same history whatever the hash seed; the forty-two stages that remember list their memory and are checked against it under every parameter the liveness registry exercises; a stop for a checkpoint keeps open windows and bindings; `CheckpointDirectory` keeps the snapshots; scored rows carry `resumed_from_state`; and control 13's seventh check stops all thirteen composed pipelines halfway and reaches each golden from the snapshot alone. The snapshot is taken when the pipeline stops rather than at a window seal, for the reason check 7 records. What is left is the runners restoring on start, which arrive with them under #66. Tracked in #68 |
-| **The per-entity learned model for hosts** | Large | The principals' half is built, in step 8. Each principal of the session corpus has a `morpheus.models.dfencoder` autoencoder trained on the CPU by `examples/layer5_model/train_models.py` on a fortnight before the week it scores, committed as plain numbers under `examples/layer5_model/models/`, loaded and checked against its recorded version by `load_models`, scored in CI by a NumPy forward pass that agrees with the upstream class wherever Torch imports, and pinned in the manifest with the end of its training data, so no model scores the rows it was fitted on; a joiner falls back to a population model fitted on the same fortnight. R-B-L5-001 and R-B-L5-002 return their first rows, 42 and 28, on a search head too. Three findings came with it and are recorded rather than tuned away: the scores are uncalibrated where the fortnight never varied a feature, a cumulative feature keeps a principal firing until the next training window, and R-D-L5-008 misses a new place whose first sign-in failed. `run_model.py` now trains on the fortnight and scores the week through the same pinned scorer; its standing card artifact, from 2026-10-03, predates that and scored the week it trained on. The hosts' half began in its own pull request: `EntityFrameStage` reduces each sealed hour of a host's flows, handshakes and process starts to one row on `host_key`, `train_models.py --hosts` fits one autoencoder per `ctx_peer_group` and one over every host as the fallback, and `TC5ScoreStage(entity_column="host_key")` scores the frame in a thirteenth composed corpus whose planted drifting host is the only one whose daily trajectory meets R-P-L3-009's conditions. The SIEM half followed in its own pull request: the frame rows reach the app on `morpheus:score:host`, Behavior summary rolls their scores into `peak_z` on the machine, R-P-L3-009 reads the trajectory, returns the drifting host's last three days on a search head and writes the `host_watchlist` R-B-L7-004 reads, and every other search returns what it did. Moving the host corpus onto the epoch timeline for that run refitted the models on the same rows in another order, and the drifting host's last day reads 379 where it read 551. The third part, the daily drift over the TLS and DNS columns, followed in its own pull request: a daily `WindowSealStage` and `TC5DriftStage(aggregate="max")` run over `ja4_client_distinct` per host in the presentation pipeline and over `dns_subdomains_per_domain` per client in the application pipeline, R-P-L6-006 and R-P-L7-009 read the trajectories with R-P-L5-006's two conditions and write the same `host_watchlist`, and a search head returned the creeping host's last three days and the slow tunnel's last four, with every other search returning what it did but R-B-L6-001, which fires on each stack the creeping host acquires. The slow tunnel is the traffic the trajectory exists for: 52 subdomains on its busiest day, half R-B-L7-001's floor, and 1.13 times the day before, so the rule beside it never sees it. Which entity classes have a score is tabulated below the table. Tracked in #59 |
-| Risk write path and suppression for the shipped detections | Small | Built, in step 6. Every detection collects its rows into a `behavior_risk` index and is a per-result alert suppressed on its stated deduplication key for its dispatch window, from `lookups/rule_metadata.csv`; Chain assembly sums the risk records once each over the chains the events span and reads every resolver hop from one `resolution_methods` field; the behavior summary stopped summing a risk nothing wrote; R-P-L3-005, which read a field its own `streamstats` was creating, takes two passes and fires fifteen times; and the field linter resolves a field another search creates only through an index that search collects into. A search-head run held 94 risk records for the 94 rows the detections then returned; with the learned layer 5 models it held 166 risk records for the 166 rows the detections returned, with step 9's host baselines it held 198, and with step 10's network objects it held 209, with step 13's services and applications it held 213, with step 15's devices and physical chain it held 221, with step 8's host segment it held 233, with plan section 3.2's commissioning rule it held 235, and with plan section 3.3's HTTP and process trajectories it held 242, and with plan section 4.1's sensitive data rule it holds 245 risk records for the 245 rows the detections returned. Chain assembly returns one chain on the sample events, the tapped desk's at 135 against a threshold of 60, and the flooding host's, at 55, stays below it. Hysteresis stays not built until a real model scores near a threshold. Tracked in #57 |
+| Tracker state across a restart | Medium | Built, in step 16's first part. All twenty-four trackers under `morpheus.utils`, and the device stage's reboot counter, round-trip through `to_state` and `from_state` over plain JSON types, byte-identical for the same history whatever the hash seed; the forty-two stages that remember list their memory and are checked against it under every parameter the liveness registry exercises; a stop for a checkpoint keeps open windows and bindings; `CheckpointDirectory` keeps the snapshots; scored rows carry `resumed_from_state`; and control 13's seventh check stops all thirteen composed pipelines halfway and reaches each golden from the snapshot alone. The snapshot is taken when the pipeline stops rather than at a window seal, for the reason check 7 records. The runners restore on start with `--state`. Closed by #68 |
+| **The per-entity learned model for hosts** | Large | The principals' half is built, in step 8. Each principal of the session corpus has a `morpheus.models.dfencoder` autoencoder trained on the CPU by `examples/layer5_model/train_models.py` on a fortnight before the week it scores, committed as plain numbers under `examples/layer5_model/models/`, loaded and checked against its recorded version by `load_models`, scored in CI by a NumPy forward pass that agrees with the upstream class wherever Torch imports, and pinned in the manifest with the end of its training data, so no model scores the rows it was fitted on; a joiner falls back to a population model fitted on the same fortnight. R-B-L5-001 and R-B-L5-002 return their first rows, 42 and 28, on a search head too. Three findings came with it and are recorded rather than tuned away: the scores are uncalibrated where the fortnight never varied a feature, a cumulative feature keeps a principal firing until the next training window, and R-D-L5-008 misses a new place whose first sign-in failed. `run_model.py` now trains on the fortnight and scores the week through the same pinned scorer; its standing card artifact is the run of 2026-11-20. The hosts' half began in its own pull request: `EntityFrameStage` reduces each sealed hour of a host's flows, handshakes and process starts to one row on `host_key`, `train_models.py --hosts` fits one autoencoder per `ctx_peer_group` and one over every host as the fallback, and `TC5ScoreStage(entity_column="host_key")` scores the frame in a thirteenth composed corpus whose planted drifting host is the only one whose daily trajectory meets R-P-L3-009's conditions. The SIEM half followed in its own pull request: the frame rows reach the app on `morpheus:score:host`, Behavior summary rolls their scores into `peak_z` on the machine, R-P-L3-009 reads the trajectory, returns the drifting host's last three days on a search head and writes the `host_watchlist` R-B-L7-004 reads, and every other search returns what it did. Moving the host corpus onto the epoch timeline for that run refitted the models on the same rows in another order, and the drifting host's last day reads 379 where it read 551. The third part, the daily drift over the TLS and DNS columns, followed in its own pull request: a daily `WindowSealStage` and `TC5DriftStage(aggregate="max")` run over `ja4_client_distinct` per host in the presentation pipeline and over `dns_subdomains_per_domain` per client in the application pipeline, R-P-L6-006 and R-P-L7-009 read the trajectories with R-P-L5-006's two conditions and write the same `host_watchlist`, and a search head returned the creeping host's last three days and the slow tunnel's last four, with every other search returning what it did but R-B-L6-001, which fires on each stack the creeping host acquires. The slow tunnel is the traffic the trajectory exists for: 52 subdomains on its busiest day, half R-B-L7-001's floor, and 1.13 times the day before, so the rule beside it never sees it. Which entity classes have a score is tabulated below the table. Tracked in #59 |
+| Risk write path and suppression for the shipped detections | Small | Built, in step 6. Every detection collects its rows into a `behavior_risk` index and is a per-result alert suppressed on its stated deduplication key for its dispatch window, from `lookups/rule_metadata.csv`; Chain assembly sums the risk records once each over the chains the events span and reads every resolver hop from one `resolution_methods` field; the behavior summary stopped summing a risk nothing wrote; R-P-L3-005, which read a field its own `streamstats` was creating, takes two passes and fired fifteen times then; and the field linter resolves a field another search creates only through an index that search collects into. A search-head run held 94 risk records for the 94 rows the detections then returned; with the learned layer 5 models it held 166 risk records for the 166 rows the detections returned, with step 9's host baselines it held 198, and with step 10's network objects it held 209, with step 13's services and applications it held 213, with step 15's devices and physical chain it held 221, with step 8's host segment it held 233, with plan section 3.2's commissioning rule it held 235, and with plan section 3.3's HTTP and process trajectories it held 242, and with plan section 4.1's sensitive data rule it holds 245 risk records for the 245 rows the detections returned. Chain assembly returns one chain on the sample events, the tapped desk's at 135 against a threshold of 60, and the flooding host's, at 55, stays below it. Hysteresis stays not built until a real model scores near a threshold. Tracked in #57 |
 | Clock skew where the corpora cannot measure it | Medium | Step 7's runs are recorded: the search-head runs on Splunk 10.2.8 -- all forty-eight searches on 2026-10-09, all seventy-eight on 2026-10-17 -- returned what `expected_results.json` says for every one, over events whose wire format the first run, on 2026-10-05, corrected; the conformance runs of 2026-10-09 passed every marked variant on a card, 759 of 759 before step 6 and 760 of 760 after it, the parity test over all twelve corpora among them; both results and the model artifact are committed and the documents' numbers are tested against them; the clock skew experiment decides all sixty-two detections, and did again after steps 9 to 13 and 15, after the two daily trajectories over the TLS and DNS columns, after the HTTP and process trajectories of plan section 3.3 and plan section 4.1's sensitive data rule, which are unmoved to a minute under the one clock each reads, and after the host segment's rule, which holds to a minute across the five collector clocks that feed and resolve the host frame; the eight step 10 added hold to a minute on collector and switch clocks, step 11 measured layer 3 on its routers' clocks, and step 12's leases and inventory reports gave layers 4 and 6 clocks a sweep can move; section 3.2's commissioning rule holds to a minute on collector and switch clocks, as the layer 1 rules beside it do. What it could not measure remains: the SaaS pair's corpus carries one clock and needs the context store's record time per row, layers 4 and 6 are measured only as a uniform shift until their corpora carry an exporter per packet capture and an inspection point per egress, and the 120-second join tolerance itself needs a corpus whose chain steps sit within a minute of each other on different clocks. Recorded under #58; correcting the clocks rather than measuring them is #62 |
-| Host baselines at layers 3, 4 and 6 | Medium | Built, in step 9. `TC3BaselineStage` keeps each host's hourly peak fan-out, fan-in and byte asymmetry over fourteen days, with an optional group column so one address in two routing domains is two hosts, and the network corpus gained the fortnight it is measured against. R-B-L3-001 fires on a step above the source's own history with the literal fifty kept as a floor, and a DHCP server's Monday checks, which the literal fired on, are its control; R-B-L3-006 reads fan-in onto a destination the inventory calls a workstation, R-B-L3-007 a first contact more lopsided than the host has ever sent, and R-D-L3-008 a port sweep inside the estate. `community_id` is on layers 3 and 6, and a report joins one connection across layers 3, 4 and 6 on it. `normalize_hostname` keys a host in the endpoint, asset, enrichment and envelope stages and in the layer 5 target, so `FIN-01` and `fin-01` are one host and R-C-001 joins without folding case; the asset record carries `device_role`, `os_family` and `os_version`, R-C-001 requires a server, R-B-L7-004 scales its severity by criticality and carries the owner, and R-B-L6-001 is gated on a managed host again. Every host feature is read by a search or listed under [Features without a rule](#features-without-a-rule), and a test holds the list to the stages. What remains: layer 4 still has no per-host baseline beyond the per-triple envelope, `ja4_client_changed` has no rule because the corpus shows nothing a rule on it would add, R-P-L3-005 now visibly fires on every host's first minutes of the day and wants the same step condition, and the inventory is looked up on the address at layer 6 until hosts have an identity across layers (#63). Tracked in #60 |
+| Host baselines at layers 3, 4 and 6 | Medium | Built, in step 9. `TC3BaselineStage` keeps each host's hourly peak fan-out, fan-in and byte asymmetry over fourteen days, with an optional group column so one address in two routing domains is two hosts, and the network corpus gained the fortnight it is measured against. R-B-L3-001 fires on a step above the source's own history with the literal fifty kept as a floor, and a DHCP server's Monday checks, which the literal fired on, are its control; R-B-L3-006 reads fan-in onto a destination the inventory calls a workstation, R-B-L3-007 a first contact more lopsided than the host has ever sent, and R-D-L3-008 a port sweep inside the estate. `community_id` is on layers 3 and 6, and a report joins one connection across layers 3, 4 and 6 on it. `normalize_hostname` keys a host in the endpoint, asset, enrichment and envelope stages and in the layer 5 target, so `FIN-01` and `fin-01` are one host and R-C-001 joins without folding case; the asset record carries `device_role`, `os_family` and `os_version`, R-C-001 requires a server, R-B-L7-004 scales its severity by criticality and carries the owner, and R-B-L6-001 is gated on a managed host again. Every host feature is read by a search or listed under [Features without a rule](#features-without-a-rule), and a test holds the list to the stages. What remains: layer 4 still has no per-host baseline beyond the per-triple envelope, `ja4_client_changed` has no rule because the corpus shows nothing a rule on it would add, R-P-L3-005 now visibly fires on every host's first minutes of the day and wants the same step condition. The inventory is looked up on `host_key` at layer 6 since #63. Tracked in #60 |
 | Host identity across layers, the lease producer and a real edge stream | Large | Built, in step 12. `TC2BindingStage` takes a grant column, so a DHCP server's acknowledgements close into leases that last the term the server granted, and an EDR agent's inventory reports into which machine each interface belongs to; the network, transport, presentation and application corpora, and the campaign's layers 3, 4 and 6, resolve each source address through both with `BindingResolverStage` and carry `mac_address`, `host_key` and each hop's binding identifier, with chains rooted on the machine. `TC7EndpointStage` writes the same `host_key` for a process, and a host identity harness seals four layers together and finds one workstation one entity and one chain, with a re-leased address as the control. `EdgeEmitStage` writes `morpheus:edge` records with both ends' identifiers and layers, the relation, the join method and the child's `lineage_id`; every estate and campaign resolver writes its binding's identifier; the SIEM gains `binding_l2` and `binding_l5_l2` with refresh and expiry jobs, a directory lookup the estate supplies, a host evidence report and an identity walk that agrees with the pipeline on all twenty-five sign-ins; and R-C-002 and R-C-004 join on `community_id` and `session_key` where present. Departures: chains stay one per layer in the single-layer corpora, which seal alone, and only the harness seals layers together; the layer 3 and 4 compositions carry `host_key` without the machine's asset context, which the harness attaches; DNS and HTTP are resolved to a machine but not to a session, because the application corpus has no sessions; and the reference corpus's flows are no longer sent to the SIEM, rather than being renamed. The DHCP and EDR collectors themselves are not Morpheus. Gaps G03, G04, G17, G43, G52 and G80 are closed by #63 |
 | Network-object detections on existing columns, traffic volume, VLAN, 802.1X timing, binding ends | Medium | Built, in step 10. R-D-L1-002 reads the optical tap step, R-D-L1-003 flap instability with restarts excluded, R-D-L1-006 a neighbour the port has never had, and a `Device restart` report gathers the reboot flags into one row per device. `TC1RateStage` divides each delta by its interval into error, discard and traffic rates and `utilization` against `link_speed_bps`, from the 64-bit octet counters TC-1 now requires, and measures each port's error rate against its own peak (R-B-L1-005) and its traffic against its own peak and trough per UTC hour (R-B-L1-007). `link_key` names a link by its two ends and `Topology - LLDP adjacency` keeps the record; R-B-L2-002 leaves trunk and LAG-member ports out. `ouis_per_vlan` is keyed `site_id:vlan_id`, measured against its own history and read by R-B-L2-006; the four-part key is gone from Part 2. `TC2AuthStage` keeps each port's 99th percentile and R-B-L2-007 and 008 read its two tails. `TC2BindingStage` gains a stop column and a snapshot mode, and the corpus ends one binding `explicit` and one `snapshot_absent`. What remains: a link resolves to one name from both ends only where the LLDP identity and the key the poller builds agree, which needs TC-0's mapping; a restart splits each of its ports' layer 1 bindings for the poll its neighbour is unknown; discards have no baseline; and the hour-of-day history is untested beyond one hour of corpus. Tracked in #61 |
-| Envelope validation, clock quarantine, collector and pipeline health, late-arrival delivery, platform baselines | Medium | Built, in step 11. Every corpus record carries `observed_time`, `ingest_time`, `clock_source`, `clock_offset_ms`, `sampling_policy` and `tenant_id`, and every layer 3 flow `exporter_id`. `EnvelopeValidateStage` stamps `ingest_time`, marks a missing field that has no stated reason, and quarantines a record whose clock is unsynchronized or more than a second out: the telemetry corpus's DMZ poller, three polls at 4500 ms, reaches `morpheus:quarantine` and nothing else. `CollectorSequenceStage` finds the ARP sensor's three undelivered records; `PipelineHealthStage` writes 851 `morpheus:health` records over the sample events, and its per-feed baseline steps on the SaaS corpus's doubling tenant alone. Nine more stateful stages refuse a far-future time; a late flow reaches `morpheus:late` and no detection, and every detection reads `window_complete=true`. Four reports ship with expectations, and Part 2 gains TC-P. The layer 3 to 7 window stages' clocks are guarded too: the fifteen stateful TC-3 to TC-7 stages and `WindowSealStage` take `max_clock_skew_seconds`, a row further ahead of the stream than it allows enters no window, moves no watermark and sets `clock_refused`, and the sealer emits such a row in its own `sealed_by=refused` message rather than letting one far-future row seal every open window. What is not built: correcting an event time by the offset a collector reports |
+| Envelope validation, clock quarantine, collector and pipeline health, late-arrival delivery, platform baselines | Medium | Built, in step 11. Every corpus record carries `observed_time`, `ingest_time`, `clock_source`, `clock_offset_ms`, `sampling_policy` and `tenant_id`, and every layer 3 flow `exporter_id`. `EnvelopeValidateStage` stamps `ingest_time`, marks a missing field that has no stated reason, and quarantines a record whose clock is unsynchronized or more than a second out: the telemetry corpus's DMZ poller, three polls at 4500 ms, reaches `morpheus:quarantine` and nothing else. `CollectorSequenceStage` finds the ARP sensor's three undelivered records; `PipelineHealthStage` writes 1,100 `morpheus:health` records over the sample events, and its per-feed baseline steps on the SaaS corpus's doubling tenant alone. Nine more stateful stages refuse a far-future time; a late flow reaches `morpheus:late` and no detection, and every detection reads `window_complete=true`. Four reports ship with expectations, and Part 2 gains TC-P. The layer 3 to 7 window stages' clocks are guarded too: the twenty stateful TC-3 to TC-7 stages and `WindowSealStage` take `max_clock_skew_seconds`, a row further ahead of the stream than it allows enters no window, moves no watermark and sets `clock_refused`, and the sealer emits such a row in its own `sealed_by=refused` message rather than letting one far-future row seal every open window. What is not built: correcting an event time by the offset a collector reports |
 | Device telemetry class and R-C-003 | Large | Built, in step 15. A `tc1_device` sub-class keyed `site_id:device_id` carries the device's own poll, and `TC1DeviceStage` reads a restart from `sysUpTime` as the counter normalization does, measures restarts per period against the device's own thirty days and counts the periods running that each held more, which R-P-L1-009 reads, places a configuration change against the estate's change window, which R-D-L1-008 reads, and differences the routing table. The `Device restart` report reads the device's restart first and gathers its ports' flags beside it. `TC2CardinalityStage` keeps OUI novelty per port as `oui_first_seen_on_port`, the closed binding carries `oui`, and `TC3ReachStage` writes `dst_is_management` from the estate's prefixes, with a `vlan_designations` lookup on the search head. R-C-003 ships, over a rogue-host actor in the campaign corpus, which now holds layers 1, 2 and 3 at headquarters, with three controls each one condition short. What remains: the gauges -- `cpu_util`, `mem_util`, `syslog_rate`, `bgp_peer_count` -- are carried and read by no rule; a change window is one window for the estate rather than one per device or per day; and the management prefixes are given to the stage and to the lookup separately, so the two can disagree. Tracked in #65 |
 | Service and application entity | Large | Built, in step 13. `TC7ServiceStage` keys a service on `sni:dst_port`, or `dst_ip:dst_port` without a name, and measures its connections, bytes and distinct clients per window, new client fingerprints, and its clients against its own busiest day; R-B-L7-007 reads it. DNS and HTTP clients are measured against their own busiest day, and R-B-L7-001 and R-D-L7-005 threshold the ratio with the literal as a floor; `TC7DnsStage` reads `response_code` into an NXDOMAIN ratio and counts distinct registered domains per client, and R-B-L7-008 reads both; `TC7HttpStage` reads the user agent into a family, an operating system and per-client novelty. `TC6CertificateStage` keys a destination on `dst_ip:sni`, and R-D-L6-002 groups on it. TC-0 gains an `application` kind keyed `address:port` and carrying `service_account` and `owning_team`, produced by `TC0ApplicationStage` on `context:application` and attached as `ctx_application_*` at layers 4, 6 and 7; the context corpus reassigns a server and records it late. `TC4FlowStage` carries the options, segment size and window of each SYN packet into a per-host `stack_fingerprint`, and R-B-L4-004 ships as a join on `host_key` rather than on a flow. What remains: `client_app` is still read by nothing; a SaaS application is not yet an entity of its own, only the servers that answer for one; the 5xx ratio is not measured per service; and user agent novelty is per client, not per principal. Gaps G10, G29, G49, G50, G51 and G77 are closed by #64 |
 | Model rules R-B-L4-001 and R-B-L7-003 | Medium | Scored, under the repository audit's ruling D2. Both models moved into `models/inventory`, which records each file's digest and upstream provenance; `TC4AbpScoreStage` scores the ABP booster through XGBoost and `TC7SidScoreStage` the SID model through ONNX Runtime, both on the CPU and both in the CI tiers, and every score carries the version of the file that produced it. The Triton path is removed. Under plan section 4.1 both stages run in the composed pipelines: the SID model over the HTTP class's `request_body`, where R-B-L7-003 ships and finds the leaker's three bodies and not the ordinary client's, and the ABP booster over every flow in the transport pipeline. What remains: R-B-L4-001 is not a detection, because the booster scores all 456 of the transport corpus's flows between 0.89 and 0.93, above the upstream threshold of 0.5, and of the 200 random probes in its conversion check only 10, all large PSH-free flows, score below it; which class the upstream model meant as anomalous is not recorded. Gap G48 in the retrospective |
-| Entity sharding router configuration | Small | `RouterStage` wiring. The stable hash it needs already ships as {py:mod}`~morpheus.utils.sharding`; what remains is the pipeline configuration around it, asserted equal to the unsharded golden under control 13. Tracked in #66 |
-| Runnable segment compositions and SIEM transport | Large | The runners are built, in step 16: `examples/behavioral_analytics/run_<segment>.py` for all ten segments, the host segment among them, reads one JSON lines file per class with `FileSourceStage`, runs the segment's composition, and ends in `MinimizationStage`, `SiemWireStage` and a new `SiemWireSinkStage`, which writes a file or a Kafka topic per sourcetype with null fields left out, as neither generic writer does. Beside the scored stream every runner writes `morpheus:health` through `PipelineHealthStage` as `envelope.health` runs it for the harnesses, and `morpheus:edge` through `EdgeEmitStage` for a segment whose corpus module names its hops in `EDGE_HOPS`, so the two forwarder monitors that had nothing to read are fed. `--state` restores every stage's memory on start and checkpoints on stop, and `test_segment_runners.py` holds each runner's output to its composition line for line, restarts three segments halfway with equal output, and finds no principal in any segment's output under the example policy. One health count is still normalized in that restart check: `fallback`, because `envelope.health` drops a column that is null on every row of the frame it is given before `PipelineHealthStage` reads it, and `model_fallback_used` is null on the whole fortnight before the scored week, so a run stopped inside the fortnight answers nothing where the whole replay answers zero. The repair is upstream of the health stage, a score stage writing false rather than null where no manifest covers the row, and is not made yet. Building them found two more NaN-identity defects: `TC6ContentStage` counted a missing content type as present, and `MinimizationStage`'s copy check matched a gap in a digested column to a gap in a kept one. The compositions still live beside their corpora, and the runners import them. The transport is configured: `examples/splunk_lineage_app/transport/` holds a Splunk Connect for Kafka sink over one topic per sourcetype, posting to the raw endpoint so the `props.conf` stanzas set `_time`, and an `inputs.conf` with the HEC token and a forwarder monitor per runner file, all rendered from the sourcetype inventory and held to it, to the app and to the runners' own naming by `test_splunk_transport.py`. Every one of the fifty-eight stages is a `morpheus run pipeline-other` command, and `test_lineage_stage_cli.py` builds each one and holds the nine compositions in the example README to the CLI; widening it found three constructors the CLI could not build and that an absent list option reached a stage as an empty tuple rather than its None default, which is repaired in `register_stage`. The sharding variant is built: `session_pipeline.run_pipeline(shards=N)` runs the layer 5 composition as control 4 describes, over `ShardSplitStage` and `RouterStage` keyed on `stable_shard`, and the harness holds it to the unsharded golden on every column about an entity, with the three stream-accounting columns (`sealed_by`, `day_sealed_by`, `session_abandoned`) named as the ones a branch decides for itself, and a negative control that splits a principal across branches and changes the features. The real-feed normalizations are in the row below. Tracked in #66 |
-| Per-class collector input contracts, samples and layer 3-7 normalization schemas | Medium | The contracts and samples are built, in step 16: `examples/behavioral_analytics/input_contracts.json` names the type, unit, collector-side source and whether it is required for every column of all twenty-one input classes, `collector_contract.md` is rendered from it, each segment's corpus is exported to `samples/<segment>/<class>.jsonlines`, and `test_input_contracts.py` holds all eleven corpus builders to the contract and the committed files to what the builders build. The normalization is built too: `FlowRecordNormalizeStage` takes IPFIX, decoded from a packet capture by `morpheus.utils.ipfix` (RFC 7011 templates scoped per exporter and observation domain, RFC 5103 reverse counters), into the TC-3 record, `exporter_id` included, and `morpheus.utils.collector_schemas` holds one `DataFrameInputSchema` per layer 5, 6 and 7 sub-class -- Microsoft Entra ID sign-in records, Zeek `ssl.log` joined to `x509.log`, `http.log`, `dns.log`, the Microsoft 365 unified audit log and Windows System Monitor event 1 joined to the event 7 of its own image -- with Zeek read through `parsers/zeek.py`, whose pandas path could not read a standard Zeek header and now does. The sign-in mapping is the one `examples/upstream_reuse/evaluate.py` measures as its `azure` source, and a test holds the two to each other. `examples/behavioral_analytics/fixtures/` renders seven committed samples in those formats (and, since the repository audit's plan sections 4.7b and 4.7c, every other class's sample, from Telegraf's SNMP metrics to NetBox's changelog), and `test_collector_schemas.py` holds each normalized fixture to its sample column for column and the network, session, application, SaaS and endpoint segments run over them to the files they write from the samples, byte for byte. Zeek cannot carry what an inspecting proxy saw inside a TLS session, so `content_type_declared` and `content_type_detected` are null from it, and a cloud identity provider has no on-premises `target_host`, so that is null from the Entra ID schema; the test asserts both rather than excusing them. What remains is a per-packet source for `TC4FlowStage`. The upstream DOCA path could not be that source, since its `DocaConvertStage` emitted only `src_ip` and the payload, and the repository audit's ruling D1 removed it; a per-packet collector is new work. The collectors themselves remain out of scope. Tracked in #66 |
+| Entity sharding router configuration | Small | Built for layer 5: `compositions/session.py` takes `shards=N` and wires `ShardSplitStage` and `RouterStage` over {py:mod}`~morpheus.utils.sharding`. The other layers' compositions do not take it yet. Tracked in #66 |
+| Runnable segment compositions and SIEM transport | Large | The runners are built, in step 16: `examples/behavioral_analytics/run_<segment>.py` for all ten segments, the host segment among them, reads one JSON lines file per class with `FileSourceStage`, runs the segment's composition, and ends in `MinimizationStage`, `SiemWireStage` and a new `SiemWireSinkStage`, which writes a file or a Kafka topic per sourcetype with null fields left out, as neither generic writer does. Beside the scored stream every runner but the context one writes `morpheus:health` through `PipelineHealthStage` as `envelope.health` runs it for the harnesses, and `morpheus:edge` through `EdgeEmitStage` for a segment whose corpus module names its hops in `EDGE_HOPS`, so the health monitor is fed; the edge monitor is not yet, because no segment names its hops. `--state` restores every stage's memory on start and checkpoints on stop, and `test_segment_runners.py` holds each runner's output to its composition line for line, restarts three segments halfway with equal output, and finds no principal in any segment's output under the example policy. Every health count is compared as written in that restart check, `fallback` included since plan section 3.7. Building them found two more NaN-identity defects: `TC6ContentStage` counted a missing content type as present, and `MinimizationStage`'s copy check matched a gap in a digested column to a gap in a kept one. The compositions live in `morpheus.compositions`, and the runners import them from there. The transport is configured: `examples/splunk_lineage_app/transport/` holds a Splunk Connect for Kafka sink over one topic per sourcetype, posting to the raw endpoint so the `props.conf` stanzas set `_time`, and an `inputs.conf` with the HEC token and a forwarder monitor per runner file, all rendered from the sourcetype inventory and held to it, to the app and to the runners' own naming by `test_splunk_transport.py`. Every registered stage is a `morpheus run pipeline-other` command, and `test_lineage_stage_cli.py` builds each one and holds the nine compositions in the example README to the CLI; widening it found three constructors the CLI could not build and that an absent list option reached a stage as an empty tuple rather than its None default, which is repaired in `register_stage`. The sharding variant is built: `session_pipeline.run_pipeline(shards=N)` runs the layer 5 composition as control 4 describes, over `ShardSplitStage` and `RouterStage` keyed on `stable_shard`, and the harness holds it to the unsharded golden on every column about an entity, with the three stream-accounting columns (`sealed_by`, `day_sealed_by`, `session_abandoned`) named as the ones a branch decides for itself, and a negative control that splits a principal across branches and changes the features. The real-feed normalizations are in the row below. Tracked in #66 |
+| Per-class collector input contracts, samples and layer 3-7 normalization schemas | Medium | The contracts and samples are built, in step 16: `examples/behavioral_analytics/input_contracts.json` names the type, unit, collector-side source and whether it is required for every column of all twenty-one input classes, `collector_contract.md` is rendered from it, each segment's corpus is exported to `samples/<segment>/<class>.jsonlines`, and `test_input_contracts.py` holds all eleven corpus builders to the contract and the committed files to what the builders build. The normalization is built too: `FlowRecordNormalizeStage` takes IPFIX, decoded from a packet capture by `morpheus.utils.ipfix` (RFC 7011 templates scoped per exporter and observation domain, RFC 5103 reverse counters), into the TC-3 record, `exporter_id` included, and `morpheus.utils.collector_schemas` holds one `DataFrameInputSchema` per sub-class, at first at layers 5, 6 and 7 -- Microsoft Entra ID sign-in records, Zeek `ssl.log` joined to `x509.log`, `http.log`, `dns.log`, the Microsoft 365 unified audit log and Windows System Monitor event 1 joined to the event 7 of its own image -- with Zeek read through `parsers/zeek.py`, whose pandas path could not read a standard Zeek header and now does. The sign-in mapping is the one `examples/upstream_reuse/evaluate.py` measures as its `azure` source, and a test holds the two to each other. `examples/behavioral_analytics/fixtures/` renders seven committed samples in those formats (and, since the repository audit's plan sections 4.7b and 4.7c, every other class's sample, from Telegraf's SNMP metrics to NetBox's changelog), and `test_collector_schemas.py` holds each normalized fixture to its sample column for column and the network, transport, session, application, SaaS and endpoint segments run over them to the files they write from the samples, byte for byte. Zeek cannot carry what an inspecting proxy saw inside a TLS session, so `content_type_declared` and `content_type_detected` are null from it, and a cloud identity provider has no on-premises `target_host`, so that is null from the Entra ID schema; the test asserts both rather than excusing them. `collector_schemas.packets` reads a packet capture file for `TC4FlowStage`; capturing live is the deployment's. The upstream DOCA path could not be that source, since its `DocaConvertStage` emitted only `src_ip` and the payload, and the repository audit's ruling D1 removed it. The collectors themselves remain out of scope. Tracked in #66 |
 | TC-1 and TC-2 collectors | Medium | The SNMP, LLDP, DHCP, and 802.1X polling itself. Tier 1 is not Morpheus; the counter normalization those collectors feed does ship, as `TC1NormalizeStage`, and it consumes raw monotonic totals with sysUpTime beside them, not pre-differenced deltas. Out of scope by design; not tracked |
-| Graph store beside Splunk | Medium | Optional by design: nothing in Part 3 depends on it and Splunk is the detection surface. Deliberately left open. The one concrete piece worth taking early is small and is listed under the network-object detections above: an LLDP adjacency lookup over `binding:l1`, which step 10 built and the app refreshes, and an 'Entity view' SPL recipe per entity class in the app README, which is not written. Not scheduled; recorded as gap G08 |
-| Cloud control-plane sub-class (`tc7_cloud`) | Medium | CloudTrail, Azure Activity, GCP Audit and Kubernetes audit are outside the design although a role assumption or `kubectl exec` has exactly the shape `TC7SaasStage` measures. Specified in Part 2 with the baseline key extended to (principal, account, operation); the corpus, variant column set and rule wait until the service entity and normalization schemas exist. Not scheduled; recorded as gap G56 |
+| Graph store beside Splunk | Medium | Optional by design: nothing in Part 3 depends on it and Splunk is the detection surface. Deliberately left open. The one concrete piece worth taking early is small and is listed under the network-object detections above: an LLDP adjacency lookup over the layer 1 rows' `link_key`, which step 10 built and the app refreshes, and an 'Entity view' SPL recipe per entity class in the app README, which is not written. Not scheduled; recorded as gap G08 |
+| Cloud control-plane sub-class (`tc7_cloud`) | Medium | CloudTrail, Azure Activity, GCP Audit and Kubernetes audit are outside the design although a role assumption or `kubectl exec` has exactly the shape `TC7SaasStage` measures. Specified in Part 2 with the baseline key extended to (principal, account, operation); the corpus, variant column set and rule are not written, though the service entity and normalization schemas they waited for now exist. Not scheduled; recorded as gap G56 |
 
 ### Which entity classes have a score
 
@@ -4542,15 +4575,15 @@ with no model and no drift stage behind them.
 | Entity class | Learned score | Trajectory over | Rules that read it |
 | --- | --- | --- | --- |
 | Principal (`user_principal`) | One `dfencoder` autoencoder per principal, `session_pipeline` | The daily mean of its score; its weekly object-type breadth, `saas_object_types_in_week` | R-B-L5-001, R-B-L5-002, R-P-L5-006, R-P-L7-006 |
-| Host (`host_key`) | One autoencoder per `ctx_peer_group`, `host_score_pipeline` | The daily mean of its score; its daily distinct TLS stacks, `ja4_client_distinct`; the daily largest subdomain count it asks one domain for, `dns_subdomains_per_domain` | R-P-L3-009, R-P-L6-006, R-P-L7-009 |
+| Host (`host_key`) | One autoencoder per `ctx_peer_group`, `host_score_pipeline` | The daily mean of its score; its daily distinct TLS stacks, `ja4_client_distinct`; the daily largest subdomain count it asks one domain for, `dns_subdomains_per_domain`; its daily distinct paths as an HTTP client; its daily new process pairs | R-P-L3-009, R-P-L6-006, R-P-L7-009, R-P-L7-010, R-P-L7-011 |
 | Port, link and device (layers 1 and 2) | None | The optical forecast's days to threshold and the device's reboot rate, each counted by its own stage | R-P-L1-004, R-P-L1-009 |
 | Flow source (layer 3) | None | Fan-out rises counted over the behavior summary by `streamstats` | R-P-L3-005 |
 | Service, application, VLAN, transfer | None | None | -- |
 
 The host's two column trajectories are keyed on `src_ip` in the pipelines, where the handshakes and queries carry the
 address, and the searches write the watchlist under `host_key` where the lease named the machine and the address where it
-did not. HTTP behaviour and process behaviour have no trajectory: `http_distinct_paths` per client and the endpoint
-novelty count per host are the next columns a daily seal would take, and nothing here has measured them.
+did not. HTTP and process behaviour have theirs since: R-P-L7-010 reads the daily count of distinct paths per client, and
+R-P-L7-011 the daily count of new process pairs per host.
 
 ### Open questions this work has not answered
 
@@ -4652,8 +4685,8 @@ out. The experiment runs every collector sweep twice -- uncorrected, and with ea
 offset it was given -- and the two curves are in [the experiment's README](https://github.com/kj299/Morpheus/blob/main/examples/clock_skew/README.md).
 The delta is one finding. Inside the bound, quarantine costs nothing: at a second's spread no corpus holds anything
 but the DMZ poller it always holds. Beyond it, no rule ever accuses something it should not, but every rule reading a
-held collector loses everything it accused -- at ten seconds, thirteen accusations on the estate, twenty-seven on
-layer 3, four on layer 4, twenty-two on layer 5, six on layer 6, three on DNS and HTTP and all five chains'
+held collector loses everything it accused -- at ten seconds, sixteen accusations on the estate, twenty-seven on
+layer 3, five on layer 4, twenty-two on layer 5, twelve on layer 6, fifteen on DNS and HTTP and all five chains'
 attackers -- at spreads where the uncorrected pipeline still decided
 correctly, because the single-layer rules held to a minute and the chains to thirteen. Quarantine trades a wrong
 answer for no answer, and a one-second bound makes that trade long before any rule here needs it; the bound
@@ -4710,8 +4743,8 @@ and planted the actor the search exists for: the workstation on the tapped port 
 after the tap, so that port's chain carries 50 and 55 together, 105, and the search returns it, naming both rules
 and the three resolution methods the ladder took. R-D-L1-010, which reads the same lost light against the port's
 commissioning level, later added its 30 to the chain, which now sums to 135 and names three rules. The flooding host's chain stays at 55 beside it, the quiet case
-that proves the threshold is doing the work. The run that would return the row on a search head has not been made
-yet; the thirteenth run, over the events before the plant, is kept with the twelve before it. Before that change no detection stanza collected, raised a notable or alerted, so
+that proves the threshold is doing the work. The run of 2026-10-26 was the first to return the row on a
+search head, and every run since has. Before that change no detection stanza collected, raised a notable or alerted, so
 `risk_score` never landed in any index the chain search read, and three documents called that a deployment step.
 The `morpheus:edge` events carry the chain now: `EdgeEmitStage` writes each edge with its child's `lineage_id`, so
 an edge's join method is counted with the chain it belongs to.
@@ -4772,7 +4805,7 @@ produced without reading every stage, there was no mechanism to send less, and s
 ever be written down as an intention. Three things now exist.
 
 **An inventory** ({py:mod}`~morpheus.utils.personal_data`), derived from the code and checked against it.
-Every column the four reference pipelines emit is classified by what it says about a person on its own:
+Every column a composed pipeline's golden file holds is classified by what it says about a person on its own:
 whether it *identifies* them, *addresses* their device, *locates* them, *profiles* their behaviour, or is
 a *pseudonym* that re-identifies against the binding tables -- or none of those, in which case it is about
 a network element or the pipeline. A new feature column fails a test until somebody has decided which.
@@ -4827,7 +4860,7 @@ material that makes those decisions possible to take, and to audit afterwards.
 Do not build all seven layers at once. The dependency structure and the value distribution both argue for
 this order:
 
-1. **Layers 5 and 7 first.** `morpheus_dfp` applies directly, the entity (user) is unambiguous, the
+1. **Layers 5 and 7 first.** The upstream `morpheus_dfp` was written for them, though Part 0's Pass 4 rejects its stages, the entity (user) is unambiguous, the
    cardinality is tractable, and these two layers produce most of the standalone detection value. Ship
    R-B-L5-001, R-P-L5-006 and R-B-L7-002; all three ship, R-B-L5-001 over a learned model per principal.
 2. **The lineage substrate second**, connecting those two layers only. Prove the `event_uid` and
@@ -4860,12 +4893,12 @@ resolution, window sealing), feature stages for every telemetry class from TC-0 
 scoring path with a learned model per principal in the model's slot, a host feature frame scored by a
 learned model per peer group, control 8's total order, and control 13's seven
 checks over thirteen composed corpora, which ran in CPU mode in the fork's own CI on every push and pull
-request from 2026-10-03 to 2026-10-12 -- no Actions run is recorded after that, through pull requests #87 to
-#99, for a cause the repository does not show -- and in GPU mode on one card, where the twelve that existed then
+request from 2026-10-03, except from 2026-10-12 to 2026-10-24, when Actions was switched off for the
+repository -- and in GPU mode on one card, where the twelve that existed then
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135.
 That is sixty-three stages and fifty-five supporting
-modules, covered by 3,166 distinct tests, itemized in
+modules, covered by 3,176 distinct tests, itemized in
 [Part 6](#provided). Sixty-two of the sixty-three rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a
@@ -4893,12 +4926,13 @@ the events plan section 4.7b regenerated returned what was then written for all 
 over the events plan section 4.7c regenerated returned what is written for all eighty-seven the app now ships. [The retrospective](./12_behavioral_analytics_retrospective.md)
 scores what all of that adds up to for each class of entity on a network, and lists what it does not.
 
-What remains design rather than a running system: one of the sixty rules as a detection (R-B-L4-001, whose
+What remains design rather than a running system: one of the sixty-three rules as a detection (R-B-L4-001, whose
 booster scores every flow but which no saved search reads, because it scores every flow in the corpus above its
 threshold), the
-hysteresis half of control 9 (its suppression half ships on every detection), controls 10 and 11 as code, the sharding router's wiring, and clock
-correction, since `clock_source` and `clock_offset_ms` are schema that nothing produces or checks. Layer 5
-is the case to state precisely: **each principal has a learned model of their own, hosts share one per peer group, and nothing else is scored.**
+hysteresis half of control 9 (its suppression half ships on every detection), controls 10 and 11 as code, sharding in the layers other than 5, and clock
+correction: `clock_source` and `clock_offset_ms` are carried and checked, and a record too far out is quarantined, but
+nothing subtracts the offset. Layer 5
+is the case to state precisely: **each principal has a learned model of their own, hosts share one per peer group, and no other entity has a learned baseline.**
 `mean_abs_z` and `max_abs_z` are produced by
 {py:class}`~morpheus.stages.telemetry.tc5_score_stage.TC5ScoreStage` from a per-principal
 `morpheus.models.dfencoder` autoencoder, trained once on the session corpus's fortnight of ordinary habits and
@@ -4912,13 +4946,12 @@ that is this document's flagship predictive claim is built and tested --
 {py:class}`~morpheus.stages.telemetry.tc5_drift_stage.TC5DriftStage` reports the velocity, the
 acceleration, the length of the rising run and its total rise in the principal's own standard deviations
 -- against those learned scores. The scores are not calibrated, which is the first thing the model rules
-taught: a feature the fortnight never varied scores any change in the thousands. Hosts have one per peer group since step 8's second half, which no rule reads yet. Given no score column at all it carries a null in every drift column and says so once in the log.
+taught: a feature the fortnight never varied scores any change in the thousands. Hosts have one per peer group since step 8's second half, and R-P-L3-009 reads its daily trajectory. Given no score column at all it carries a null in every drift column and says so once in the log.
 Everything else at this layer is built: the session assembly and the six feature stages run under
 control 13's seven checks against a week-long corpus, the five deterministic rules and R-B-L5-005's
 per-principal session-duration baseline ship as saved searches with their predicates asserted against that
 corpus, and `morpheus:score:l5` is a produced sourcetype.
-Controls 1, 2, 4 and 12 now ship as code, ahead of the model
-that will consume them. Control 9 is a partial exception, since `determinism.quantize_value` ships but
+Controls 1, 2, 4 and 12 ship as code, and the learned models are scored under them. Control 9 is a partial exception, since `determinism.quantize_value` ships but
 the hysteresis half of it does not. Control 3 has now been measured, on the one machine with a card:
 `examples/layer5_model/run_model.py` sets `CUBLAS_WORKSPACE_CONFIG` before Torch is imported, enables
 `torch.use_deterministic_algorithms`, trains a per-principal autoencoder on the layer 5 corpus and checks
@@ -4937,11 +4970,11 @@ standard deviation -- would have been measuring the model's own jitter rather th
 behaviour, and every threshold tuned against those scores would have been tuned against noise. The
 fourth check did fail on its first run, and that is written up where the adapter is described.
 
-What that establishes is reproducibility of the scoring path and nothing more. A week of five principals
+What that establishes is reproducibility of the scoring path and nothing more. A fortnight of six principals
 is far too little data to train an autoencoder that detects anything, nothing in this document claims it
 does, and the artifact says so in a field of its own so the caveat travels with the numbers. What the
-pipeline publishes as `mean_abs_z` in its golden is still the reference scorer's arithmetic; the model
-occupies that slot only in the runner, which is what the fourth check measures. On a machine
+pipeline publishes as `mean_abs_z` in its golden is the committed models' score, computed on the CPU by a NumPy
+forward pass; the fourth check measures the same slot with the upstream class on a card. On a machine
 without Torch or without a card the runner exits non-zero and writes a failed verdict rather than
 reporting on a model it never trained, and both refusals are tested by shadowing Torch with a stub rather
 than by depending on its absence -- which is a distinction that cost a passing test the moment Torch was
@@ -5065,8 +5098,8 @@ authoritative about what pytest ran and not about what it was asked to run -- th
 being the entire thing under watch. It is still reconciled against the collected list, and the artifact
 now names what went unaccounted rather than only counting it.
 
-The wider upstream tier skipped itself, because that checkout's `tests/tests_data` fixtures were
-unfetched Git LFS pointers. Nothing here is a claim about the upstream suite on a GPU, and the limit
+The wider upstream tier skipped itself in that run, because the checkout's `tests/tests_data` fixtures were
+unfetched Git LFS pointers; it ran on 2026-11-19. Nothing in that run is a claim about the upstream suite on a GPU, and the limit
 none of it moves is the one worth repeating: one card, and the GPU tiers are not CI. The other limit that used to sit
 here -- that per-stage runs say nothing about the determinism controls -- has since been closed, and how
 is the subject of the next few paragraphs.

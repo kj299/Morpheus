@@ -33,4 +33,4 @@ services:
       - ../../../python/morpheus/morpheus/utils/splunk_conf.py:/morpheus_utils/splunk_conf.py:ro
     # No healthcheck of our own. The one this file used to carry called the management port without credentials,
     # which Splunk can refuse, and then the container never reads as healthy. The image ships its own, and
-    # run_search_head.sh waits for an authenticated search to succeed instead, which is the readiness that matters.
+    # run_search_head.sh waits on that and then makes one authenticated call, which is the readiness that matters.

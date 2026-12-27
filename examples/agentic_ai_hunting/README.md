@@ -52,8 +52,9 @@ cd examples/agentic_ai_hunting
 ./hunt.py catalog --markdown
 ```
 
-`run` exits 1 when a finding reaches `--fail-on` (default `critical`), so it can gate a pipeline, and 2 when the
-hunt could not be run. A line or file that cannot be read is skipped, counted in `coverage.skipped` and named on
+`run` exits 1 when a finding reaches `--fail-on` (default `critical`; `high` for `audit-config`, `medium` for
+`audit-pull`), so it can gate a pipeline, and 2 when the
+hunt could not be run or one hunt did not finish. A line or file that cannot be read is skipped, counted in `coverage.skipped` and named on
 standard error, and every other line is still hunted; `--strict` makes any skipped input exit 2 instead. The
 thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--injection-threshold`, and
 `--allow-host`, which adds to the default list of ordinary destinations (`--replace-allowlist` to use only yours).
@@ -65,7 +66,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | AAH-001 | Tool results, documents, and MCP resources, prompts and sampling requests that address the model | `tool_result`, `document` |
 | AAH-002 | An action after injected content that does what the text asked, or is risky in itself; data sent where any content said to, however it was worded | the above, `tool_call`, `process`, `prompt` |
 | AAH-003 | A credential read and sent by one command, or read and then data sent out | `file`, `tool_call`, `process`, `network` |
-| AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence, history erasure | `process`, `tool_call` |
+| AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence, history erasure | `process`, `tool_call`, `file` |
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
 | AAH-006 | One tool name from two servers, or a description steering another server's tool | `tool_manifest` |
 | AAH-007 | MCP tool and prompt definitions that changed after they were first seen or approved | `tool_manifest` |
@@ -235,7 +236,7 @@ lines, and one ending in `.csv` as an endpoint export. A rule file (`.cursorrule
 `tasks.json` file with a hook or a folder-open task, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
 with exit status 2; inside a directory it is passed over with nothing printed, the exit status is 0, and the only
 sign is `coverage.missing_types` listing every event type. A directory is read for those three endings and
-`.json`, in any letter case, for the rule, instruction and skill files, and for a `node_modules` folder inside a skill.
+`.json`, in any letter case, for `.csv` files whose columns are an endpoint export's, for the rule, instruction and skill files, and for a `node_modules` folder inside a skill.
 
 An MCP JSON-RPC transcript is JSON lines as well, each message wrapped as the schema shows, with the message
 under `message` beside its `ts` and `server`. Bare JSON-RPC messages, one to a line, are refused. An MCP client
@@ -357,7 +358,8 @@ test holds it to that, so `counts.json` can be passed on where the logs cannot. 
 Every finding has two names, worked out from the telemetry alone:
 
 - **`id`** (`F-...`) is that one finding. Hunting the same events again gives the same `id`, whatever the file is
-  called and whatever was added to it, from the command line, the MCP server or the pipeline stage.
+  called and whatever was added to it, from the command line, the MCP server or the pipeline stage. For a
+  configuration finding (AAH-008) the file's name is part of the `id`.
 - **`pattern_id`** (`P-...`) is that finding and every one like it, in any session: the same hunt over the same
   command, text or tool definition, or the same credential sent to the same host. A credential (AAH-012), a call rate
   and a file count have none.
@@ -424,7 +426,7 @@ claude mcp add agentic-hunt -- python3 examples/agentic_ai_hunting/mcp_server.py
 ```
 
 It offers `list_hunts`, `explain_hunt`, `summarize_telemetry`, `run_hunts`, `audit_mcp_config` and `scan_text`,
-over stdio, to any MCP client. Two properties matter because the server's caller is itself an agent that may be
+over stdio, to any MCP client. Four properties matter because the server's caller is itself an agent that may be
 under attack:
 
 - It reads only files under `AGENTIC_HUNT_ROOTS` (directories separated by `:`, or by `;` on Windows; the working
@@ -438,7 +440,7 @@ under attack:
 - A result is sized for a model to read: `run_hunts` returns the `limit` most severe findings (50 unless asked, 500
   at most, fewer if they would pass 256 KB) with `total` and `truncated` ahead of the list.
 - Arguments are held to each tool's input schema before any file is opened, and a request line the server cannot
-  read (not UTF-8, not JSON, a batch, five megabytes long) gets an error response while the server carries on.
+  read (not JSON, a batch, five megabytes long) gets an error response while the server carries on.
 
 ## The pipeline stage
 
@@ -541,7 +543,7 @@ pattern: the words after `cmd /c` were joined again without their quotes, which 
 space in it, and a backslash before `$` inside double quotes was dropped on a Windows line. The ten commands
 still not named are in the file, each with its reason: a COM class registered for the user, a logon setting that
 starts nothing, a path held in a loop variable or built by `Join-Path`, a `logrotate` script, a linker search
-path, and a `cmd` line that opens with `echo #`.
+path, a Git hook whose path is found at run time, and a `cmd` line that opens with `echo #`.
 `test_each_persistence_module_of_an_attack_tool_is_named_as_the_fixture_records` holds the engine to the file,
 command by command.
 

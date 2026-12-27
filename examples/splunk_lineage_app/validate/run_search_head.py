@@ -25,8 +25,9 @@ Two things stand between the checked-in events and a faithful run, and both are 
 whoever runs it:
 
 **The events are dated 1970.** The corpora count time from the epoch, so every timestamp in `sample_events/` falls
-in January 1970, and no search head accepts that: `MAX_DAYS_AGO` cannot exceed about thirty years, and an event
-outside it is quietly given some other time, which is the failure the procedure's own first check exists to catch.
+between January and March 1970, and no search head accepts that: `MAX_DAYS_AGO` cannot exceed about thirty years,
+and an event outside it is quietly given some other time, which is the failure the procedure's own first check
+exists to catch.
 So every timestamp is moved forward by one whole number of weeks, chosen so the newest event lands a few days
 before the run. A whole number of weeks keeps the hour of day, the weekday and every five-minute, hourly and daily
 boundary where it was, and every search compares `_time` only with another `_time`, so what each rule decides is
@@ -41,7 +42,7 @@ here as `| savedsearch` with an explicit time range covering every event, which 
 so a search is asked the same question its schedule would ask, over all the data at once rather than a slice.
 That is the same simplification the Python recomputation in `expected_results.json` makes.
 
-The order follows VALIDATION.md: the binding refreshes first, so the lookups exist; the five predictive searches,
+The order follows VALIDATION.md: the binding refreshes first, so the lookups exist; the seven predictive searches,
 so R-B-L7-002 and R-B-L7-004 read populated watchlists; every other detection, each writing its rows into
 `behavior_risk`; the summary search, so R-P-L3-005 has something to read; R-P-L3-005; Chain assembly, which sums
 what the detections wrote; and the expiry jobs last, because each rewrites the lookup it trims and one run earlier

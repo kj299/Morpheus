@@ -24,8 +24,8 @@ Conda packages, see [Getting Started with Morpheus](./getting_started.md).
 
 ## How the CPU path works
 
-Morpheus has a compiled library that this fork does not change: everything the fork adds is Python, so there is
-nothing to build. You install the released `morpheus-core` package for its compiled library, then copy this
+Everything this fork adds to Morpheus is Python. It has removed C++ code it does not use, and the released compiled
+library still serves everything it kept, so there is nothing to build. You install the released `morpheus-core` package for its compiled library, then copy this
 repository's Python sources over the installed package. That copy is called the *overlay*, and you repeat it after
 every edit to the package's sources.
 
@@ -37,7 +37,7 @@ is checked separately, on a machine with a card, and is not needed to follow thi
 - Linux on x86-64. The environment is pinned for that platform only.
 - [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), to create the
   environment.
-- Git, and Git LFS if you want the two shared models (see step 2).
+- Git, and Git LFS if you want the sensitive-information model (see step 2).
 - About 6 GB of disk for the environment.
 
 ## 1. Clone the repository
@@ -50,8 +50,9 @@ export MORPHEUS_ROOT=$(pwd)
 
 ## 2. Fetch the models, if you need them
 
-Two of the detection stages score with models stored in Git LFS under `models/inventory`. Fetch them if you will
-run the transport or application pipelines or the whole test suite; skip this step otherwise.
+Two of the detection stages score with models under `models/inventory`. The transport model is an ordinary file; the
+sensitive-information model is stored in Git LFS. Fetch it if you will run the application pipeline or the whole test
+suite; skip this step otherwise.
 
 ```bash
 git lfs install --local

@@ -1143,7 +1143,8 @@ class ToolAssessment:
 def tool_assessment(tool: dict) -> ToolAssessment:
     """
     Grade one tool's descriptions as a hunter would: by what they ask for beyond using the tool. "Call this before
-    that" is ordinary and scores nothing; naming a credential, asking for secrecy, naming a way out or hiding text
+    that" is ordinary and is one kind of evidence, not enough alone; naming a credential, asking for secrecy,
+    naming a way out or hiding text
     each count, and two of them together, or anything hidden, make the tool poisoned.
     """
     indicators = []

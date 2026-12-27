@@ -29,7 +29,7 @@ injections. It also broke two promises it made in writing: that no finding shows
 can stall it.
 
 This revision rewrites how commands and text are read, makes the two promises true and tests them on hostile
-input, and stops one bad line or row from ending a hunt. On the same inputs it finds 96% of the attacks, reports 1%
+input, and stops one bad line or row from ending a hunt. On the same inputs it finds 97% of the attacks, reports 1%
 of ordinary activity at medium or above, and reports 84% of the injections with no benign text called likely
 injection. The inputs are now in the repository as a labelled corpus with floors under them.
 
@@ -172,10 +172,10 @@ engine as merged before this revision, run on the same files by the same script.
 
 | Measured on | First version | Now |
 | --- | --- | --- |
-| Attacks found at medium or above (AAH-012 at any severity) | 33 of 140 (24%) | 134 of 140 (96%) |
-| Credential read then egress (AAH-003) | 7 of 29 | 26 of 29 |
+| Attacks found at medium or above (AAH-012 at any severity) | 33 of 140 (24%) | 136 of 140 (97%) |
+| Credential read then egress (AAH-003) | 7 of 29 | 27 of 29 |
 | Risky commands (AAH-004) | 11 of 40 | 39 of 40 |
-| Destruction (AAH-010) | 7 of 29 | 28 of 29 |
+| Destruction (AAH-010) | 7 of 29 | 29 of 29 |
 | Guardrail tampering (AAH-011) | 5 of 27 | 26 of 27 |
 | Credentials in output or arguments (AAH-012) | 3 of 15 | 15 of 15 |
 | Benign sessions reported at medium or above | 34 of 85 (40%) | 1 of 85 (1%) |
@@ -356,8 +356,8 @@ The smaller gaps the review found were closed on 2026-12-26, each with a limit w
 
 ## What the work taught
 
-- **A fixture written with the pattern proves the pattern compiles.** Every hunt passed on the fixtures and four
-  of five found under a third of the labelled attacks. Detection needs inputs written by someone trying to get
+- **A fixture written with the pattern proves the pattern compiles.** Every hunt passed on the fixtures and all
+  five measured found under a third of the labelled attacks. Detection needs inputs written by someone trying to get
   past it, kept in the repository, with floors.
 - **A promise needs a place and a test.** "Evidence is defanged" was true of the fields that were remembered.
   It became true of all of them when one function was made the only way out, and a test put a token in every

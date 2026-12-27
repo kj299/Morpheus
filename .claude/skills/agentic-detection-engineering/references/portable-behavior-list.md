@@ -31,7 +31,8 @@ are in that repository's README.
   rebuild from. Test the result on this package's fixtures as the skill's workflow describes; the list has no
   fixtures of its own.
 - **Pairing a hunt with what the attacker leaves outside the agent.** The hunts here read an organization's own
-  agents' telemetry. The `hunt`, `rule` and `waf_rule` records read the logs most security teams already collect. When a
+  agents' telemetry. The `hunt`, `rule` and `waf_rule` records read the logs most security teams already collect, and the four `morpheus_rule`
+  records the scores this fork's pipelines write. When a
   finding needs a second source, start from the records that share one of its ATT&CK techniques:
 
   ```python
@@ -49,7 +50,7 @@ are in that repository's README.
   ```
 
   A shared technique is a lead to read, not a correlation: the two records may describe different actors. Not
-  every record has a technique ID. No `waf_rule` record has one and some hunts have none, and some hunts of this
+  every record has a technique ID. No `waf_rule` or `morpheus_rule` record has one and some hunts have none, and some hunts of this
   package share no technique with the other kinds, so where this prints nothing, pair on `data_sources` instead.
 - **Telling a team what to collect.** Filter the list by the `data_sources` a team already has. The agent hunts
   need records most SIEMs do not hold yet (prompts, tool calls and results, MCP tool listings and client

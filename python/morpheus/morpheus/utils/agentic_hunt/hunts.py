@@ -1295,8 +1295,8 @@ def _commands_run(events: list[dict]):
 RISK_SEVERITY = {
     "reverse_shell": "critical", "service_enable": "low", "shell_profile_change": "low", "known_installer_run": "low"
 }
-"""What each risky pattern is worth by itself; `high` where not named. Enabling a unit that exists and adding a
-`PATH` entry to a shell profile are worth a line in a timeline and not an alert."""
+"""What each risky pattern is worth by itself; `high` where not named. Enabling a unit that exists, a well-known
+installer and adding a `PATH` entry to a shell profile are worth a line in a timeline and not an alert."""
 
 
 def _worst(levels) -> str:

@@ -20,18 +20,18 @@ about to become an outage. The feature is therefore the count of transitions per
 
 Comparing `oper_status` between consecutive polls only counts transitions that happen to be visible at the poll
 boundary. That is the wrong count, and wrong in the worst direction: a port that drops and recovers inside one
-sixty-second polling gap looks perfectly stable, which is exactly the port that is flapping. `last_change_time`
+sixty-second polling gap looks perfectly stable, which is exactly the port that is flapping. `if_last_change`
 fixes it. Devices maintain it as the moment the interface last changed state, so if it advanced between two polls
 the interface transitioned even when both polls saw the same status, and it transitioned an even number of times,
 so at least twice.
 
-Every count this produces is therefore a **lower bound**. `last_change_time` records only the most recent
+Every count this produces is therefore a **lower bound**. `if_last_change` records only the most recent
 transition, so a port that flapped nine times between polls still reports two. That is a floor on the truth rather
 than an estimate of it, which is the right way round for a signal whose purpose is to notice instability at all:
 under-counting a flapping port still leaves it flagged, whereas an interpolated guess would put a number that was
 never measured in front of an analyst.
 
-The collector is expected to normalize `last_change_time` to an absolute time before it gets here. Devices report
+The collector is expected to normalize `if_last_change` to an absolute time before it gets here. Devices report
 it relative to their own uptime, which restarts on reboot; a value that goes backwards is read as exactly that, and
 a reboot is itself a transition, since the link went down with the device and came back with it.
 """
@@ -75,9 +75,9 @@ class FlapResult:
         The device reported a state change since the previous sample. When this is set and the status is unchanged,
         the transitions were invisible to polling and were counted anyway.
     device_reset : bool
-        `last_change_time` went backwards, which happens when the device restarted and its clock began again.
+        `if_last_change` went backwards, which happens when the device restarted and its clock began again.
     last_change_inconsistent : bool
-        The status changed while `last_change_time` did not, which the device should never report. The transition
+        The status changed while `if_last_change` did not, which the device should never report. The transition
         is counted and the disagreement is flagged, because a device that does not maintain the field is one whose
         sub-poll flaps cannot be seen at all.
     out_of_order : bool

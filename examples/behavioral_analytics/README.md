@@ -19,7 +19,7 @@ python examples/behavioral_analytics/run_network.py --output out/network --state
 | `run_context.py` | `tc0_identity`, `tc0_asset`, `tc0_application` | `context:identity`, `context:asset`, `context:application` |
 | `run_host_score.py` | `tc3`, `tc6`, `tc7_endpoint`, `tc3_dhcp`, `tc7_host_inventory` | `morpheus:score:host` |
 
-Every runner also writes `morpheus:late` for a row that arrived after its window sealed and
+Every runner but the context one also writes `morpheus:late` for a row that arrived after its window sealed and
 `morpheus:quarantine` for a record whose clock could not be trusted. Each reads a directory holding one JSON lines
 file per class, `samples/<segment>/` by default, with `FileSourceStage`, runs the segment's composition from
 `morpheus.compositions` -- the one the tests hold to a golden file over the segment's corpus in `corpora/` -- and ends
@@ -34,7 +34,8 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   sealing period as the history's bucket. It is `envelope.health` as the corpus harnesses run it, so the file is
   what they assert. The context segment seals nothing and writes none.
 - `morpheus_edge.jsonlines`, sourcetype `morpheus:edge`: `EdgeEmitStage` over the same rows, for a segment whose
-  corpus module names its resolution hops in an `EDGE_HOPS` constant, as `estate_pipeline.py` does for the estate.
+  composition names its resolution hops in an `EDGE_HOPS` constant, as `morpheus.compositions.estate` does for the
+  estate.
   A segment that names none writes no edge file; no segment's module names them yet.
 
 - **`--context DIR`** is the estate's context: the `context:identity`, `context:asset` and `context:application`
@@ -257,8 +258,8 @@ renders and reads them back:
 A fixture carries only what its format carries. The collector's own facts -- its identity, contract version,
 tenant, clock discipline and sampling -- are a `CollectorProfile`, the exporters' names are an inventory the stage
 is given, and `collector_seq` counts records in the order read. `tests/morpheus/utils/test_collector_schemas.py`
-holds each normalized fixture to its sample, column for column, and runs the network, session, application, SaaS
-and endpoint segments over them to the same files the samples give, byte for byte. Zeek does not see inside a TLS
+holds each normalized fixture to its sample, column for column, and runs the network, transport, session,
+application, SaaS and endpoint segments over them to the same files the samples give, byte for byte. Zeek does not see inside a TLS
 session, so the two content types an inspecting proxy reports are null from the Zeek schema, and the
 presentation segment's content rule needs a feed that supplies them. SNMP holds no hash of a device's
 configuration and no syslog rate, so those two `tc1_device` columns are null from it; a capture numbers nothing, so
@@ -281,7 +282,7 @@ notable still fires.
 
 ## Why this exists
 
-Every other test in this fork stops one hop short of the wire. They apply a rule's predicate to a DataFrame in
+When this was written every other test in this fork stopped one hop short of the wire. Most still apply a rule's predicate to a DataFrame in
 memory, which answers whether the analytics are right and says nothing about whether the bytes a SIEM receives
 carry what the rule reads. Two of this app's defects lived in exactly that hop: a timestamp Splunk could not
 parse, and a field the refresh search filtered on that the producer never wrote. Neither was visible from a
@@ -292,9 +293,9 @@ stamps `_time` by applying the shipped `props.conf`'s own `TIME_PREFIX` and `TIM
 applies R-D-L2-004's predicate to the parsed JSON rather than to a frame.
 
 R-D-L2-004 is the rule this can be done for. It needs one collector and nothing else -- no `port_designations`
-lookup, no exclusion list, no TC-0 context store. Several of the fifty-eight shipped detections need something an
+lookup, no exclusion list, no TC-0 context store. Several of the sixty-two shipped detections need something an
 estate has to supply first, a designation list, an exclusion list or the TC-0 context store, and the rest have not
-been run this way yet, so proving one rule end to end is worth more than gesturing at fifty-eight.
+been run this way yet, so proving one rule end to end is worth more than gesturing at sixty-two.
 
 ## What the sample contains
 

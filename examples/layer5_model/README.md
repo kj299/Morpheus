@@ -72,7 +72,7 @@ models establish is that a learned score reaches the SIEM pinned, out of sample 
 ## The host models
 
 `train_models.py --hosts` does the same for hosts, keyed by peer group rather than by entity.
-`tests/morpheus/determinism/host_score_pipeline.py` builds one row per workstation per hour from its flows, TLS
+`morpheus.compositions.host_score` builds one row per workstation per hour from its flows, TLS
 handshakes and process starts -- `dsts_per_src_step`, `internal_dst_ratio`, `byte_asymmetry`,
 `ja4_client_distinct` and `endpoint_novel_pairs` -- and the script fits one autoencoder to the fortnight's rows of
 each peer group the asset inventory names, 224 rows apiece for finance and engineering, and one to every host's
@@ -122,15 +122,15 @@ Four checks, each a control from Part 5 of the guide:
 | Double run | The determinism envelope's premise | The same seed and the same data gave different scores. Nothing downstream can be tiered above D3. |
 | Batch invariance | Control 5 | The model has a batch-dependent operation -- batch normalization left in training mode is the usual one. A row's score then depends on what it was batched with, and no amount of seeding fixes it. |
 | Deterministic algorithms | Control 3 | `torch.use_deterministic_algorithms(True, warn_only=False)` raises at startup rather than an operation silently picking a non-deterministic kernel. |
-| The wired path | Controls 1, 3 and 5 together | The composed layer 5 pipeline, with the trained models behind `TC5ScoreStage` through `DfencoderScorer` and a manifest pinning each principal to a digest of its own weights, gave different scores on a second run or under the batch-split sweep. A failure here with the three above passing means the wiring, not the model, is where determinism was lost -- as happened on the first run, and `pipeline_differences` in the artifact names the column and the two values. |
+| The wired path | Controls 1, 3 and 5 together | The composed layer 5 pipeline, with the trained models behind `TC5ScoreStage` through the pinned scorer and a manifest pinning each principal to a digest of its own weights, gave different scores on a second run or under the batch-split sweep. A failure here with the three above passing means the wiring, not the model, is where determinism was lost -- as happened on the first run, and `pipeline_differences` in the artifact names the column and the two values. |
 
 The fourth is the one that puts the model in the slot the pipeline has held open for it. The adapter,
 [`morpheus.utils.dfencoder_scorer`](../../python/morpheus/morpheus/utils/dfencoder_scorer.py), is inference only:
 it holds fitted models by pinned version and never fits one, because training inside the scoring path would fit
 on the rows being scored. The runner trains first and pins each principal to a digest of the resulting
 weights, which makes two versions equal exactly when two sets of weights are; that is what control 1 has to
-mean for a model that was trained rather than downloaded. It declares no fallback, and a principal without a
-model is refused rather than scored against another principal's.
+mean for a model that was trained rather than downloaded. It declares the population fallback CI uses, for
+the joiner who has no model; no principal is scored against another principal's.
 
 **A row goes to the model on its own.** `TC5ScoreStage` hands the scorer the rows one principal has in the
 message it happens to be holding, so the size of that group is a fact about how the stream was chunked rather
@@ -145,8 +145,8 @@ The first run of this check on a card failed for exactly this reason, which is w
 written into the artifact: the question that run answered was whether the wired path gives the same numbers twice
 with a real model in the slot. The runner now trains on the fortnight and scores the week after it, through the
 same `PinnedScorer` and fallback CI uses, and records whether the card trained the same numbers the CPU
-committed in a field of its own, `committed_models_match`, outside the verdict. It has not been run on a card
-since that change. The runner's own verdict requires all four checks.
+committed in a field of its own, `committed_models_match`, outside the verdict. The run of 2026-11-20, below, is the
+first on a card since that change. The runner's own verdict requires all four checks.
 
 `CUBLAS_WORKSPACE_CONFIG` is set before Torch is imported, because it is read when the CUDA context is created
 and setting it later has no effect while looking exactly like setting it correctly. The script refuses to
@@ -189,7 +189,7 @@ The development container (`./docker/run_container_dev.sh`) works too, and is wh
 needs `./scripts/compile.sh` on every start and two additions the image lacks, which the
 [README](../../README.md#what-this-fork-is-not) lists beside the GPU verdict.
 
-Exit status is zero only when both the double run and the batch sweep came back identical. On a machine without
+Exit status is zero only when all four checks passed. On a machine without
 Torch or without a device it exits non-zero and writes a `"verdict": "failed"` artifact saying which piece was
 missing -- an artifact that is simply absent reads as not yet run, and a run that quietly skipped the model would
 be worse than one that refuses. That refusal is itself tested, in the container that has neither.

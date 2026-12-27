@@ -27,7 +27,7 @@ commands it ran. This module gives the hunts the distinction:
   (quoted arguments, heredoc bodies written to files, search patterns) stays data and is never matched as a command.
 
 It is not a shell. It expands nothing and evaluates nothing, it reads POSIX-style syntax well and PowerShell or
-`cmd` syntax only as words and pipes, and anything it cannot read comes back as one command of whitespace-split
+`cmd` syntax only as words and pipes, and any piece it cannot read comes back as a command of whitespace-split
 words, marked `uncertain`, so a caller never gets an exception from hostile text.
 """
 
@@ -150,14 +150,15 @@ class Command:
     """Which pipeline of the line this is in, and where in it; position 0 reads no pipe."""
     piped_out: bool = False
     writes: list = dataclasses.field(default_factory=list)
-    """Redirection targets written to, each `(path, append, descriptor-form)`."""
+    """Redirection targets written to, each `(path, append)`."""
     reads: list = dataclasses.field(default_factory=list)
     """Redirection sources read from."""
     heredoc: str = ""
     herestring: str = ""
     via: str = ""
     """How this command comes to run when it is not written at the top level: `-c`, `eval`, `ssh`, `$(`, `<(`,
-    `heredoc`, `pipe` or `script`. Empty at the top level."""
+    `>(`, `heredoc`, `pipe`, `script`, `tar` or `git`, or two of these joined, such as `eval$(`. Empty at the top
+    level."""
     parent: int = -1
     """Index of the command whose code or substitution this is."""
     whole_words: list = dataclasses.field(default_factory=list)
@@ -1062,7 +1063,7 @@ def parse(text: str) -> tuple:
     Returns
     -------
     tuple of Command
-        Never raises. A line this reader cannot follow comes back as one `uncertain` command.
+        Never raises. A piece this reader cannot follow comes back as an `uncertain` command.
     """
     if (not isinstance(text, str) or not text.strip()):
         return ()

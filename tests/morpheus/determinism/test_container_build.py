@@ -173,8 +173,8 @@ def _cmake_version() -> str:
 
 
 def test_the_version_has_a_source_when_the_clone_has_no_tag():
-    # This fork carries no tags. The conda build and the release image both took their version from
-    # `git describe --tags`, which in a clone of it is an error.
+    # A clone may carry no tags. The conda build and the release image both took their version from
+    # `git describe --tags`, which in such a clone is an error.
     version = subprocess.run([os.path.join(REPO_ROOT, VERSION_SCRIPT)], check=True, capture_output=True,
                              text=True).stdout.strip()
     described = subprocess.run(["git", "-C", REPO_ROOT, "describe", "--tags", "--abbrev=0"],

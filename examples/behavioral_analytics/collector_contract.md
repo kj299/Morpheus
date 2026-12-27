@@ -27,8 +27,8 @@ is decided on, so a collector that omits one produces records that cannot be tra
 | `collector_id` | string | -- | The collector's own stable identity | Must survive a restart; a collector that renames itself renames every record it has produced. |
 | `collector_seq` | integer | `count` | Strictly increasing per `collector_id` | Ties are an envelope violation and `TotalOrderStage` refuses them; a gap is a record that was never delivered, which `CollectorSequenceStage` counts. |
 | `schema_version` | string | -- | The collector's own contract version, as `<class>.v<major>` | For example tc3.v1 or tc5_auth.v1: the class the record is held to and the major version of its contract. test_input_contracts.py holds every sample to the form. |
-| `origin_hash` | string | -- | What identifies the record at its source, as the source gives it | The source's own identifier, readable: a record's own ID where the source names its records (a sign-in's GUID), otherwise what the source observed it as -- a flow's two ends and start, a port's poll (`device/port@time`), a MAC table entry (`switch/port/mac@time`), a session's accounting record (`session:action`). Never a digest the collector invents: the lineage stamp hashes it with the three fields above into `lineage_id`, and an analyst tracing a lineage back reads it. test_input_contracts.py refuses a bare hex digest. |
-| `clock_source` | string | -- | How the device's clock is disciplined | One of `ntp_disciplined`, `ptp`, `gps`, `unsynchronized`. An unsynchronized clock is quarantined. |
+| `origin_hash` | string | -- | What identifies the record at its source, as the source gives it | The source's own identifier, readable: a record's own ID where the source names its records (a sign-in's GUID), otherwise what the source observed it as -- a flow's two ends and start, a port's poll (`device/port@time`), a MAC table entry (`switch/port/mac@time`), a session's accounting record (`session:action`). Never a digest the collector invents: the lineage stamp hashes it with the three fields above into `event_uid`, and an analyst tracing a record back reads it. test_input_contracts.py refuses a bare hex digest. |
+| `clock_source` | string | -- | How the device's clock is disciplined | One of `ptp`, `ntp_disciplined`, `ntp_undisciplined`, `unsynchronized`; any other value is a defect. An unsynchronized clock is quarantined. |
 | `clock_offset_ms` | float | `ms` | The device's last measured offset from its reference | Integers are accepted. Beyond a second either way the record is quarantined. |
 | `sampling_policy` | string | -- | Whether every record is sent | `full`, or the sampling the exporter applies, for example 1:100. `A` count from a sampled feed is not comparable with one from a `full` feed. |
 | `tenant_id` | string | -- | The collector's own configuration | The logical scope every health and platform search groups by. |
@@ -91,7 +91,7 @@ One record per change to a principal: department, manager, employment status, ac
 | `user_principal` | string | -- | yes | `userPrincipalName` | Lower case; the same form sign-in records carry. |
 | `department` | string | -- | yes | department | Null on a record that changes only another attribute. |
 | `manager` | string | -- | yes | manager, resolved to a principal | Null on a record that changes only another attribute. |
-| `employment_status` | string | -- | yes | HR system | active, leave or terminated. Null on a record that changes only another attribute. |
+| `employment_status` | string | -- | yes | HR system | `active`, `leave`, `contractor` or `terminated`. Null on a record that changes only another attribute. |
 | `account_type` | string | -- | yes | Directory or HR system | `human` or `service`; R-B-L5-005 excludes `service` accounts. |
 | `privilege_level` | string | -- | yes | PAM or directory group | -- |
 | `group_name` | string | -- | yes | `memberOf`, one group per record | `A` membership is a fact of its own with its own valid interval. |
@@ -304,7 +304,7 @@ One record per session start or end, or one per session where the provider write
 |---|---|---|---|---|---|
 | `user_principal` | string | -- | yes | The account the session belongs to | -- |
 | `session_id` | string | -- | yes | The provider's session identifier (`TargetLogonId` on Windows) | What pairs the start with the end. |
-| `session_action` | string | -- | yes | The record's type | start/end, logon/logoff, login/logout, open/close, begin/finish, created/terminated, or `summary`. |
+| `session_action` | string | -- | yes | The record's type | `start`, `session_start`, `logon`, `login` or `begin` opens a session; `end`, `session_end`, `logoff`, `logout`, `stop` or `terminate` closes one. A provider that sends one finished record per session sends any other value, `session` in the sample, with both times on the row; any other value without them is counted unclassified and never paired. |
 | `source_ip` | string | -- | no | The address the session was opened from | -- |
 | `session_start` | integer | `ns since the Unix epoch` | no | `A` `summary` record's own start | Only on a single-record session; null otherwise. |
 | `session_end` | integer | `ns since the Unix epoch` | no | `A` `summary` record's own end | Only on a single-record session; null otherwise. |

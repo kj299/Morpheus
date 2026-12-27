@@ -37,7 +37,8 @@ integer column with a gap is held as a nullable integer, as the contract says it
 
 **Restore on start.** With `--state`, the runner restores every stage that remembers from the latest checkpoint in
 that directory before it reads a row, and writes a new checkpoint when it stops, keeping open windows and bindings
-rather than flushing them. `--final` marks the last run over the data, which flushes as a replay does. Every scored
+rather than flushing them. A run is taken as the last over its data, and flushes as a replay
+does, unless `--not-final` is given. Every scored
 row carries the digest of the checkpoint it resumed from as `resumed_from_state`.
 
 **Minimization.** With `--policy`, a YAML policy (see `minimization_policy.example.yaml`) is applied by

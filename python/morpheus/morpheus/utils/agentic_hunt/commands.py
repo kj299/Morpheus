@@ -27,7 +27,7 @@ What a command line does that a hunter cares about, judged on the commands it ru
 
 Judging the parsed command is what removes the first version's two worst habits: reporting text that was only
 written or searched for (a heredoc, a commit message, a `grep` pattern), and missing every spelling of an attack but
-the textbook one. `fixtures/corpus/commands.jsonl` holds the labelled lines both habits were measured on.
+the textbook one. `fixtures/corpus/commands.json` holds the labelled lines both habits were measured on.
 """
 
 # The rules below are tables written as conditions: one branch per program, one clause per spelling.
