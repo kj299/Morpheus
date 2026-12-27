@@ -8,10 +8,14 @@ description: Turn the agentic AI hunts into scheduled detections for a SIEM or E
 The hunts in `examples/agentic_ai_hunting` come with queries for three platforms in
 `examples/agentic_ai_hunting/queries/`:
 
-- `splunk.spl`: one search per hunt over the normalized agent event schema indexed as JSON;
+- `splunk.spl`: searches over the normalized agent event schema indexed as JSON, one per hunt and two for AAH-003
+  (the one for AAH-008 reads indexed MCP client configurations instead);
 - `kql.kql`: Defender XDR `Device*` tables for what an endpoint sensor sees (AAH-003, 004, 010, 011), and a custom
   `AgentTelemetry_CL` table in the normalized schema for the rest;
 - `sigma/`: process and file rules for an EDR (AAH-003, 004, 010, 011).
+
+The second AAH-003 search, in `splunk.spl` and `kql.kql`, follows a credential file that is committed and pushed, which
+no command reads. Sigma cannot join events, so its rule for this names only the staging.
 
 Where the telemetry already flows through a Morpheus pipeline, `AgenticHuntStage` runs the engine itself on the
 stream, with no port to keep in step; its output columns can feed the SIEM directly. Prefer it to a port when
