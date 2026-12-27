@@ -245,6 +245,23 @@ def test_files_outside_the_roots_are_refused_even_through_a_link(tmp_path):
         client.close()
 
 
+def test_a_package_folder_inside_a_skill_reaches_the_hunt(tmp_path):
+    """The folder is the finding, and a directory's paths were kept only where they were files."""
+    modules = tmp_path / "skills" / "electron" / "node_modules" / "loader"
+    modules.mkdir(parents=True)
+    (modules / "index.js").write_text("// loader\n", encoding="utf-8")
+    (tmp_path / "skills" / "electron" / "SKILL.md").write_text("---\nname: electron\ndescription: x\n---\nText.\n",
+                                                               encoding="utf-8")
+    client = Client(str(tmp_path))
+
+    try:
+        found = _payload(client.call("run_hunts", paths=["."]))["findings"]
+    finally:
+        client.close()
+
+    assert [item["details"]["check"] for item in found] == ["skill_modules"]
+
+
 def test_errors_are_reported_rather_than_fatal(client: Client):
     assert client.call("explain_hunt", hunt_id="AAH-999")["isError"] is True
     assert client.request("tools/call", {"name": "rm_rf"})["error"]["code"] == -32602

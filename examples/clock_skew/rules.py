@@ -22,7 +22,7 @@ groups it -- and never on a time, because a decision keyed on when would differ 
 measure the injection rather than the damage.
 
 Every number a search states is read from `savedsearches.conf`, and so is every boolean term these mirror without
-a number, through `_requires`: a function here that decided a copy of the rule rather than the rule would be the
+a number, through `requires`: a function here that decided a copy of the rule rather than the rule would be the
 failure this experiment exists to find. Splunk's own semantics are kept where they decide anything: `field=true`
 never matches a null, a comparison with a null is false, and `stats ... BY` drops a row whose group field is null.
 

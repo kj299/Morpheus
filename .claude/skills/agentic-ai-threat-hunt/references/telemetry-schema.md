@@ -31,7 +31,7 @@ with either line ending; bytes that are not UTF-8 are replaced.
 | Section | Fields | Used by |
 | --- | --- | --- |
 | `process` | `image`, `cmdline`, `parent_image`, `ancestors` (list of images), `agent_lineage` (true or false) | AAH-002, 003, 004, 010, 011, 012 |
-| `file` | `path`, `op` (`read`, `write`, `create`, `modify`, `append`, `delete`, `rename`), `content` (written text, optional) | AAH-003, 010, 011 |
+| `file` | `path`, `op` (`read`, `write`, `create`, `modify`, `append`, `delete`, `rename`), `content` (written text, optional) | AAH-002, 003, 004, 010, 011 |
 | `network` | `dest_host`, `dest_ip`, `dest_port`, `bytes_out` | AAH-002, 003 |
 | `auth` | `identity` or `token_id`, `identity_type` (`agent`, `service`, `workload`), `source_ip`, `source_asn`, `scopes`, `declared_scopes` | AAH-009 |
 
@@ -104,7 +104,8 @@ the header has to set its own, one per agent conversation, or every client in on
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
   as one manifest event per list, and a captured `initialize` or `server/discover` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).
-- A directory is read whole: every `.jsonl`, `.jsonlines`, `.ndjson` and `.json` file under it, in any letter case.
+- A directory is read whole: every `.jsonl`, `.jsonlines`, `.ndjson` and `.json` file under it, in any letter case, and every
+  `.csv` file whose columns are an endpoint export's.
 
 ## Mapping hints
 

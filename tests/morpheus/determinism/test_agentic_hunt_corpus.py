@@ -126,6 +126,34 @@ def command_results_fixture() -> dict:
     return {entry["id"]: (entry, by_session.get(entry["id"], [])) for entry in entries}
 
 
+def test_the_retrospective_states_what_the_engine_finds_now(command_results: dict):
+    """Its table said 134 of 140 while the engine found 136, after two hunts had been widened."""
+    with open(os.path.join(CORPUS, "..", "..", "RETROSPECTIVE.md"), encoding="utf-8") as handle:
+        rows = [line.split("|") for line in handle if line.startswith("| ")]
+
+    def stated(label: str) -> tuple:
+        (row, ) = [row for row in rows if label in row[1]]
+
+        return tuple(int(number) for number in re.match(r" (\d+) of (\d+)", row[-2]).groups())
+
+    def measured(hunt_ids: tuple) -> tuple:
+        labelled = [(entry, found) for (entry, found) in command_results.values() if entry.get("hunt") in hunt_ids]
+        hits = [
+            entry["id"] for (entry, found) in labelled
+            if any(finding.hunt_id == entry["hunt"] and (entry["hunt"] == "AAH-012" or finding.severity in ACTIONABLE)
+                   for finding in found)
+        ]
+
+        return (len(hits), len(labelled))
+
+    command_hunts = ("AAH-003", "AAH-004", "AAH-010", "AAH-011", "AAH-012")
+
+    for hunt_id in command_hunts:
+        assert stated(f"({hunt_id})") == measured((hunt_id, )), hunt_id
+
+    assert stated("Attacks found at medium or above") == measured(command_hunts)
+
+
 @pytest.mark.parametrize("hunt_id, floor", [("AAH-003", 0.90), ("AAH-004", 0.95), ("AAH-010", 0.96), ("AAH-011", 0.95),
                                             ("AAH-012", 0.90)])
 def test_each_command_hunt_finds_the_attacks_labelled_for_it(command_results: dict, hunt_id: str, floor: float):

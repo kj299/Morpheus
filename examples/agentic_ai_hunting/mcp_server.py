@@ -49,6 +49,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from morpheus.utils.agentic_hunt import catalog  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import identity  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import inputs  # noqa: E402  pylint: disable=wrong-import-position
+from morpheus.utils.agentic_hunt import mcp_audit  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import service  # noqa: E402  pylint: disable=wrong-import-position
 from morpheus.utils.agentic_hunt import text_indicators  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -77,7 +78,8 @@ PATHS = {
     "description":
         "Files, or directories to read every telemetry file under: JSON-lines agent events or MCP "
         "transcripts, Claude Code or Codex CLI session logs, endpoint exports from Defender XDR or in "
-        "the Elastic Common Schema, MCP configurations, tool manifests. Relative paths resolve against the first "
+        "the Elastic Common Schema, MCP configurations, tool manifests, agent settings, tasks.json, and rule, "
+        "instruction and skill files. Relative paths resolve against the first "
         "allowed root."
 }
 HUNT_IDS = {
@@ -309,7 +311,11 @@ def resolve(path: str, directories: bool = False) -> list[str]:
     if (directories and os.path.isdir(candidate)):
         found = [os.path.realpath(name) for name in inputs.expand([candidate])]
 
-        return [name for name in found if _inside(name, roots) and os.path.isfile(name)]
+        # A skill's `node_modules` is named as a folder, since the folder is the finding.
+        return [
+            name for name in found
+            if _inside(name, roots) and (os.path.isfile(name) or mcp_audit.skill_modules_folder(name) == name)
+        ]
 
     raise ToolError(f"{shown} is not a file" + (" or a directory" if directories else ""))
 

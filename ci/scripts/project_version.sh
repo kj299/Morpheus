@@ -17,7 +17,7 @@
 # Prints the project's version, with its "v" prefix, for the scripts that name a package or an image after it.
 #
 # Upstream's releases are git tags (v25.10.00), and where the clone has a tag the nearest one is the version, as
-# `git describe --tags --abbrev=0` gives it. This fork carries no tags, so a clone of it has nothing to describe:
+# `git describe --tags --abbrev=0` gives it. A clone fetched without tags has nothing to describe:
 # the conda build then had no version to give its package and the release image no tag. Without a tag the version
 # is the one CMakeLists.txt gives the project, which is what a build of this tree calls itself.
 #

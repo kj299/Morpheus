@@ -141,7 +141,7 @@ To assist in building the Morpheus container, several scripts have been provided
 ./docker/build_container_release.sh
 ```
 
-By default, this will create an image named `morpheus:${MORPHEUS_VERSION}-runtime-amd64`, where `${MORPHEUS_VERSION}` is the output of `ci/scripts/project_version.sh`: the nearest Git tag, or in a clone with no tags, as a clone of this fork is, the version `CMakeLists.txt` gives the project, `v25.10.00`. You can specify a different Docker image name and tag by passing the script the `DOCKER_IMAGE_NAME`, and `DOCKER_IMAGE_TAG` environment variables respectively.
+By default, this will create an image named `morpheus:${MORPHEUS_VERSION}-runtime-amd64`, where `${MORPHEUS_VERSION}` is the output of `ci/scripts/project_version.sh`: the nearest Git tag, or in a clone fetched without tags, the version `CMakeLists.txt` gives the project, `v25.10.00`. You can specify a different Docker image name and tag by passing the script the `DOCKER_IMAGE_NAME`, and `DOCKER_IMAGE_TAG` environment variables respectively.
 
 The build compiles the `morpheus-core` Conda package from the checkout and installs it into the image, with the examples, the Splunk app and the model inventory the scoring stages read. Three things about it are specific to this fork:
 

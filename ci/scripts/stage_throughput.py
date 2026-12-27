@@ -49,7 +49,8 @@ import pandas as pd
 
 BASELINE = os.path.join("ci", "artifacts", "stage_throughput_baseline.json")
 MEASURED_PACKAGES = ("morpheus.stages.telemetry", "morpheus.stages.lineage")
-"""The stages measured: every telemetry and lineage stage, the fork's own."""
+"""The stages measured: every telemetry and lineage stage a segment runner composes. One no runner composes, such as
+`AgenticHuntStage`, is never timed."""
 
 MEASURABLE_SECONDS = 0.01
 """A stage that spent less than this in a run is reported but not compared: its time is mostly the clock's."""

@@ -46,7 +46,8 @@ export NUMBA_CUDA_USE_NVIDIA_BINDING="${NUMBA_CUDA_USE_NVIDIA_BINDING:-1}"
 
 # What this fork added, which is the verdict this script exists to render. Every one of these builds its corpus
 # in code rather than reading a checked-in fixture -- a deliberate choice the guide argues for, and the reason
-# this tier needs no Git LFS objects and cannot be blocked by a checkout that lacks them.
+# this tier needs no Git LFS objects and cannot be blocked by a checkout that lacks them. The one exception is the
+# sensitive-information scorer's test, which needs `models/inventory` fetched and skips without it outside CI.
 #
 # The two lists are maintained by hand and kept total by a test. `tests/morpheus/utils/test_gpu_conformance_targets.py`
 # identifies this fork's own test files by their copyright header and fails if one is in neither list, because a
@@ -253,7 +254,7 @@ WIDER=(
 # when it had fourteen.
 #
 # Three per entry, a floor on the total rather than on any one file: the stage files run twenty or more mode
-# variants each, while the smallest contributors run two (`test_column_assign.py`) and five, and a floor above
+# variants each, while the smallest contributors run one or two, and a floor above
 # what an honest tier collects fails good runs. This is a gross-loss backstop and nothing finer -- it catches a
 # filter or a missing dependency that took most of the suite, and it would not notice one file going missing.
 # That is the totality test's job, and the reason this script no longer trusts a floor to do it.

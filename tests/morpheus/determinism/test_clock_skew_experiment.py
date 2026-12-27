@@ -45,6 +45,7 @@ import sys
 
 import pytest
 
+from _utils.number_words import from_words
 from morpheus.utils.binding_closer import CONFLICT
 from morpheus.utils.binding_closer import DISPLACED
 
@@ -54,6 +55,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import estate_pipeline as ep  # noqa: E402
 import session_pipeline as sp  # noqa: E402
 import telemetry_pipeline as tp  # noqa: E402
+
+# The corpora's modules resolve their names when they are imported, which pylint cannot follow.
+# pylint: disable=no-member
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 RUNNER = os.path.join(REPO_ROOT, "examples", "clock_skew", "run_experiment.py")
@@ -539,6 +543,36 @@ def test_quarantine_holds_nothing_inside_its_bound_and_only_takes_away_beyond_it
     assert beyond["quarantined"] > inside["quarantined"]
     assert len(beyond["rules_changed"]) > 0
     assert all(entry["newly_flagged"] == [] for entry in beyond["rules"].values())
+
+    _holds_the_quarantine_row("Estate, layers 1 and 2", beyond)
+
+
+@pytest.mark.slow
+@pytest.mark.cpu_mode
+def test_the_application_row_says_what_quarantine_takes_away(experiment):
+    import application_pipeline  # pylint: disable=import-outside-toplevel
+
+    report = experiment.sweep("application, quarantine on",
+                              application_pipeline,
+                              experiment.rules.application_decisions,
+                              magnitudes=(10 * experiment.SECOND_NS, ),
+                              report_offsets=True)
+
+    _holds_the_quarantine_row("Application", report["runs"][0])
+
+
+def _holds_the_quarantine_row(corpus: str, run: dict):
+    # The table said four rules lost eight accusations on a corpus where six lost fifteen: rules were added to the
+    # corpora after the text, and nothing read the two together.
+    with open(os.path.join(REPO_ROOT, "examples", "clock_skew", "README.md"), encoding="utf-8") as handle:
+        (row, ) = [line for line in handle if line.startswith(f"| {corpus} |") and "held" in line]
+
+    stated = re.search(r"-- (\d+) records.*? the ([\w-]+) rules reading .*?lose all ([\w-]+) accusations", row)
+    lost = sum(len(entry["no_longer_flagged"]) for entry in run["rules"].values())
+
+    assert stated is not None
+    assert int(stated.group(1)) == run["quarantined"]
+    assert (from_words(stated.group(2)), from_words(stated.group(3))) == (len(run["rules_changed"]), lost)
 
 
 @pytest.mark.slow

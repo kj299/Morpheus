@@ -16,7 +16,7 @@
 """
 Overlay this repository's Python sources onto an installed `morpheus-core` package.
 
-The fork adds stages and utilities in pure Python and changes no compiled code, so a CPU test environment does not
+The fork adds stages and utilities in pure Python and has only removed compiled code, so a CPU test environment does not
 need to build Morpheus: it installs the released `morpheus-core` conda package for its `_lib` and copies the
 repository's `python/morpheus/morpheus` tree over the installed package, leaving `_lib` and `_version.py` alone. The
 fork workflow (`.github/workflows/fork-cpu.yaml`) runs this before pytest; a developer with the same environment

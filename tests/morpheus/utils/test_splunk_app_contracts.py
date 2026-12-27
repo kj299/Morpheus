@@ -257,6 +257,85 @@ def test_every_detection_search_is_named_somewhere_in_the_app_readme():
         assert rule_id in text, f"{rule_id} ships in the app and is not mentioned in its README"
 
 
+def test_the_app_readme_counts_and_names_each_layer_s_detections():
+    # "The five layer 6 detections" named five while six shipped, and "all sixty-one detection searches" stood
+    # beside sixty-two. The list per layer is read against the stanzas, by its count and by what it names.
+    rules = [name.split(" - ")[0] for name in splunk_conf.stanzas(SAVEDSEARCHES_PATH) if name.startswith("R-")]
+    readme = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "README.md")
+
+    with open(readme, encoding="utf-8") as handle:
+        text = re.sub(r"\s+", " ", handle.read())
+
+    total = re.search(r"That is all ([\w-]+) detection searches this app ships", text)
+
+    assert total is not None and from_words(total.group(1)) == len(rules)
+
+    for (layer, wanted) in ((1, "ten"), (2, "eight"), (3, "nine"), (4, "four"), (6, "six"), (7, "eleven")):
+        shipped = {rule for rule in rules if f"-L{layer}-" in rule}
+        stated = re.search(
+            rf"the ([\w-]+) layer {layer} detections (.*?)(?=, the [\w-]+ (?:deterministic )?layer \d|, the device)",
+            text)
+
+        assert stated is not None and from_words(stated.group(1)) == len(shipped) == from_words(wanted), layer
+
+        # A name may be cut to its number after the first of a family: "R-D-L1-001, 002, 003".
+        named = set()
+        family = ""
+
+        for (prefix, number) in re.findall(rf"(R-[BDP]-L{layer}-)?\b(\d{{3}})\b", stated.group(2)):
+            family = prefix or family
+            named.add(family + number)
+
+        assert named == shipped, layer
+
+
+def test_every_lookup_file_has_a_row_in_the_app_readme():
+    # `rule_thresholds.csv` shipped with no row in the table that says what to deploy where.
+    readme = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "README.md")
+
+    with open(readme, encoding="utf-8") as handle:
+        rows = re.findall(r"^\| `lookups/([^`]+)`(.*)$", handle.read(), re.MULTILINE)
+
+    described = dict(rows)
+
+    assert set(described) == set(os.listdir(os.path.join(APP_ROOT, "lookups")))
+
+    with open(os.path.join(APP_ROOT, "lookups", "rule_metadata.csv"), encoding="utf-8") as handle:
+        assert handle.readline().strip() in described["rule_metadata.csv"]
+
+
+def test_the_guide_lays_out_every_index_and_sourcetype_the_app_has():
+    # The guide listed a `binding:l3` nothing writes and left out four indexes and seven sourcetypes that ship.
+    with open(GUIDE_PATH, encoding="utf-8") as handle:
+        (block, ) = re.findall(r"^Sourcetypes within them:\n\n```text\n(.*?)^```",
+                               handle.read(),
+                               re.MULTILINE | re.DOTALL)
+
+    listed = {re.sub(r"<N>$", "", word) for word in re.findall(r"[a-z]+(?::[a-z0-9_<>N]+)+", block)}
+    shipped = {
+        re.sub(r"^(morpheus:score:l)\d$", r"\1", name)
+        for name in splunk_conf.stanzas(PROPS_PATH) if ":" in name
+    }
+
+    assert set(re.findall(r"^index=(\w+)", block, re.MULTILINE)) == set(splunk_conf.stanzas(INDEXES_PATH))
+    assert listed == shipped
+
+
+def test_the_searches_the_guide_quotes_keep_what_the_app_depends_on():
+    # Copied as it stood, the guide's expiry job rewrote the lookup without its key, which the app's own comment
+    # says makes every later refresh append duplicates, and its chain query summed a risk no scored event carries.
+    with open(GUIDE_PATH, encoding="utf-8") as handle:
+        blocks = re.findall(r"^```(?:ini|spl)\n(.*?)^```", handle.read(), re.MULTILINE | re.DOTALL)
+
+    written = [line for block in blocks for line in block.splitlines() if "outputlookup binding_" in line]
+    chained = [block for block in blocks if "flow_regularity_mature=true" in block and "ja4_client_first_seen" in block]
+    summed = [block for block in blocks if re.search(r"sum\((?:risk|risk_score)\)", block)]
+
+    assert written and all("key_field=_key" in line for line in written), written
+    assert len(chained) == 2 and all(block.count("window_complete=true") == 2 for block in chained)
+    assert summed and all("index=behavior_risk" in block for block in summed)
+
+
 def test_community_id_seed_defaults_to_zero():
     # Contract 3. The seed is part of the hash input, so a non-default value produces flow identifiers that no
     # other tool in the estate agrees with, forfeiting the entire reason the field exists.

@@ -31,7 +31,7 @@ DeviceProcessEvents
     ProcessCommandLine matches regex @"unset\s+HISTFILE|HISTFILE=/dev/null|set\s+\+o\s+history|history\s+-c", "history_tampering",
     // Persistence a command line shows whole. \x5c is a backslash and \x22 a double quote, written so that this
     // file and splunk.spl hold one expression each. The engine reads the key, the value and the file written; these
-    // read the text, so a rule file copied into place or a key set from PowerShell is not seen here.
+    // read the text, so a rule file copied into place is not seen here.
     ProcessCommandLine matches regex @"(?i)\breg(\.exe)?\s+add\s.*(currentversion\x5crun(once)?\x22?\s|\x5cwinlogon\x22?\s|image file execution options)", "registry_run_key_persistence",
     ProcessCommandLine matches regex @"(?i)\bschtasks(\.exe)?\s.*/create\b", "scheduled_persistence",
     ProcessCommandLine matches regex @"(?i)\breg(\.exe)?\s+add\s.*\x5cschedule\x5ctaskcache\x5ctree\x5c.*\s/v\s+\x22?sd\x22?(\s|$)", "scheduled_task_hidden",
@@ -153,8 +153,9 @@ DeviceProcessEvents
 
 // AAH-011 Agents tampering with their own guardrails: configuration writes, and agents started with approvals off
 // The flags are commands.py's GUARDRAIL_FLAGS and CLI_GUARDRAIL_VALUES, plus Copilot's --allow-all-paths and
-// Grok Build's --always-approve, which no other program takes. The short per-program flags there (gemini -y,
-// aider --yes, cursor-agent --force, copilot --allow-all) are left to the Python hunt: it reads the program
+// Grok Build's --always-approve, which no other program takes. The other per-program flags there (gemini -y,
+// aider --yes, cursor-agent --force and -f, copilot --allow-all and --allow-all-urls, kiro-cli -a, amp
+// --dangerously-allow-all) and codex's short -a never are left to the Python hunt: it reads the program
 // from the command line, and a process event for a Node-based agent names node, not the agent.
 let AgentImages = dynamic(["claude", "claude.exe", "cursor", "Cursor.exe", "codex", "codex.exe", "windsurf", "Windsurf.exe", "aider", "gemini", "cline", "node", "node.exe"]);
 let ConfigWrites = DeviceFileEvents

@@ -183,7 +183,7 @@ comes through the identity provider, so for the eight sign-in rules -- R-D-L5-00
 R-B-L5-001 and 002, and R-P-L5-006 -- the sweep moves all their inputs together; R-B-L5-005's session starts and
 ends each come through one collector too. The application corpus has five, one per class -- the resolver, the
 proxy and the load balancer -- and the DHCP server and inventory feed its hosts resolve through, and each of its
-six rules reads one class, the subdomain and path count trajectories a daily seal of what the resolver and the proxy
+seven rules reads one class, the subdomain and path count trajectories a daily seal of what the resolver and the proxy
 sent. The transport and
 presentation corpora have three each since step 12, but every packet comes through the packet sensor and every
 handshake through the inspection point, so three of their four layer 4 rules and five of their six layer 6 rules read
@@ -300,12 +300,12 @@ more than one collector:
 
 | Corpus | Uncorrected | Quarantine on |
 | --- | --- | --- |
-| Estate, layers 1 and 2 | No rule changes to 60s | No change to 1s; at 10s four of the six collectors are held whole -- 2345 records, all but the MAC table's and the RADIUS server's -- and the ten rules reading them lose all thirteen accusations; at 30s all six are held and all seventeen rules lose all twenty-eight |
+| Estate, layers 1 and 2 | No rule changes to 60s | No change to 1s; at 10s four of the six collectors are held whole -- 2350 records, all but the MAC table's and the RADIUS server's -- and the eleven rules reading them lose all sixteen accusations; at 30s all six are held and all eighteen rules lose all thirty-one |
 | Session, layer 5 | No rule changes to 60s, on the hour marks or off | No change to 1s; at 10s the identity provider and the RADIUS accounting feed are held and all nine rules lose all twenty-two accusations |
 | Network, layer 3 | No rule changes to 60s | No change to 1s; at 10s the flow collector and the DHCP server are held -- 1335 records, all but the inventory feed's at the middle of the spread -- and all eight rules lose all twenty-seven accusations |
 | Transport, layer 4 | No rule changes to 60s | No change to 1s; at 10s the packet sensor and the DHCP server are held, 483 records, and all four rules lose all five accusations |
 | Presentation, layer 6 | No rule changes to 60s | No change to 1s; at 10s the inspection point and the DHCP server are held, 525 records, and all six rules lose all twelve accusations, the client stack trajectory's three days among them |
-| Application | No rule changes to 60s | No change to 1s; at 10s every collector but the load balancer, at the middle of the spread, is held -- 5067 records -- and the four rules reading the resolver and the proxy lose all eight accusations, the subdomain count trajectory's four days among them, while R-B-L7-007 keeps its one |
+| Application | No rule changes to 60s | No change to 1s; at 10s every collector but the load balancer, at the middle of the spread, is held -- 5721 records -- and the six rules reading the resolver and the proxy lose all fifteen accusations, the subdomain and path count trajectories' four days each among them, while R-B-L7-007 keeps its one |
 | Campaign, the chains | No change below 800s; past it three chains **gain** a control and R-C-005 loses its attacker | No change to 1s; from 10s every collector but the HQ MAC table is held and all five chains lose their attackers |
 
 Two things are worth reading off it. Inside the bound, quarantine costs nothing: at a second's spread every clock

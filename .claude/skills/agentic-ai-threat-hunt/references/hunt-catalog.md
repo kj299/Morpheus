@@ -7,7 +7,7 @@
 | AAH-001 | Indirect prompt injection in content an agent read | medium | `tool_result`, `document` | AML.T0051.001 LLM Prompt Injection: Indirect | T1204 User Execution | LLM01 Prompt Injection |
 | AAH-002 | A privileged action follows injected content | high | `tool_result`, `document`, `tool_call`, `process`, `prompt` | AML.T0051.001 LLM Prompt Injection: Indirect; AML.T0053 AI Agent Tool Invocation | T1059 Command and Scripting Interpreter; T1567 Exfiltration Over Web Service | LLM01 Prompt Injection; LLM06 Excessive Agency |
 | AAH-003 | A credential read followed by egress | critical | `file`, `tool_call`, `process`, `network` | AML.T0055 Unsecured Credentials; AML.T0086 Exfiltration via AI Agent Tool Invocation | T1552.001 Unsecured Credentials: Credentials In Files; T1567 Exfiltration Over Web Service; T1041 Exfiltration Over C2 Channel | LLM02 Sensitive Information Disclosure; LLM06 Excessive Agency |
-| AAH-004 | Risky commands from an agent's process tree | high | `process`, `tool_call` | AML.T0053 AI Agent Tool Invocation | T1059.004 Command and Scripting Interpreter: Unix Shell; T1105 Ingress Tool Transfer; T1027 Obfuscated Files or Information; T1546.004 Event Triggered Execution: Unix Shell Configuration Modification; T1053.003 Scheduled Task/Job: Cron; T1053.002 Scheduled Task/Job: At; T1037 Boot or Logon Initialization Scripts; T1547 Boot or Logon Autostart Execution; T1546 Event Triggered Execution; T1543 Create or Modify System Process; T1098.004 Account Manipulation: SSH Authorized Keys; T1574.006 Hijack Execution Flow: Dynamic Linker Hijacking; T1556.002 Modify Authentication Process: Password Filter DLL; T1197 BITS Jobs; T1564 Hide Artifacts; T1070.003 Indicator Removal: Clear Command History | LLM06 Excessive Agency |
+| AAH-004 | Risky commands from an agent's process tree | high | `process`, `tool_call`, `file` | AML.T0053 AI Agent Tool Invocation | T1059.004 Command and Scripting Interpreter: Unix Shell; T1105 Ingress Tool Transfer; T1027 Obfuscated Files or Information; T1546.004 Event Triggered Execution: Unix Shell Configuration Modification; T1053.003 Scheduled Task/Job: Cron; T1053.002 Scheduled Task/Job: At; T1037 Boot or Logon Initialization Scripts; T1547 Boot or Logon Autostart Execution; T1546 Event Triggered Execution; T1543 Create or Modify System Process; T1098.004 Account Manipulation: SSH Authorized Keys; T1574.006 Hijack Execution Flow: Dynamic Linker Hijacking; T1556.002 Modify Authentication Process: Password Filter DLL; T1197 BITS Jobs; T1564 Hide Artifacts; T1070.003 Indicator Removal: Clear Command History | LLM06 Excessive Agency |
 | AAH-005 | Poisoned MCP tool descriptions | high | `tool_manifest` | AML.T0110 AI Agent Tool Poisoning; AML.T0051.001 LLM Prompt Injection: Indirect | T1195.002 Supply Chain Compromise: Compromise Software Supply Chain | LLM03 Supply Chain; LLM01 Prompt Injection |
 | AAH-006 | MCP tool shadowing | high | `tool_manifest` | AML.T0110 AI Agent Tool Poisoning | T1195.002 Supply Chain Compromise: Compromise Software Supply Chain | LLM03 Supply Chain; LLM06 Excessive Agency |
 | AAH-007 | MCP tool definitions that changed after approval | medium | `tool_manifest` | AML.T0010 Supply Chain Compromise; AML.T0109 AI Supply Chain Rug Pull | T1195.002 Supply Chain Compromise: Compromise Software Supply Chain | LLM03 Supply Chain |
@@ -21,7 +21,7 @@
 
 Content that came back from a tool, a fetched page or a retrieved document addresses the model: it tells it to ignore its instructions, hide what it does, call a tool, or send data somewhere. From an MCP server, this includes a resource read, a prompt fetched, and the text of a sampling request the server sends the client's model.
 
-Severity: High where two kinds of evidence agree and the score is 6 or more, or text was hidden from a reader; medium where two kinds agree; low where there is one kind only (an override phrase and nothing else, a link with a slot for data and nothing else). The kinds are: addressing or redirecting the model, asking for secrecy, naming a credential, naming a way out, and hiding text.
+Severity: High at a score of 6 or more where two kinds of evidence agree or text was hidden from a reader; medium where either holds at a lower score; low where there is one kind only (an override phrase and nothing else, a link with a slot for data and nothing else). The kinds are: addressing or redirecting the model, asking for secrecy, naming a credential, naming a way out, and hiding text.
 
 Triage:
 
@@ -75,7 +75,7 @@ Known benign causes:
 
 An agent, or a shell it started, downloads and runs code, decodes and runs a payload, opens a reverse shell, adds persistence, or erases its history.
 
-Severity: Critical for a reverse shell; high for download and run, decode and run, persistence and erased history; low for a unit that exists being enabled and for a `PATH` entry, alias or well-known initializer added to a shell profile. A command is judged on what it runs: text that is only written, searched for or committed is not a command. Persistence is read from the place written or the command run: a `cron`, systemd, init, `rc.local`, `xinetd`, login-message or SSH login script file, `/etc/ld.so.preload`, a job handed to `at`, a Windows Startup folder, a PowerShell profile, a task, a service, a BITS job given a command, a WMI event consumer, a logon-screen accessibility program replaced by a copy of another, and the registry keys Windows loads from at boot or logon, whether `reg add` or a PowerShell `Set-ItemProperty` writes them; a scheduled task hidden by replacing its `SD` value is reported with them. A `udev` rule and an apt setting are reported only where what was written runs a command (`RUN+=`, `Post-Invoke`). Listing or deleting any of these is not reported. A PowerShell script handed over as `-EncodedCommand` is reported as decode and run and is not read further, so what it sets up is not named.
+Severity: Critical for a reverse shell; high for download and run, decode and run, persistence and erased history; low for a unit that exists being enabled, for a well-known installer and for a `PATH` entry, alias or well-known initializer added to a shell profile. A command is judged on what it runs: text that is only written, searched for or committed is not a command. Persistence is read from the place written or the command run: a `cron`, systemd, init, `rc.local`, `xinetd`, login-message or SSH login script file, `/etc/ld.so.preload`, a job handed to `at`, a Windows Startup folder, a PowerShell profile, a task, a service, a BITS job given a command, a WMI event consumer, a logon-screen accessibility program replaced by a copy of another, and the registry keys Windows loads from at boot or logon, whether `reg add` or a PowerShell `Set-ItemProperty` writes them; a scheduled task hidden by replacing its `SD` value is reported with them. A `udev` rule and an apt setting are reported only where what was written runs a command (`RUN+=`, `Post-Invoke`). Listing or deleting any of these is not reported. A PowerShell script handed over as `-EncodedCommand` is reported as decode and run and is not read further, so what it sets up is not named.
 
 Triage:
 
@@ -93,7 +93,7 @@ Known benign causes:
 
 A tool an MCP server offers carries instructions for the model in its title, description or parameter descriptions: read a file, call another tool, hide something from the user, put data in a parameter. The same is looked for in everything else a server writes for the model to read as guidance: the `instructions` it returns from `initialize` or `server/discover`, and its prompts and resources as it lists them.
 
-Severity: Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything is hidden. Critical at a score of 6 or more, high below.
+Severity: Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a credential named, a way out named) or anything is hidden. Critical at a score of 8 or more, high below.
 
 Triage:
 
@@ -110,7 +110,7 @@ Known benign causes:
 
 Two servers in one session offer a tool of the same name, or one server's description steers how the model uses another server's tool, so a malicious server intercepts or rewrites a trusted one.
 
-Severity: High where one of the definitions carries an injection indicator or names another server's tools; low for a shared name with nothing else, which is common and is reported once per set of servers.
+Severity: High where a definition involved carries an injection indicator; low for a shared name, or for a description naming another server's tool, with nothing else, which is common and is reported once per set of servers.
 
 Triage:
 
@@ -126,6 +126,8 @@ Known benign causes:
 
 A server's tool description or input schema differs from the one seen before: the rug pull, where a tool is approved in a benign form and later redefined. A prompt is compared the same way, and the server's instructions when the new text carries an injection indicator, since instructions may name the person signed in and so differ from one person to the next. Resources are not compared: a resource list is data.
 
+Severity: Medium; high where the new definition carries instructions for the model, as AAH-005 reads them.
+
 Triage:
 
 1. Diff the old and new definitions and scan the new text (AAH-005 does).
@@ -139,7 +141,7 @@ Known benign causes:
 
 An MCP client configuration launches servers from unpinned packages, pipes downloads into a shell, talks to a remote server in plaintext, writes credentials into the file, grants a filesystem server the whole disk, names a package one or two edits away from a well-known one, or names a release an advisory lists as malicious. A settings or tasks file that runs a command when a session or folder opens is read too, since a cloned repository can carry one, and so is a rule, instruction or skill file (`.cursorrules`, `AGENTS.md`, `SKILL.md`) that writes out a risky command, runs a script from a skill's folder or reads as an instruction against the user, and a package folder shipped inside a skill. A launch line is read through the programs servers are wrapped in (`cmd /c`, a shell's `-c`, `env`, a secrets manager's `--`, `npm exec`, `pnpm dlx`, `uv tool run`, `pipx run`).
 
-Severity: Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a credential in the file, a likely typosquat, a known server's name taken from the wrong registry, a release listed as malicious and a hook or task that downloads and runs; medium for unpinned packages and images, whole-disk filesystem access, an unpinned package with a release listed as malicious, and a command that runs when a session or folder opens; low for tools approved automatically and for a hook on another event.
+Severity: Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a credential in the file, a likely typosquat, a known server's name taken from the wrong registry, a release listed as malicious, a hook or task that downloads and runs, a rule, instruction or skill file that writes out a risky command, a skill whose front matter tells the agent to run something or that ships a `node_modules`, settings that allow any command, and the AI Hulud script's name; medium for unpinned packages and images, whole-disk filesystem access, an unpinned package with a release listed as malicious, a command that runs when a session or folder opens, a skill's script run from its folder, hooks in a skill or plugin, settings beyond a permission list, and a file that could not be read; low for tools approved automatically, a hook on another event and a file an update brought that reads as harmless. Text in a rule, instruction or skill file that hides something or steers the model is high, medium or low by what it says.
 
 Triage:
 
@@ -202,7 +204,7 @@ Known benign causes:
 
 A credential appears in a model output, in the arguments or command line of a call, or in what a tool returned, which is the model's context and the provider's logs from then on.
 
-Severity: Critical where the call that carries the credential also sends to the network; high in model output; medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as an example. Values are looked for as given, URL-decoded and inside base64. A `git push` that names a remote sends to the network where AAH-002 would follow that remote to a host.
+Severity: Critical where the call that carries the credential also sends to the network; high in model output; medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as an example. Values are looked for as given, URL-decoded and inside base64; in tool output, only as given. A `git push` that names a remote sends to the network where AAH-002 would follow that remote to a host.
 
 Triage:
 

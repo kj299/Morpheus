@@ -41,14 +41,14 @@
       "type": "string",
       "unit": "",
       "source": "What identifies the record at its source, as the source gives it",
-      "notes": "The source's own identifier, readable: a record's own ID where the source names its records (a sign-in's GUID), otherwise what the source observed it as -- a flow's two ends and start, a port's poll (`device/port@time`), a MAC table entry (`switch/port/mac@time`), a session's accounting record (`session:action`). Never a digest the collector invents: the lineage stamp hashes it with the three fields above into `lineage_id`, and an analyst tracing a lineage back reads it. test_input_contracts.py refuses a bare hex digest."
+      "notes": "The source's own identifier, readable: a record's own ID where the source names its records (a sign-in's GUID), otherwise what the source observed it as -- a flow's two ends and start, a port's poll (`device/port@time`), a MAC table entry (`switch/port/mac@time`), a session's accounting record (`session:action`). Never a digest the collector invents: the lineage stamp hashes it with the three fields above into `event_uid`, and an analyst tracing a record back reads it. test_input_contracts.py refuses a bare hex digest."
     },
     {
       "name": "clock_source",
       "type": "string",
       "unit": "",
       "source": "How the device's clock is disciplined",
-      "notes": "One of `ntp_disciplined`, `ptp`, `gps`, `unsynchronized`. An unsynchronized clock is quarantined."
+      "notes": "One of `ptp`, `ntp_disciplined`, `ntp_undisciplined`, `unsynchronized`; any other value is a defect. An unsynchronized clock is quarantined."
     },
     {
       "name": "clock_offset_ms",
@@ -360,7 +360,7 @@
           "unit": "",
           "required": true,
           "source": "HR system",
-          "notes": "active, leave or terminated. Null on a record that changes only another attribute."
+          "notes": "`active`, `leave`, `contractor` or `terminated`. Null on a record that changes only another attribute."
         },
         {
           "name": "account_type",
@@ -1371,7 +1371,7 @@
           "unit": "",
           "required": true,
           "source": "The record's type",
-          "notes": "start/end, logon/logoff, login/logout, open/close, begin/finish, created/terminated, or `summary`."
+          "notes": "`start`, `session_start`, `logon`, `login` or `begin` opens a session; `end`, `session_end`, `logoff`, `logout`, `stop` or `terminate` closes one. A provider that sends one finished record per session sends any other value, `session` in the sample, with both times on the row; any other value without them is counted unclassified and never paired."
         },
         {
           "name": "source_ip",

@@ -19,7 +19,7 @@ limitations under the License.
 
 ## Overview
 
-The organization of Morpheus can be broken down into four different layers. Working from the top down:
+The organization of Morpheus can be broken down into five different layers. Working from the top down:
 
 * Orchestration Layer
     * Responsible for coordinating pipelines and facilitating communication.

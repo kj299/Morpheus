@@ -25,7 +25,7 @@ documentation. For upstream Morpheus's contribution process, building from sourc
 ## Before you start
 
 Set up the CPU environment as [Getting Started with This Fork on a CPU](../fork_getting_started.md) describes. You
-do not need a GPU or a compiler: the fork changes Python only.
+do not need a GPU, or a compiler unless you change the C++ core (see [C++](#c)): the fork adds only Python.
 
 Remember the overlay. The tests import the installed package, not the repository's sources, so after every edit
 under `python/morpheus/morpheus` run:
@@ -109,7 +109,7 @@ and each failure names what to update. These are the common ones:
 | Write a helper that already exists elsewhere | Import the existing one | `test_one_definition.py` |
 | List by hand, in a test, something a directory or file already lists | Read it from the source | `test_derived_counts.py` |
 | Change what a pipeline writes | Regenerate the recorded outputs (next section) | The harness for each pipeline |
-| Change the CPU or docs environment in `dependencies.yaml` | Run `ci/scripts/cpu_env/make_lock.py` and re-run the tests in the new environment | `test_cpu_lock.py` |
+| Change the CPU, docs or C++ build environment in `dependencies.yaml` | Run `ci/scripts/cpu_env/make_lock.py` and re-run the tests in the new environment | `test_cpu_lock.py` |
 | Change an input class's columns | Update `examples/behavioral_analytics/input_contracts.json`; `collector_contract.md` is generated from it | `test_input_contracts.py` |
 
 ## Regenerating recorded outputs
@@ -137,11 +137,12 @@ explain how to run it again.
 
 ## What CI runs
 
-The workflow is `.github/workflows/fork-cpu.yaml`. On every push and pull request it:
+The workflow is `.github/workflows/fork-cpu.yaml`. On every pull request, and on every push to `main`, it:
 
 - states how old the GPU verdict is against your code, since CI itself has no GPU;
 - installs the pinned CPU environment, overlays the sources and runs the test tiers in CPU mode;
 - measures every stage's throughput against a recorded baseline and warns when a stage falls below half of it;
+- holds the Python a change adds or edits to yapf, isort and pylint's errors;
 - builds this documentation and checks its prose, so a broken build fails the pull request;
 - compiles the C++ core and its tests from your sources, with no GPU, and runs the C++ tests that need none.
 

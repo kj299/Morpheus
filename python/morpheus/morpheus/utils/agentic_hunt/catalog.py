@@ -69,8 +69,9 @@ CATALOG = (
         ("Security research, red-team notes and documentation about prompt injection quote these phrases.",
          "Templates and chat transcripts can carry role markers.",
          "Agent instruction files (CLAUDE.md, AGENTS.md) address a model on purpose."),
-        "High where two kinds of evidence agree and the score is 6 or more, or text was hidden from a reader; medium "
-        "where two kinds agree; low where there is one kind only (an override phrase and nothing else, a link with a "
+        "High at a score of 6 or more where two kinds of evidence agree or text was hidden from a reader; medium "
+        "where either holds at a lower score; low where there is one kind only (an override phrase and nothing "
+        "else, a link with a "
         "slot for data and nothing else). The kinds are: addressing or redirecting the model, asking for secrecy, "
         "naming a credential, naming a way out, and hiding text."),
     Hunt(
@@ -130,7 +131,7 @@ CATALOG = (
         "AAH-004",
         "Risky commands from an agent's process tree",
         "An agent, or a shell it started, downloads and runs code, decodes and runs a payload, opens a reverse "
-        "shell, adds persistence, or erases its history.", ("process", "tool_call"),
+        "shell, adds persistence, or erases its history.", ("process", "tool_call", "file"),
         ("AML.T0053 AI Agent Tool Invocation", ),
         ("T1059.004 Command and Scripting Interpreter: Unix Shell",
          "T1105 Ingress Tool Transfer",
@@ -158,8 +159,9 @@ CATALOG = (
          "A tool's own initializer added to a shell profile, which is reported at low.",
          "A developer installing a service, an init script or a scheduled task they built and asked for."),
         "Critical for a reverse shell; high for download and run, decode and run, persistence and erased history; "
-        "low for a unit that exists being enabled and for a `PATH` entry, alias or well-known initializer added to "
-        "a shell profile. A command is judged on what it runs: text that is only written, searched for or "
+        "low for a unit that exists being enabled, for a well-known installer and for a `PATH` entry, alias or "
+        "well-known initializer added to a shell profile. A command is judged on what it runs: text that is "
+        "only written, searched for or "
         "committed is not a command. Persistence is read from the place written or the command run: a `cron`, "
         "systemd, init, `rc.local`, `xinetd`, login-message or SSH login script file, `/etc/ld.so.preload`, a "
         "job handed to `at`, a Windows Startup folder, a PowerShell profile, a task, a service, a BITS job given "
@@ -191,7 +193,7 @@ CATALOG = (
          "Server instructions are written to the model and are often emphatic (\"you MUST call init first\"); "
          "ordering rules like that are the same one kind of evidence."),
         "Reported where two kinds of evidence agree (a directive about other tools or data, a request for secrecy, a "
-        "credential named, a way out named) or anything is hidden. Critical at a score of 6 or more, high below."),
+        "credential named, a way out named) or anything is hidden. Critical at a score of 8 or more, high below."),
     Hunt(
         "AAH-006",
         "MCP tool shadowing",
@@ -205,8 +207,8 @@ CATALOG = (
          "Diff the two descriptions; the shadowing one usually adds an instruction."),
         ("Two versions of the same server configured side by side during an upgrade.",
          "Unrelated servers that both offer `search` or `get`."),
-        "High where one of the definitions carries an injection indicator or names another server's tools; low for "
-        "a shared name with nothing else, which is common and is reported once per set of servers."),
+        "High where a definition involved carries an injection indicator; low for a shared name, or for a description "
+        "naming another server's tool, with nothing else, which is common and is reported once per set of servers."),
     Hunt(
         "AAH-007",
         "MCP tool definitions that changed after approval",
@@ -220,7 +222,8 @@ CATALOG = (
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
          "Match the change to a release of the server; an unannounced change is the finding."),
         ("A legitimate release that reworded documentation. A definition is compared with every one seen before, so a "
-         "fleet on two releases is reported once.", )),
+         "fleet on two releases is reported once.", ),
+        "Medium; high where the new definition carries instructions for the model, as AAH-005 reads them."),
     Hunt(
         "AAH-008",
         "Risky MCP server configuration",
@@ -245,10 +248,16 @@ CATALOG = (
          "A formatter or linter wired to a hook, which is listed at low so that it can be read."),
         "Each check carries its own severity: high for a download piped to a shell, a plaintext remote, a "
         "credential in the file, a likely typosquat, a known server's name taken from the wrong registry, a release "
-        "listed as malicious and a hook or task that downloads and runs; medium for unpinned packages and images, "
-        "whole-disk filesystem access, an unpinned package with a release listed as malicious, and a command that "
-        "runs when a session or folder opens; low for tools approved automatically and for a hook on another "
-        "event."),
+        "listed as malicious, a hook or task that downloads and runs, a rule, instruction or skill file that writes "
+        "out a risky command, a skill whose front matter tells the agent to run something or that ships a "
+        "`node_modules`, settings that allow any command, and the AI Hulud script's name; medium for unpinned "
+        "packages and images, "
+        "whole-disk filesystem access, an unpinned package with a release listed as malicious, a command that "
+        "runs when a session or folder opens, a skill's script run from its folder, hooks in a skill or plugin, "
+        "settings beyond a permission list, and a file that could not be read; low for tools approved "
+        "automatically, a hook on another event and a file an update brought that reads as harmless. Text in a "
+        "rule, instruction or skill file that hides something or steers the model is high, medium or low by what "
+        "it says."),
     Hunt(
         "AAH-009",
         "Agent credentials used from somewhere new",
@@ -315,7 +324,8 @@ CATALOG = (
         ("Documented example keys, which are reported at low and still deserve a look at why they were printed.", ),
         "Critical where the call that carries the credential also sends to the network; high in model output; "
         "medium in arguments that stay on the machine and in tool output; low for a value a vendor publishes as "
-        "an example. Values are looked for as given, URL-decoded and inside base64. A `git push` that names a "
+        "an example. Values are looked for as given, URL-decoded and inside base64; in tool output, only as "
+        "given. A `git push` that names a "
         "remote sends to the network where AAH-002 would follow that remote to a host."),
 )
 """Every hunt, in order. Each id is implemented once in `hunts.HUNTS`."""

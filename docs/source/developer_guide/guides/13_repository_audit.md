@@ -130,7 +130,8 @@ whose only readers the D4 removals had taken, and, in the audit refactors of 202
 modules that `column_assign.to_host_frame` replaced, and on the same day the nineteen files of `morpheus_dfp` that
 D4 had kept, once the reuse evidence read the package from upstream history, and, on 2026-12-22, six files whose last
 readers the D4 removals and the audit backlog had taken: `morpheus.utils.downloader` and the five data files of the
-`dfencoder` distributed training test.
+`dfencoder` distributed training test. Files added after 2026-12-16 are not itemized here: the manifest names each
+one, and the total above counts them.
 
 | Verdict | Files |
 | --- | --- |
@@ -339,7 +340,8 @@ The removals land as one change per ruling, in this order, each with the `update
      samples `examples/upstream_reuse` records, the two pickled models, and the column lists.
 
    Two `keep-dependency` rows went with them, `utils/loader_utils.py` and `utils/loader_ids.py`, whose only users
-   were the loaders. What `examples/upstream_reuse` imports stays, and its test still passes: the six DFP stages,
+   were the loaders. What `examples/upstream_reuse` imports stayed until 2026-11-21, when the evidence began to read the package from
+   upstream history: the six DFP stages,
    three utilities, `MLFlowDriftStage`, `TimeSeriesStage`, the Azure, Duo and CloudTrail sources and the MLflow
    writer controller. The core library's build list, the common and messages bindings, the C++ test helper and its
    CMake, `morpheus.modules` (down to the deserialize module `DeserializeStage` loads), `module_ids.py`, the stages
@@ -376,12 +378,15 @@ given tests in this change:
   OpenSSL's `unable to get local issuer certificate`, which is an issuer the verifier does not hold. A test now feeds
   every value the normalizer emits through the stage.
 
-These were reported by a reader and are recorded on their files for the change that touches them:
+These were reported by a reader and recorded on their files for the change that touches them. The second and third
+have been fixed since:
 
 - The C++ deserializer treats a first `INT64` column named `id` as the index, which the Python reader does not.
 - The Kafka sink's delivery callback reads the value of a message that may be `None`, and a failed produce is
-  logged, not retried; the Kafka source commits a batch it has not yet parsed.
-- `TC7ServiceStage`'s window sums stop counting at their sample limit without saying so.
+  logged, not retried; the Kafka source commits a batch it has not yet parsed. *Fixed:* the callback takes a message
+  of `None`, and the source commits after it parses.
+- `TC7ServiceStage`'s window sums stop counting at their sample limit without saying so. *Fixed:* the row carries
+  `service_clients_saturated`.
 - The layer 3 corpus's `origin_hash` covers the source and destination only, while the collector contract says
   the flow tuple and its start.
 
@@ -405,7 +410,8 @@ change; the manifest's `status` column says which. They do not wait for any remo
 - **Documentation:** the glossary, known issues and troubleshooting pages carry the fork's entries, and two
   registered stages that had no command-line entry have one.
 
-The other 78 wait for the removal they belong to: their record's `action` names the ruling.
+The other 78 waited for the removal they belonged to, which their record's `action` names; all are applied now, as the
+`status` column says.
 
 ## Plan: New Approaches for What the Objective Needs
 
@@ -418,11 +424,12 @@ that replaces it. Each item says how to know it is done.
    its manifest, loaded by digest, scored through the `Scorer` protocol in the stage that owns the features. The
    booster scores through a CPU XGBoost runtime; the SID model needs a CPU tokenizer over the kept vocabulary and an
    ONNX runtime. Done when both rules fire on a corpus plant in the CPU tier, with the digest in the determinism
-   envelope.
+   envelope. *Built on 2026-10-25, under ruling D2:* both models are scored on the CPU. R-B-L7-003 fires on its plant;
+   R-B-L4-001 has no saved search, because its model scores every flow in the corpus above its threshold.
 2. **A fork model inventory.** One directory and one manifest for every model the fork runs: the layer 5 session and
    host models, the ABP booster and the SID model, each with its digest, provenance (the upstream path and commit for
    the moved ones), input features and threshold. Done when a test refuses a model file the manifest does not name or
-   whose digest differs.
+   whose digest differs. *Built on 2026-10-25:* `models/inventory` and its test.
 3. **Pin every reference dataset in the determinism envelope.** The Public Suffix List and the time zone database
    change under a running pipeline and change its output. Record each one's digest in the envelope as the models'
    already are. Done when a changed list changes the envelope and a test says so. *Built under plan section 4.2:*
@@ -605,8 +612,9 @@ that replaces it. Each item says how to know it is done.
     entered, so `valid_from` is named in the test as not carried by them. NetBox has to record a device before its
     ports, so the corpus's network inventory now does too, which renumbered that inventory's `source_seq`; the search-head run recorded over the regenerated events returned
     the same rows for every search.
-13. **Compose `EdgeEmitStage` and `PipelineHealthStage` in a runner.** Both are built and tested, and no runner uses
-    them. Done when a segment runner emits both streams.
+13. **Compose `EdgeEmitStage` and `PipelineHealthStage` in a runner.** Both are built and tested, and no runner used
+    them when this was written. Done when a segment runner emits both streams. *Built:*
+    `examples/behavioral_analytics/segment_runner.py` composes both, and a run writes `morpheus:health` and edge records.
 14. **Documentation the fork owns.** A contributor guide and a getting-started page for the fork's CPU path, the
     model inventory page, and the docs build, Vale and lint in the fork's CI. Done when a pull request that breaks the
     docs build fails CI. *Built under plan section 4.8c:* `docs/source/fork_getting_started.md` takes a reader

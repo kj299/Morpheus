@@ -158,11 +158,21 @@ def _is_endpoint_csv(path: str) -> bool:
 
 
 def expand(paths: list[str]) -> list[str]:
-    """The files named, with each directory replaced by the readable files under it, in a stable order."""
+    """
+    The files named, with each directory replaced by the readable files under it, in a stable order and each once. A
+    skill's `node_modules` is kept as a folder, whether a directory above it was named or, as the MCP server does
+    once it has resolved one, the folder itself.
+    """
     found = []
+
+    def packaged(folder: str) -> bool:
+        return mcp_audit.skill_modules_folder(os.path.abspath(folder)) == os.path.abspath(folder)
 
     for path in paths:
         if (os.path.isdir(path)):
+            if (packaged(path)):
+                found.append(path)
+
             for (root, directories, names) in os.walk(path):
                 directories.sort()
 
@@ -170,7 +180,7 @@ def expand(paths: list[str]) -> list[str]:
                 if ("node_modules" in directories):
                     folder = os.path.join(root, "node_modules")
 
-                    if (mcp_audit.skill_modules_folder(os.path.abspath(folder)) == os.path.abspath(folder)):
+                    if (packaged(folder)):
                         found.append(folder)
 
                 for name in sorted(names):
@@ -185,7 +195,7 @@ def expand(paths: list[str]) -> list[str]:
         else:
             found.append(path)
 
-    return found
+    return list(dict.fromkeys(found))
 
 
 def load(paths: list[str], strict: bool = False, unread: collections.Counter | None = None) -> tuple:

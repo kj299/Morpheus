@@ -20,8 +20,8 @@
 # Run it from the repository's root in the environment ci/scripts/cpu_env/linux-64-docs.lock describes, after
 # overlaying the sources (ci/scripts/cpu_env/overlay_fork_sources.py), since Sphinx imports the package to document it.
 #
-# Upstream built the documentation through CMake, as a target that depends on the compiled package. The fork compiles
-# nothing, so this calls sphinx-build directly with the arguments docs/CMakeLists.txt gives it. The build fails on an
+# Upstream built the documentation through CMake, as a target that depends on the compiled package. This job
+# compiles nothing, so it calls sphinx-build directly with the arguments docs/CMakeLists.txt gives it. The build fails on an
 # error, and on any warning of the kinds in FATAL_WARNINGS below: a link to a page or a file that does not exist, or a
 # table of contents naming a page that does not exist. Other warnings are counted in the output and do not fail the
 # build. Most come from upstream's generated API pages. Five are in-page links to headings whose text holds an

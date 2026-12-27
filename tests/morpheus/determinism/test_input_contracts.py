@@ -32,6 +32,8 @@ import sys
 import pytest
 
 from _utils.number_words import from_words
+from morpheus.stages.lineage.envelope_validate_stage import CLOCK_SOURCES
+from morpheus.stages.telemetry import tc5_session_stage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, "..", "..", "..", "examples", "behavioral_analytics")
@@ -220,6 +222,34 @@ def test_every_sample_value_has_its_contract_type():
                     assert not wrong, f"{path.name}:{line_number} {name}={value!r} is not {columns[name]['type']}"
 
 
+def test_the_contract_names_the_values_the_stages_accept():
+    """A collector built to the contract sent `gps` and `open`, which the stages flag and never pair."""
+
+    def quoted(columns: list, name: str) -> list:
+        (column, ) = [column for column in columns if column["name"] == name]
+
+        return re.findall(r"`([a-z_]+)`", column["notes"].split(";")[0] if name == "clock_source" else column["notes"])
+
+    assert set(quoted(CONTRACTS["envelope"], "clock_source")) == set(CLOCK_SOURCES)
+
+    actions = quoted(CONTRACTS["classes"]["tc5_session"]["columns"], "session_action")
+
+    # The last name quoted is the sample's own word for a finished session, which neither list holds.
+    assert set(actions[:-1]) == set(tc5_session_stage.START_ACTIONS) | set(tc5_session_stage.END_ACTIONS)
+    assert actions[-1] not in tc5_session_stage.START_ACTIONS + tc5_session_stage.END_ACTIONS
+
+
+def test_the_contract_names_every_employment_status_the_sample_sends():
+    (column, ) = [
+        column for column in CONTRACTS["classes"]["tc0_identity"]["columns"] if column["name"] == "employment_status"
+    ]
+
+    with open(samples.SAMPLES / "context" / "tc0_identity.jsonlines", encoding="utf-8") as handle:
+        sent = {json.loads(line)["employment_status"] for line in handle} - {None}
+
+    assert sent <= set(re.findall(r"`([a-z]+)`", column["notes"]))
+
+
 def test_every_class_has_a_sample_in_its_home_segment():
     for (class_name, spec) in CONTRACTS["classes"].items():
         assert spec["home"] in samples.SEGMENTS
@@ -242,7 +272,7 @@ def test_the_contract_document_is_rendered_from_the_contract():
 
 
 def test_the_documents_count_the_classes_the_contract_holds():
-    # Three documents say how many input classes there are, and the retrospective's own figure was already six
+    # Two documents say how many input classes there are, and the retrospective's own figure was already six
     # behind when this was written.
 
     root = os.path.join(HERE, "..", "..", "..")

@@ -31,7 +31,8 @@ Hunt agent telemetry for malicious agentic AI behavior from the command line.
     ./hunt.py catalog --markdown
 
 Needs only the Python standard library. Exit status: 0 with no findings at or above `--fail-on` (default
-`critical`), 1 with some, and 2 when the hunt could not be run or, under `--strict`, when any input was skipped. A
+`critical`; `high` for audit-config, `medium` for audit-pull), 1 with some, and 2 when the hunt could not be run,
+when one hunt did not finish or, under `--strict`, when any input was skipped. A
 line or file that cannot be read is otherwise skipped, counted, and named on standard error: a skipped line is a
 blind spot, so the count is never left out.
 """

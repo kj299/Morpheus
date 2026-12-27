@@ -18,7 +18,8 @@ What names a finding from one run to the next, and the list of those known to be
 Each finding has two names, worked out from the telemetry and never from where it was read or when it was hunted:
 
 - **`id`** (`F-...`) is this finding. Hunting the same telemetry again gives it again, whatever the file is called and
-  whatever was added after it, and a sequence keeps it as it grows. It is what a ticket should quote.
+  whatever was added after it, and a sequence keeps it as it grows. A configuration finding (AAH-008) is the
+  exception: the file is what it is about, so its name is part of the `id`. It is what a ticket should quote.
 - **`pattern_id`** (`P-...`) is this and every finding like it: the same hunt over the same command, text, definition
   or set of credential and destination, in whatever session. It is what a nightly job's finding shares with the next
   night's. A finding of a credential, a call rate or a file count has none: the engine will not say that two

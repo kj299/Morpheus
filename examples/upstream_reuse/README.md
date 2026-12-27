@@ -84,7 +84,7 @@ Rerun twice more on the same machine, every value in the artifact repeated excep
 | `dfp.batch_split.events_whose_last_score_differs_across_batchings` | 1, 1 and 2: every principal but one is scored by an unseeded version 1, so which events' last scores differ by more than the rounding depends on the weights. The row counts and the largest difference repeat. |
 
 `PYTHONHASHSEED=0` was set for the committed run. Versions are recorded under `environment`; the run used the
-MLflow and pandas the fork's CPU lock resolves.
+MLflow and pandas the fork's CPU lock resolved then, 3.16.0 and 2.2.2.
 
 ## What tests it
 
