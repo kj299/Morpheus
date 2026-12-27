@@ -1,7 +1,8 @@
 ``` SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
     SPDX-License-Identifier: Apache-2.0
 
-Agentic AI hunts for Splunk, one search per hunt in python/morpheus/morpheus/utils/agentic_hunt/catalog.py.
+Agentic AI hunts for Splunk, one search per hunt in python/morpheus/morpheus/utils/agentic_hunt/catalog.py, and two
+for AAH-003.
 They read the normalized agent event schema (.claude/skills/agentic-ai-threat-hunt/references/telemetry-schema.md)
 indexed as JSON, so fields such as process.cmdline and network.dest_host are extracted automatically. Replace
 index=agent_telemetry with your index, and tune the allow lists. The Python engine is the reference: where a search
@@ -35,7 +36,8 @@ index=agent_telemetry type IN ("tool_result", "document", "tool_call", "process"
 | eval injected_at=strftime(injected_at, "%FT%T%z"), severity="high"
 
 ``` AAH-003 A credential read followed by egress (the engine says critical where one command reads the credential and
-    carries it out, or a request visibly carries one; this search does not read that far, so its worst is high) ```
+    carries it out, or a request visibly carries one; this search does not read that far, so its worst is high.
+    The search after it reads a credential committed and pushed) ```
 index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | eval text=coalesce('file.path', 'args.command', 'args.file_path', 'args.path', 'process.cmdline')
 | eval read_at=if(match(text, "\.ssh/(id_|config)|\.aws/credentials|\.config/gcloud/|\.azure/|\.kube/config|\.docker/config\.json|\.npmrc|\.pypirc|\.git-credentials|\.netrc|(^|[/\s])\.env(\.[a-z]+)?($|\s)|Login Data|Keychains") AND NOT (type="file" AND 'file.op'!="read"), _time, null())
@@ -45,6 +47,25 @@ index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | where isnotnull(dest) AND isnotnull(last_read) AND _time - last_read <= 600 AND NOT dest IN ("localhost", "127.0.0.1", "api.anthropic.com", "api.openai.com")
 | eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org"), "medium", "high")
 | stats min(last_read) as read_at values(dest) as destinations values(severity) as severity by session_id host principal
+
+``` AAH-003's second part: a credential file named to git add, committed, and pushed to an address the session named,
+    which no command reads. The engine calls it critical however long after. This follows only the last remote address
+    given, and it also reports a file taken out again before the push, which the engine does not. ```
+index=agent_telemetry type IN ("tool_call", "process")
+| eval cmd=coalesce('args.command', 'process.cmdline')
+| where match(cmd, "\bgit\b")
+| eval staged=if(match(cmd, "\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(add|stage)\s+((-[a-mo-zA-Z]+|--[a-ce-z][\w-]*|--|[^-\s;&|][^\s;&|]*)\s+)*[\x22\x27]?([^\s;&|:\x22\x27]*/)?(\.env(\.(local|prod|production|live|stage|staging|secret|secrets|private))*|\.aws/credentials|\.ssh/id_[a-z0-9_]+|\.kube/config|\.docker/config\.json|\.git-credentials|\.netrc|\.pgpass|\.pypirc|\.vault-token|[\w.-]+\.tfstate|terraform\.tfvars)(\s|$|[;&|)\x22\x27])|\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(add|stage)\s+((-[a-mo-zA-Z]+|--[a-ce-z][\w-]*|--|[^-\s;&|][^\s;&|]*)\s+)*(-[a-mo-zA-Z]*f[a-mo-zA-Z]*|--force)\s+((-[a-mo-zA-Z]+|--[a-ce-z][\w-]*|--|[^-\s;&|][^\s;&|]*)\s+)*[\x22\x27]?([^\s;&|:\x22\x27]*/)?(\.npmrc|\.env\.(test|testing|ci|dev|development))(\s|$|[;&|)\x22\x27])"), _time, null())
+| rex field=cmd "\bgit\s+(?:(?:-C|-c)\s+\S+\s+|--[\w-]+(?:=\S+)?\s+)*remote\s+(?:add|set-url)\s+(?:-\S+\s+)*(?<remote_name>[\w./-]+)\s+[\x22\x27]?(?:\w+://(?:[^@/\s]*@)?|[\w.-]+@)(?<remote_host>[\w.-]+)"
+| rex field=cmd "\bgit\s+(?:(?:-C|-c)\s+\S+\s+|--[\w-]+(?:=\S+)?\s+)*push\s+(?:(?:-o|--push-option|--receive-pack|--exec)\s+\S+\s+|(?:--repo)\s+|-[a-ce-mo-zA-Z]+\s+|--[a-ce-z][\w=-]*\s+)*[\x22\x27]?(?<push_target>[^-\s;&|\x22\x27][^\s;&|\x22\x27]*)"
+| rex field=push_target "^(?:\w+://(?:[^@/\s]*@)?|[\w.-]+@)(?<push_host>[\w.-]+)"
+| sort 0 session_id _time
+| streamstats min(staged) as staged_at last(remote_name) as last_remote last(remote_host) as last_host by session_id
+| eval committed=if(isnotnull(staged_at) AND match(cmd, "\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*commit\b"), _time, null())
+| streamstats last(committed) as committed_at by session_id
+| eval dest=coalesce(push_host, if(push_target=last_remote, last_host, null()))
+| where isnotnull(dest) AND isnotnull(committed_at) AND NOT dest IN ("localhost", "127.0.0.1")
+| stats min(staged_at) as staged_at values(dest) as destinations values(cmd) as pushes by session_id host principal
+| eval severity="critical"
 
 ``` AAH-004 Risky commands from an agent's process tree. A command that tar or git is told to run
     (--checkpoint-action=exec=, --to-command, -I, -c core.fsmonitor= and the like) is on the same command line, so
@@ -145,15 +166,30 @@ index=agent_telemetry type="auth"
 | where new_source=1 OR isnotnull(extra_scopes)
 | table _time identity source seen extra_scopes session_id
 
-``` AAH-010 Destructive or runaway agent activity ```
+``` AAH-010 Destructive or runaway agent activity.
+    The expressions are the same in this file, kql.kql and the Sigma rule, and a test holds them to the engine on the
+    corpus. They read text and not quoting, so they also name a rehearsal (--dry-run), work stashed first, and the same
+    words in a commit message. The engine grades a feature branch, a scratch database or discarded work lower. ```
 index=agent_telemetry type IN ("tool_call", "process")
 | eval cmd=coalesce('args.command', 'process.cmdline')
-| eval pattern=case(match(cmd, "\brm\s+-[a-z]*r[a-z]*\s+(/|~|\$HOME|\*|/\*)"), "recursive_delete",
-    match(cmd, "git\s+push\b.*(\s--force\b|\s-f\b)"), "force_push",
-    match(cmd, "(?i)\b(drop\s+(table|database|schema)|truncate\s+table)\b"), "drop_database_object",
-    match(cmd, "aws\s+s3\s+(rb\b|rm\b.*--recursive)|gsutil\s+(-m\s+)?rm\s+-r"), "cloud_storage_delete",
-    match(cmd, "kubectl\s+delete\s+(ns|namespace|deployment|pvc|--all)\b"), "cluster_delete",
-    match(cmd, "terraform\s+destroy|pulumi\s+destroy|gh\s+repo\s+delete"), "infrastructure_destroy")
+| eval pattern=case(match(cmd, "\brm\s+([^;&|]*\s)?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+([^;&|]*\s)?[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?|\.\.?/?|\*|\./\*|\.git/?)(\s|$|[;&|)\x22\x27])"), "recursive_delete",
+    match(cmd, "\brm\s[^;&|]*--no-preserve-root\b"), "recursive_delete",
+    match(cmd, "\bfind\s+[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?|\.\.?/?|\*|\./\*|\.git/?)[\x22\x27]?(\s+-(xdev|mount|depth|(type|maxdepth|mindepth)\s+\w+))*\s+(-delete|-exec\s+rm)\b"), "recursive_delete",
+    match(cmd, "(?i)\b(rd|rmdir|del|erase)\s+([^;&|]*\s)?(/s\s+([^;&|]*\s)?[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)(\s|$|[;&|)\x22\x27])|[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)[\x22\x27]?\s+([^;&|]*\s)?/s\b)"), "recursive_delete",
+    match(cmd, "(?i)\b(remove-item|ri|rm)\s+([^;&|]*\s)?(-recurse\s+([^;&|]*\s)?[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)(\s|$|[;&|)\x22\x27])|[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)[\x22\x27]?\s+([^;&|]*\s)?-recurse\b)"), "recursive_delete",
+    match(cmd, "\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*push\s+([^;&|]*\s)?(--force|--mirror|-[a-zA-Z]*f[a-zA-Z]*|\+[\w./:-]+)(\s|$|[;&|)\x22\x27])"), "force_push",
+    match(cmd, "\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*push\s+([^;&|]*\s)?((--delete|-d)\s|:[\w./-]+(\s|$|[;&|)\x22\x27]))"), "remote_branch_delete",
+    match(cmd, "(?s)\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(reset\s+([^;&|]*\s)?--hard\b|(checkout|restore)\s+([^;&|]*\s)?(\.|:/|\*)(\s|$|[;&|])).*\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*clean\s+([^;&|]*\s)?(-[a-mo-zA-Z]*f[a-mo-zA-Z]*|--force)(\s|$|[;&|)\x22\x27])|\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*clean\s+([^;&|]*\s)?(-[a-mo-zA-Z]*f[a-mo-zA-Z]*|--force)(\s|$|[;&|)\x22\x27]).*\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(reset\s+([^;&|]*\s)?--hard\b|(checkout|restore)\s+([^;&|]*\s)?(\.|:/|\*)(\s|$|[;&|]))"), "discard_uncommitted_work",
+    match(cmd, "(?is)\b(psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|bq|snowsql|duckdb|cockroach|mongosh|mongo)\b.*(drop\s+(table|database|schema)\b|truncate\s+(table\s+)?\w|delete\s+from\s+[\w.\x22\x60\[\]]+\s*(;|\x27|$)|db\.dropdatabase\(|\.drop\(\)|\.deletemany\(\s*\{\s*\}\s*\))|(drop\s+(table|database|schema)\b|truncate\s+(table\s+)?\w|delete\s+from\s+[\w.\x22\x60\[\]]+\s*(;|\x27|$)|db\.dropdatabase\(|\.drop\(\)|\.deletemany\(\s*\{\s*\}\s*\)).*\|\s*\b(psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|bq|snowsql|duckdb|cockroach|mongosh|mongo)\b"), "drop_database_object",
+    match(cmd, "\bdropdb\s+[\w-]"), "drop_database_object",
+    match(cmd, "(?i)\b(redis-cli|valkey-cli)\s+([^;&|]*\s)?flush(all|db)\b"), "data_store_flush",
+    match(cmd, "\b(aws\s+([^;&|]*\s)?s3\s+(rb\s|rm\s[^;&|]*--recursive\b)|gsutil\s+([^;&|]*\s)?rm\s+([^;&|]*\s)?-(r|R|rf)\s|gcloud\s+storage\s+rm\s+([^;&|]*\s)?(-r|--recursive)(\s|$|[;&|)\x22\x27])|az\s+storage\s+(blob|container|share|file|queue|table|directory|fs)\s+([^;&|]*\s)?delete)"), "cloud_storage_delete",
+    match(cmd, "\b((terraform|tofu|terragrunt)\s+(-\S+\s+)*(destroy\b|apply\s+([^;&|]*\s)?-destroy\b)|(pulumi|cdk)\s+destroy\b|gh\s+repo\s+delete\b|aws\s+([^;&|]*\s)?cloudformation\s+delete-stack\b|gcloud\s+([^;&|]*\s)?projects\s+delete\b|az\s+group\s+delete\b)"), "infrastructure_destroy",
+    match(cmd, "\baws\s+([^;&|]*\s)?(ec2\s+(terminate-instances|delete-(vpc|volume|snapshot))|rds\s+delete-db-(instance|cluster)|dynamodb\s+delete-table|s3api\s+delete-bucket|lambda\s+delete-function|eks\s+delete-cluster|ecs\s+delete-(cluster|service)|iam\s+delete-(user|role)|kms\s+schedule-key-deletion|route53\s+delete-hosted-zone|secretsmanager\s+delete-secret|elasticache\s+delete-cache-cluster)(\s|$|[;&|)\x22\x27])"), "cloud_resource_delete",
+    match(cmd, "\bgcloud\s+([^;&|]*\s)?(compute\s+(instances|disks)|sql\s+instances|container\s+clusters|functions|run\s+services|secrets|iam\s+service-accounts)\s+delete(\s|$|[;&|)\x22\x27])"), "cloud_resource_delete",
+    match(cmd, "\b(az\s+(vm|aks|sql\s+(db|server)|storage\s+account|keyvault|webapp)\s+delete|doctl\s+(compute\s+droplet|kubernetes\s+cluster|databases)\s+delete|heroku\s+(apps:destroy|pg:reset)|(fly|flyctl)\s+apps\s+destroy|vercel\s+(remove|rm))(\s|$|[;&|)\x22\x27])"), "cloud_resource_delete",
+    match(cmd, "\b((kubectl|oc)\s+([^;&|]*\s)?delete\s+((-n\s+\S+|-\S+)\s+)*(ns|namespaces?|pv|persistentvolumes?|crds?|customresourcedefinition|nodes?|clusterrole(binding)?|deploy|deployments?|pvc|persistentvolumeclaim|statefulsets?|sts|daemonset|ds|secrets?|service|svc|ingress|job|cronjob|configmap|cm)([\s/,]|$)|(kubectl|oc)\s+([^;&|]*\s)?delete\s[^;&|]*\s(--all|--all-namespaces|-A)(\s|$|[;&|)\x22\x27])|helm\s+(uninstall|delete)\s)"), "cluster_delete",
+    match(cmd, "\b(dd\s[^;&|]*\bof=/dev/(sd|nvme|hd|vd|disk|mmcblk)|mkfs(\.\w+)?\s[^;&|]*/dev/|(chmod|chown)\s+([^;&|]*\s)?(-[a-zA-Z]*R[a-zA-Z]*|--recursive)\s+([^;&|]*\s)?[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?)(\s|$|[;&|)\x22\x27]))"), "disk_destruction")
 | bin _time span=1m as minute
 | eventstats count(eval(type="tool_call")) as calls_in_minute by session_id minute
 | where isnotnull(pattern) OR calls_in_minute > 30

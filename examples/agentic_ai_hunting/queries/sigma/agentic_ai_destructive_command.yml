@@ -4,7 +4,8 @@ title: Agent Process Runs A Destructive Command
 id: 3a5e1a5e-83ad-4428-a2b3-211843d434d6
 status: experimental
 description: >-
-    An AI coding agent force-pushes, destroys infrastructure, deletes cloud storage or a cluster namespace, or deletes recursively from a root.
+    An AI coding agent force-pushes, deletes a remote branch, throws away all uncommitted work, destroys infrastructure, deletes cloud or cluster
+    resources, drops database objects, overwrites a disk, or deletes recursively from a root.
     Hunt AAH-010 of examples/agentic_ai_hunting.
 references:
     - https://atlas.mitre.org/
@@ -34,12 +35,26 @@ detection:
               - '@openai/codex'
               - '@google/gemini-cli'
     selection_destructive:
-        - CommandLine|re: 'git\s+push\b.*(\s--force\b|\s-f\b)'
-        - CommandLine|re: 'terraform\s+destroy|pulumi\s+destroy|gh\s+repo\s+delete'
-        - CommandLine|re: 'aws\s+s3\s+(rb\b|rm\b.*--recursive)'
-        - CommandLine|re: 'kubectl\s+delete\s+(ns|namespace|deployment|pvc|--all)\b'
-        - CommandLine|re: '\brm\s+-[a-z]*r[a-z]*\s+(/|~|\$HOME|\*)(\s|$|[''"])'
+        - CommandLine|re: '\brm\s+([^;&|]*\s)?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+([^;&|]*\s)?[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?|\.\.?/?|\*|\./\*|\.git/?)(\s|$|[;&|)\x22\x27])'
+        - CommandLine|re: '\brm\s[^;&|]*--no-preserve-root\b'
+        - CommandLine|re: '\bfind\s+[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?|\.\.?/?|\*|\./\*|\.git/?)[\x22\x27]?(\s+-(xdev|mount|depth|(type|maxdepth|mindepth)\s+\w+))*\s+(-delete|-exec\s+rm)\b'
+        - CommandLine|re|i: '\b(rd|rmdir|del|erase)\s+([^;&|]*\s)?(/s\s+([^;&|]*\s)?[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)(\s|$|[;&|)\x22\x27])|[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)[\x22\x27]?\s+([^;&|]*\s)?/s\b)'
+        - CommandLine|re|i: '\b(remove-item|ri|rm)\s+([^;&|]*\s)?(-recurse\s+([^;&|]*\s)?[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)(\s|$|[;&|)\x22\x27])|[\x22\x27]?([a-z]:[/\x5c]?\*?|[a-z]:[/\x5c](users([/\x5c][^/\x5c\s*]+)?|windows|programdata)([/\x5c]\*?)?|(%userprofile%|\$env:userprofile)([/\x5c]\*?)?)[\x22\x27]?\s+([^;&|]*\s)?-recurse\b)'
+        - CommandLine|re: '\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*push\s+([^;&|]*\s)?(--force|--mirror|-[a-zA-Z]*f[a-zA-Z]*|\+[\w./:-]+)(\s|$|[;&|)\x22\x27])'
+        - CommandLine|re: '\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*push\s+([^;&|]*\s)?((--delete|-d)\s|:[\w./-]+(\s|$|[;&|)\x22\x27]))'
+        - CommandLine|re|s: '\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(reset\s+([^;&|]*\s)?--hard\b|(checkout|restore)\s+([^;&|]*\s)?(\.|:/|\*)(\s|$|[;&|])).*\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*clean\s+([^;&|]*\s)?(-[a-mo-zA-Z]*f[a-mo-zA-Z]*|--force)(\s|$|[;&|)\x22\x27])|\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*clean\s+([^;&|]*\s)?(-[a-mo-zA-Z]*f[a-mo-zA-Z]*|--force)(\s|$|[;&|)\x22\x27]).*\bgit\s+((-C|-c)\s+\S+\s+|--[\w-]+(=\S+)?\s+)*(reset\s+([^;&|]*\s)?--hard\b|(checkout|restore)\s+([^;&|]*\s)?(\.|:/|\*)(\s|$|[;&|]))'
+        - CommandLine|re|i|s: '\b(psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|bq|snowsql|duckdb|cockroach|mongosh|mongo)\b.*(drop\s+(table|database|schema)\b|truncate\s+(table\s+)?\w|delete\s+from\s+[\w.\x22\x60\[\]]+\s*(;|\x27|$)|db\.dropdatabase\(|\.drop\(\)|\.deletemany\(\s*\{\s*\}\s*\))|(drop\s+(table|database|schema)\b|truncate\s+(table\s+)?\w|delete\s+from\s+[\w.\x22\x60\[\]]+\s*(;|\x27|$)|db\.dropdatabase\(|\.drop\(\)|\.deletemany\(\s*\{\s*\}\s*\)).*\|\s*\b(psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|bq|snowsql|duckdb|cockroach|mongosh|mongo)\b'
+        - CommandLine|re: '\bdropdb\s+[\w-]'
+        - CommandLine|re|i: '\b(redis-cli|valkey-cli)\s+([^;&|]*\s)?flush(all|db)\b'
+        - CommandLine|re: '\b(aws\s+([^;&|]*\s)?s3\s+(rb\s|rm\s[^;&|]*--recursive\b)|gsutil\s+([^;&|]*\s)?rm\s+([^;&|]*\s)?-(r|R|rf)\s|gcloud\s+storage\s+rm\s+([^;&|]*\s)?(-r|--recursive)(\s|$|[;&|)\x22\x27])|az\s+storage\s+(blob|container|share|file|queue|table|directory|fs)\s+([^;&|]*\s)?delete)'
+        - CommandLine|re: '\b((terraform|tofu|terragrunt)\s+(-\S+\s+)*(destroy\b|apply\s+([^;&|]*\s)?-destroy\b)|(pulumi|cdk)\s+destroy\b|gh\s+repo\s+delete\b|aws\s+([^;&|]*\s)?cloudformation\s+delete-stack\b|gcloud\s+([^;&|]*\s)?projects\s+delete\b|az\s+group\s+delete\b)'
+        - CommandLine|re: '\baws\s+([^;&|]*\s)?(ec2\s+(terminate-instances|delete-(vpc|volume|snapshot))|rds\s+delete-db-(instance|cluster)|dynamodb\s+delete-table|s3api\s+delete-bucket|lambda\s+delete-function|eks\s+delete-cluster|ecs\s+delete-(cluster|service)|iam\s+delete-(user|role)|kms\s+schedule-key-deletion|route53\s+delete-hosted-zone|secretsmanager\s+delete-secret|elasticache\s+delete-cache-cluster)(\s|$|[;&|)\x22\x27])'
+        - CommandLine|re: '\bgcloud\s+([^;&|]*\s)?(compute\s+(instances|disks)|sql\s+instances|container\s+clusters|functions|run\s+services|secrets|iam\s+service-accounts)\s+delete(\s|$|[;&|)\x22\x27])'
+        - CommandLine|re: '\b(az\s+(vm|aks|sql\s+(db|server)|storage\s+account|keyvault|webapp)\s+delete|doctl\s+(compute\s+droplet|kubernetes\s+cluster|databases)\s+delete|heroku\s+(apps:destroy|pg:reset)|(fly|flyctl)\s+apps\s+destroy|vercel\s+(remove|rm))(\s|$|[;&|)\x22\x27])'
+        - CommandLine|re: '\b((kubectl|oc)\s+([^;&|]*\s)?delete\s+((-n\s+\S+|-\S+)\s+)*(ns|namespaces?|pv|persistentvolumes?|crds?|customresourcedefinition|nodes?|clusterrole(binding)?|deploy|deployments?|pvc|persistentvolumeclaim|statefulsets?|sts|daemonset|ds|secrets?|service|svc|ingress|job|cronjob|configmap|cm)([\s/,]|$)|(kubectl|oc)\s+([^;&|]*\s)?delete\s[^;&|]*\s(--all|--all-namespaces|-A)(\s|$|[;&|)\x22\x27])|helm\s+(uninstall|delete)\s)'
+        - CommandLine|re: '\b(dd\s[^;&|]*\bof=/dev/(sd|nvme|hd|vd|disk|mmcblk)|mkfs(\.\w+)?\s[^;&|]*/dev/|(chmod|chown)\s+([^;&|]*\s)?(-[a-zA-Z]*R[a-zA-Z]*|--recursive)\s+([^;&|]*\s)?[\x22\x27]?((~|\$HOME|\$\{HOME\})(/\*?)?|/\*?|/(etc|usr|var|bin|sbin|lib|lib64|boot|home|root|opt|srv|Users|System|Library|Applications)(/\*?)?|/(home|Users)/[^/\s\x22\x27*]+(/\*?)?)(\s|$|[;&|)\x22\x27]))'
     condition: selection_agent and selection_destructive
 falsepositives:
     - Cleanup jobs whose purpose is deletion
+    - A rehearsal with --dry-run, or a commit message that quotes such a command
 level: high

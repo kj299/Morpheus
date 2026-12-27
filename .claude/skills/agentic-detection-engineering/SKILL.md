@@ -25,7 +25,9 @@ use one, and how far to trust it.
 The Python engine is the reference implementation. A query that disagrees with `hunt.py` on the fixtures is the one
 that is wrong. The ports were written against the engine's first version, which matched command lines as text; the
 engine now reads them as a shell does and grades severity by what a command touches, so expect a port to be noisier
-and to miss spellings the engine finds until it is brought up to date. Say so when you hand one over.
+and to miss spellings the engine finds until it is brought up to date. Say so when you hand one over. AAH-010 has been
+brought up to date: its three ports share one set of expressions, held by a test to what the engine names on the
+labelled corpus. Change all three together.
 
 ## Workflow
 

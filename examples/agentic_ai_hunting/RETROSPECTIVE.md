@@ -261,7 +261,12 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    had one `id`. Left: a pattern is exact, so a job whose command changes each night has a new one each night; and
    what counts as alike is this package's choice, tried on the corpus and not on anyone's daily alerts.
 5. **SIEM ports generated from the engine.** The SPL, KQL and Sigma ports match command lines as text and have
-   drifted. They should be generated from the same tables the engine uses, and tested against the corpus.
+   drifted. They should be generated from the same tables the engine uses, and tested against the corpus. AAH-010 is
+   tested so since 2026-12-27. Measured first, the SPL and KQL named 12 of the 34 corpus commands the engine calls
+   destructive, and eight it does not; the Sigma rule named eight of the 34. All three now share one set of
+   expressions, which names the 34 and one more, a commit message that quotes a forced push. The same change gave
+   AAH-003 a second search, for a credential file committed and pushed that no command reads, and a Sigma rule for
+   the staging. Nothing is generated yet, the grades are the engine's alone, and no port has run on a live tenant.
 6. **Catalog names.** Done on 2026-12-20 for ATLAS, against data release 2026.11: `AML.T0057` had been withdrawn
    and two names had changed, and the catalog now uses the techniques ATLAS added for tool poisoning, rug pulls and
    agent tools in the supply chain. Which technique fits a hunt is this package's reading and not that of MITRE. ATT&CK IDs
