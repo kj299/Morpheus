@@ -202,7 +202,8 @@ far harder than the fixtures and it is not the world.
 In the order it should be done. Each is one pull request.
 
 Two lines of work share this list. As agreed on 2026-12-26, one takes items 3, 4 and 7 and the smaller gaps at the
-end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows.
+end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows. The first finished its part on
+2026-12-27.
 
 1. ~~**Injection recall, stated honestly.**~~ Done since this was written. AAH-002 now follows any content
    an agent read, indicators or not, to data the agent then sent to a host the content named or out after reading
@@ -310,11 +311,13 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    recursive delete missed a target that ends at a closing quote. What remains is what a pattern over text cannot
    do: the ports also name the same words in a value git does not run (`-c user.name=`) or in a commit message,
    and they miss a download run through a substitution, which has no pipe to match.
-7. **Thresholds with data behind them.** The window, the call rate, the file count and the indicator score are
-   flags now, and none has a baseline behind its default. Since 2026-12-26 `hunt.py measure` reads logs where they are
-   and returns counts only: what each threshold would report, and how sessions spread around it. The defaults are
-   unchanged, because the only real logs at hand are of the one session that wrote this package, which handles attack
-   samples all day and is no measure of ordinary work. Still owed: defaults set from logs of ordinary work.
+7. **Thresholds with data behind them.** Closed on 2026-12-27 with the defaults as they were, and not met. The
+   window, the call rate, the file count and the indicator score are flags now, and none has a baseline behind its
+   default. Since 2026-12-26 `hunt.py measure` reads logs where they are and returns counts only: what each threshold
+   would report, and how sessions spread around it. The defaults are unchanged, because the only real logs at hand
+   are of the one session that wrote this package, which handles attack samples all day and is no measure of ordinary
+   work. No logs of ordinary work were to be had. Whoever has some can run `measure` on them and set the flags, and
+   its counts are what a change to the defaults should rest on.
 8. **Persistence the engine does not name.** Run on sixty commands copied from CyberStrike's two persistence
    files, one for each module and mode (`fixtures/persistence/cyberstrike_installs.json`), the engine named
    seven. It now names fifty: the registry keys Windows loads from, written by `reg add` or by
