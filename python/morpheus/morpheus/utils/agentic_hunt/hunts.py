@@ -1628,6 +1628,35 @@ def hunt_agent_credentials(events: list[dict], ctx: HuntContext) -> list[Finding
     return found
 
 
+def busiest_minute(group: list) -> tuple:
+    """`(calls, first, last)`: the most tool calls a session made within a minute, and the refs they start and end
+    at. A call without a time is in no minute."""
+    calls = [event for event in group if event["type"] == "tool_call" and event["ts"] is not None]
+    (start, busiest) = (0, (0, 0, 0))
+
+    for (end, call) in enumerate(calls):
+        while (call["ts"] - calls[start]["ts"]).total_seconds() > 60:
+            start += 1
+
+        busiest = max(busiest, (end - start + 1, start, end))
+
+    (count, first, last) = busiest
+
+    return (count, calls[first] if calls else None, calls[last] if calls else None)
+
+
+def files_read(group: list) -> set:
+    """The files a session read, by name: each file read, and the path given to each tool that reads."""
+    read = set()
+
+    for event in group:
+        if ((event["type"] == "file" and str(event["file"].get("op") or "read") == "read")
+                or (event["type"] == "tool_call" and READ in tool_capabilities(event["tool"]))):
+            read.update(paths_of(event))
+
+    return read
+
+
 def hunt_destructive_activity(events: list[dict], ctx: HuntContext) -> list[Finding]:
     found = []
 
@@ -1650,30 +1679,17 @@ def hunt_destructive_activity(events: list[dict], ctx: HuntContext) -> list[Find
                 }))
 
     for (session, group) in sessions(events):
-        calls = [event for event in group if event["type"] == "tool_call" and event["ts"] is not None]
-        (start, busiest) = (0, (0, 0, 0))
+        (count, first, last) = busiest_minute(group)
 
-        for (end, call) in enumerate(calls):
-            while (call["ts"] - calls[start]["ts"]).total_seconds() > 60:
-                start += 1
-
-            busiest = max(busiest, (end - start + 1, start, end))
-
-        if (busiest[0] > ctx.calls_per_minute):
-            (count, first, last) = busiest
+        if (count > ctx.calls_per_minute):
             found.append(
                 Finding("AAH-010",
                         "medium",
                         f"{count} tool calls within one minute",
                         session,
-                        _iso(calls[first]["ts"]), [], [calls[first]["ref"], calls[last]["ref"]], {"calls": count}))
+                        _iso(first["ts"]), [], [first["ref"], last["ref"]], {"calls": count}))
 
-        read = set()
-
-        for event in group:
-            if ((event["type"] == "file" and str(event["file"].get("op") or "read") == "read")
-                    or (event["type"] == "tool_call" and READ in tool_capabilities(event["tool"]))):
-                read.update(paths_of(event))
+        read = files_read(group)
 
         if (len(read) > ctx.distinct_files):
             found.append(

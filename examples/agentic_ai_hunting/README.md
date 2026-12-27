@@ -333,6 +333,25 @@ The `agentic-detection-engineering` skill carries the same guidance for an agent
 [a reference](../../.claude/skills/agentic-detection-engineering/references/portable-behavior-list.md) on what a
 record carries, when to use it, and how far to trust it.
 
+## Setting the thresholds from your own logs
+
+The thresholds (an indicator score of 3, a 600-second window, 30 calls a minute, 50 distinct files) are starting
+points with no baseline behind them. `measure` shows how each sits against ordinary work:
+
+```bash
+./hunt.py measure ~/.claude/projects ~/.codex/sessions > counts.json
+```
+
+It reads the logs where they are and prints only numbers: how many tool calls each session made in its busiest minute
+and how many files it read, as percentiles over the sessions; how many findings each window and each score would give;
+and how many findings each hunt gives now. No name, path, host, command or text of the logs is in the result, and a
+test holds it to that, so `counts.json` can be passed on where the logs cannot. Read it before you do.
+
+- `above_default` is how many sessions the default reports. If those were ordinary work, set `--calls-per-minute` or
+  `--distinct-files` above the 99th percentile.
+- A window whose count of findings keeps rising as it widens is joining things that do not belong together.
+- The numbers describe what you gave it. Logs that hold an attack, or work on attacks, do not say what is usual.
+
 ## Silencing a finding you know is harmless
 
 Every finding has two names, worked out from the telemetry alone:
@@ -575,8 +594,8 @@ published example key only.
 `tests/morpheus/determinism/test_agentic_hunt.py` holds every hunt to them, and `test_agentic_hunt_mcp_server.py`
 drives the MCP server over stdio.
 
-The thresholds (an indicator score of 3, a 600-second window, 30 calls a minute, 50 distinct files) are starting
-points with no baseline behind them; each is a flag, to be set from an environment's own data.
+The thresholds have no baseline behind their defaults; each is a flag, to be set from
+[an environment's own data](#setting-the-thresholds-from-your-own-logs).
 
 The SPL, KQL and Sigma ports were written against the first version's patterns and have not been run on a live
 Splunk, Sentinel or Defender tenant here. They do not read command lines the way the engine now does, so they are
