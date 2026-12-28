@@ -100,7 +100,7 @@ the header has to set its own, one per agent conversation, or every client in on
   something, and for wording that works against the user. A repository can carry one, and the agent reads it
   without being asked. A `node_modules` folder inside a skill is reported by its path.
 - None of these files leaves an event when it arrives by `git pull`. `hunt.py audit-pull` reads the two revisions
-  of a checkout instead and audits what the update added or changed among them.
+  of a checkout instead and audits what the update added or changed among them, or all of them in a fresh clone.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read
   as one manifest event per list, and a captured `initialize` or `server/discover` result as the server's instructions (the server is
   `server`, `serverInfo.name` or the file name).

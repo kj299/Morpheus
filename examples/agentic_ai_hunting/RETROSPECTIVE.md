@@ -293,7 +293,9 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
    says it arrived. Since 2026-12-21 `hunt.py audit-pull` reads the two revisions of the checkout and audits what
    the update added or changed among the files an agent or editor acts on unasked, and `--install-hooks` has git
    run it after every pull, merge, rebase and checkout. What remains: git runs those hooks after the update, so
-   they report and cannot refuse; a fresh clone has no hooks and has to be audited by hand; and nothing in the
+   they report and cannot refuse; a fresh clone has no hooks, so someone has to run `audit-pull` on it, which since
+   2026-12-28 reads every such file there without being told to and no longer takes a tag named `ORIG_HEAD` for
+   the record git keeps, by which a hostile clone could have itself reported as clean; and nothing in the
    event hunts sees the arrival, so a fleet is covered only where the hooks are installed.
    In one scratch test AAH-002 did not tie an instruction planted in a log field to a later tool call that was not
    a shell command. Rebuilt on 2026-12-21, the cause was the wording: the text named its tool without the word

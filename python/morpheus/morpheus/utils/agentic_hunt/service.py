@@ -23,6 +23,7 @@ any, `truncated` and `total` at the top of the result say so before the list doe
 
 import collections
 import os
+import re
 import subprocess
 
 from . import catalog
@@ -175,6 +176,7 @@ def _git(repo: str, *words: str) -> bytes:
 
     try:
         done = subprocess.run(command,
+                              stdin=subprocess.DEVNULL,
                               capture_output=True,
                               check=False,
                               timeout=GIT_TIMEOUT,
@@ -196,6 +198,35 @@ def git_path(repo: str, name: str) -> str:
     path = _git(repo, "rev-parse", "--git-path", name).decode("utf-8", "surrogateescape").strip()
 
     return path if os.path.isabs(path) else os.path.join(repo, path)
+
+
+LAST_UPDATE = "ORIG_HEAD"
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+NO_COMMIT = re.compile(r"0{40}|0{64}")
+"""What git passes a `post-checkout` hook as the earlier revision when there is none, as for a new worktree."""
+
+
+def before_last_update(repo: str) -> str | None:
+    """
+    The commit `repo` was at before its last pull, merge or rebase, or `None` where it has had none, as a fresh
+    clone has not.
+
+    Read from the file git keeps for it and never by asking git what `ORIG_HEAD` means: where that file is missing,
+    git takes a tag or a branch of that name instead, and a clone brings the tags of whoever published it. A tag on
+    the newest commit would have a hostile clone compared with itself and reported as clean.
+    """
+    try:
+        with open(git_path(repo, LAST_UPDATE), encoding="ascii", errors="replace") as handle:
+            commit = handle.read(100).strip()
+    except OSError:
+        return None
+
+    return commit if COMMIT.fullmatch(commit) else None
+
+
+def empty_tree(repo: str) -> str:
+    """The name of the tree with no files in it, in the hash `repo` uses: comparing with it lists every file."""
+    return _git(repo, "hash-object", "-t", "tree", "--stdin").decode("ascii").strip()
 
 
 def changed_carriers(repo: str, old: str, new: str) -> list[tuple]:
@@ -250,7 +281,11 @@ def changed_carriers(repo: str, old: str, new: str) -> list[tuple]:
     return sorted(found)
 
 
-def audit_update(repo: str, old: str = "ORIG_HEAD", new: str = "HEAD", limit: int | None = None) -> dict:
+def audit_update(repo: str,
+                 old: str | None = None,
+                 new: str = "HEAD",
+                 limit: int | None = None,
+                 whole: bool = False) -> dict:
     """
     AAH-008 over the files an update brought into a checkout: what a `git pull`, merge or checkout added or changed
     among the files an agent or editor acts on as soon as the folder is opened.
@@ -259,8 +294,35 @@ def audit_update(repo: str, old: str = "ORIG_HEAD", new: str = "HEAD", limit: in
     it, and it runs the next time the folder is opened. This reads the two revisions from git, so it sees the file
     before anything opens it. Every such file the update touched is listed, at low where its content reads as
     harmless, so that none arrives unseen.
+
+    Without `old`, the update is the last pull, merge or rebase. A checkout that has had none, such as a fresh clone,
+    has nothing to be compared with, so every such file in it is read, as `whole` asks for in any checkout.
     """
-    carriers = changed_carriers(repo, old, new)
+    if (whole and old is not None):
+        raise inputs.InputError("give a revision to compare with, or ask for the whole checkout, not both")
+
+    named = old if old is not None else LAST_UPDATE
+
+    if (not whole and named == LAST_UPDATE):
+        commit = before_last_update(repo)
+
+        if (commit is None and old is not None):
+            raise inputs.InputError(f"nothing has been pulled into this checkout, so git has no {LAST_UPDATE} for it; "
+                                    "name no earlier revision to have every file read")
+
+        old = commit
+
+    whole = whole or old is None or NO_COMMIT.fullmatch(old) is not None
+
+    if (whole):
+        carriers = [(path, mcp_audit.PRESENT, text)
+                    for (path, _, text) in changed_carriers(repo, empty_tree(repo), new)]
+        unchanged = False
+    else:
+        carriers = changed_carriers(repo, old, new)
+        trees = _git(repo, "rev-parse", f"{old}^{{tree}}", f"{new}^{{tree}}").split()
+        unchanged = trees[0] == trees[1]
+
     configs = [(path, mcp_audit.carrier_document(path, text, change)) for (path, change, text) in carriers]
     found = hunts.audit_configs(configs)
     identity.identify(found, [], hunts.command_of)
@@ -283,7 +345,9 @@ def audit_update(repo: str, old: str = "ORIG_HEAD", new: str = "HEAD", limit: in
             "failed_hunts": [],
             "skipped": 0,
             "skipped_examples": [],
-            "revisions": [text_indicators.clean(old, 80), text_indicators.clean(new, 80)],
+            "revisions": [None if whole else text_indicators.clean(named, 80), text_indicators.clean(new, 80)],
+            "whole_checkout": whole,
+            "unchanged": unchanged,
             "carriers": [text_indicators.clean(path, 160) for (path, _, _) in carriers]
         },
         "counts": by_severity,
