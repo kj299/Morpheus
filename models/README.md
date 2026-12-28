@@ -29,7 +29,8 @@ model repository; ruling D2 of the [repository audit](../docs/source/developer_g
 removed that path and moved these two models here.
 
 The fork's own learned models are not in this directory. The layer 5 per-principal and per-peer-group models are
-committed under [`examples/layer5_model/models`](../examples/layer5_model/README.md) with the manifests that pin them.
+committed under [`examples/layer5_model/models`](../examples/layer5_model/README.md). The code that
+loads them, in `morpheus.compositions`, builds the manifests that pin them by a digest of their numbers.
 
 ## Data the fork reads
 

@@ -16,7 +16,7 @@
 """
 The session segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_session.py --output out/session --state state/session
+    python examples/behavioral_analytics/run_session.py --output out/session --state state/session --not-final
 """
 
 import os

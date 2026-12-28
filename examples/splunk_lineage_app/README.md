@@ -33,7 +33,7 @@ binding rows as described in the guide, through the Kafka connector or the forwa
 | `default/indexes.conf` | Indexers | `behavior_events`, `behavior_lineage`, `behavior_bindings`, `behavior_context`, `behavior_summary`, `behavior_risk`, and the pipeline's own `behavior_health`, `behavior_quarantine` and `behavior_late`, with deliberately asymmetric retention, and a statement of what each one holds about a person beside the period it holds it for |
 | `default/props.conf` | Indexers or heavy forwarders | One JSON sourcetype per OSI layer plus edges, bindings, context, health, quarantine and late rows, each with `_time` anchored on a field the record carries -- `event_time` for scores, edges, late rows and health (a window's end), an interval bound for bindings, `valid_from` for context, and `ingest_time` for a quarantined record, whose own event time is the thing in doubt |
 | `default/collections.conf` | Search heads | KV Store collections for the L2/L3, L2 and L5/L2 bucketed bindings, the unbucketed L1 bindings, the bucketed L1 history beside them, the LLDP adjacency the topology search writes, and the principal and host watchlists the predictive rules write, with accelerated fields |
-| `default/transforms.conf` | Search heads | The `binding_l2_l3`, `binding_l2`, `binding_l5_l2`, `binding_l1`, `binding_l1_history`, `lldp_adjacency`, `principal_watchlist` and `host_watchlist` lookups, and the `rule_metadata`, `principal_directory`, `port_designations`, `vlan_designations` and `scanner_allowlist` files |
+| `default/transforms.conf` | Search heads | The `binding_l2_l3`, `binding_l2`, `binding_l5_l2`, `binding_l1`, `binding_l1_history`, `lldp_adjacency`, `principal_watchlist` and `host_watchlist` lookups, and the `rule_metadata`, `rule_thresholds`, `principal_directory`, `port_designations`, `vlan_designations` and `scanner_allowlist` files |
 | `default/savedsearches.conf` | Search heads | Eighty-seven searches: lookup refresh and expiry jobs for the address, MAC and 802.1X identity rungs and the layer 1 bindings, including the principal and host watchlists' and the LLDP adjacency refresh, the 5-minute summary rollup, chain assembly, the connection evidence report joining layers 3, 4 and 6 on `community_id`, the host evidence report joining layers 3, 4, 6 and 7 on `host_key`, the identity walk from a sign-in to its switch port through the binding lookups, the chained detections R-C-001, R-C-002, R-C-003, R-C-004 and R-C-005, the ten layer 1 detections R-D-L1-001, 002, 003, 006, 008 and 010, R-B-L1-005 and 007 and the predictive R-P-L1-004 and R-P-L1-009, the device restart report, the eight layer 2 detections R-B-L2-002, 006, 007 and 008 and R-D-L2-001, 003, 004 and 005, the nine layer 3 detections R-B-L3-001, R-B-L3-002, R-D-L3-003, R-B-L3-004, the predictive R-P-L3-005, the host-baseline rules R-B-L3-006, R-B-L3-007 and R-D-L3-008, and the predictive host watchlist R-P-L3-009 over the host segment's scores on `morpheus:score:host`, the four layer 4 detections R-D-L4-002, R-D-L4-003, R-B-L4-005 and R-B-L4-004, the last joined to layer 7 on `host_key`, the six layer 6 detections R-B-L6-001, R-D-L6-002, R-D-L6-003, R-B-L6-004, R-D-L6-005 and the predictive R-P-L6-006, the eleven layer 7 detections R-B-L7-001, R-B-L7-003, R-D-L7-005, R-B-L7-007, R-B-L7-008, R-B-L7-002, R-B-L7-004 and the predictive R-P-L7-006, R-P-L7-009, R-P-L7-010 and R-P-L7-011, the five deterministic layer 5 detections R-D-L5-003, R-D-L5-004, R-D-L5-007, R-D-L5-008 and R-D-L5-009, the two layer 5 model rules R-B-L5-001 and R-B-L5-002, gated on a principal's own model, which the models committed under `examples/layer5_model/models/` pin, and returning 42 and 28 rows on the validation corpus, the layer 5 session duration rule R-B-L5-005, the layer 5 predictive watchlist R-P-L5-006, a binding health alert, a TLS table coverage metric, and five reports on the pipeline itself -- the refusal rate, collector health, the stages' own counts, late arrivals by class and the platform baseline step. Every detection over scored events reads only rows whose window was complete (`window_complete=true`), ends by collecting its rows into `behavior_risk`, which Chain assembly sums, and is a per-result alert suppressed on its stated deduplication key for the period in `rule_metadata.csv` |
 | `lookups/port_designations.csv` | Search heads | The port designation list R-D-L2-001 reads, and R-B-L2-002 reads to leave `trunk` and `lag-member` ports out: `port_key,designation,max_macs`. Ships header-only; populate it from the inventory |
 | `lookups/vlan_designations.csv` | Search heads | The estate's VLANs by the prefix each one routes, `site_id,vlan_id,role,subnet`, matched as a CIDR on `subnet`; R-C-003 reads it to name the management VLAN a flow reached. Ships header-only; populate it from the IP address plan |
@@ -136,10 +136,10 @@ side alone breaks the joins silently.
    `binding_table=dhcp_lease`, because several binding sources land on the one `binding:bucketed`
    sourcetype and a refresh that cannot tell them apart builds the wrong lookup. The producer supplies it:
    `BindingTable.to_bucketed_records(table_name="dhcp_lease")`. Leave it unset and the refresh matches
-   nothing and the KV Store stays empty, which is the same posture as the two lists above. There are two
-   such sources now: `Binding lookup - L1 history refresh` selects `binding_table=port_inventory` on the
-   same sourcetype, so the discriminator is what keeps a port history out of an IP-to-MAC lookup and an
-   IP-to-MAC lease out of a port history.
+   nothing and the KV Store stays empty, which is the same posture as the two lists above. There are four
+   such sources now, on the one sourcetype: `Binding lookup - L2 refresh` selects `binding_table=mac_table`, the
+   L5/L2 refresh `dot1x_supplicant` and the L1 history refresh `port_inventory`, so the discriminator is what
+   keeps a port history out of an IP-to-MAC lookup and an IP-to-MAC lease out of a port history.
 7. **Which layer 1 lookup a search reaches for.** `binding_l1` answers what is in a port *now*;
    `binding_l1_history` answers what was in it on a given day, and holds a row only for a port whose
    binding has been superseded -- its optic replaced or its LLDP neighbour changed, which includes the poll a
@@ -180,7 +180,7 @@ side alone breaks the joins silently.
        class's score sourcetype. Nothing already indexed is rewritten.
     4. Re-dispatch each detection over the replayed windows with `dispatch.earliest_time` and
        `dispatch.latest_time` set to their bounds. Each writes to `behavior_risk` again; Chain assembly counts a
-       record once per `event_uid`, and suppression keeps the notables from repeating.
+       record once per rule, entity, lineage and time, and suppression keeps the notables from repeating.
     5. Delete nothing from `behavior_late`: it is the record that the window was reported on before it was whole.
 
     Every score stanza's `MAX_DAYS_AGO` has to exceed the oldest window replayed, or the backfill is silently
@@ -217,6 +217,9 @@ side alone breaks the joins silently.
   identity a principal presents is the estate's own export, `lookups/principal_directory.csv`, and ships
   header-only. `Identity walk - sign-in to switch port` walks a sign-in to a port through the three and shows the
   port the pipeline resolved beside the one the walk found; the two disagreeing is a lookup refresh behind.
+- **No segment runner writes `binding:bucketed`, `binding:l2:open` or `morpheus:edge` yet.** A deployment renders the
+  bucketed rows from its own bindings with the calls above, as `validate/make_sample_events.py` does for the sample
+  events; until it does, `binding_l2_l3`, `binding_l2`, `binding_l5_l2` and `binding_l1_history` stay empty.
 - `binding_l1_history` is the one lookup that is *expected* to be empty in a healthy estate, and stays
   empty until somebody replaces an optic or moves a fibre. Do not read an empty result there as a broken
   refresh; read it against `| inputlookup binding_l1 | stats count`, which should hold one row per port
@@ -236,8 +239,8 @@ side alone breaks the joins silently.
   do its job: rows with no entity key, unpaired or abandoned exchanges, unclassified actions, samples out of
   order, saturated counts, or rows a fallback model scored. A count none of a class's stages writes is null and
   stays out of the sum, so a class appears only for something it can answer.
-  `Platform baseline step` needs a thirty-day history before it can say anything: each collector, class and
-  tenant's baseline is mature after twenty-four windows, and a step is two consecutive windows at twice its peak.
+  `Platform baseline step` looks back thirty days and says nothing until a baseline is mature: each collector,
+  class and tenant's is after twenty-four windows, and a step is two consecutive windows at twice its peak.
 - The `Binding health - unresolved rate` alert is the canary for the soft-join substrate. If it
   reports a class as `degraded`, the collector is losing lease or expiry records, and attributions are degrading into
   guesses; fix collection before trusting anything downstream.
@@ -339,11 +342,13 @@ Three levels, strongest last:
    KV Store: timestamps anchor to `event_time` as the props intend, the identifier ladder resolves an
    IP through both lookups to a physical port and site, the chain assembly search emits the seeded
    cross-layer chain with the expected span and risk, and R-C-002 detects its ordered sequence with
-   the expected gap. That seed carried edge and risk fields the pipeline does not yet emit; against pipeline
-   output the chain assembly returns no rows and `binding_l2_l3` is empty (see `validate/VALIDATION.md`). That R-C-002 correlated two detections' notables; it has since been rewritten to read the
-   scored events, and the rewrite returned its one expected row in the search-head run of 2026-10-09.
+   the expected gap. That seed carried edge and risk fields the pipeline did not emit then. It does now: in
+   the latest search-head run, over the pipeline's own output, the chain assembly returns its one row and the L2/L3
+   refresh fills `binding_l2_l3` (see `validate/VALIDATION.md`). That R-C-002 correlated two detections'
+   notables; it has since been rewritten to read the scored events, and the rewrite returned its one expected
+   row in the search-head run of 2026-10-09.
 
-Several things were added after that validation and have **not** been run against a live instance: the
+Several things were added after that validation and were **not** part of it: the
 `binding:l2` and `binding:l2:open` sourcetypes, the `port_designations` lookup, the layer 2
 detections `R-D-L2-001`, `R-D-L2-003`, `R-D-L2-004`, `R-D-L2-005` and, later, `R-B-L2-002`, and -- added later still -- the
 `morpheus:score:l5` sourcetype with the two layer 5 detections `R-D-L5-003` and `R-D-L5-004` and the
@@ -358,14 +363,17 @@ Python over the determinism harnesses' planted corpora (`tests/morpheus/determin
 the first layer 1, 2 and 5 rules, `test_telemetry_harness.py` for the network-object rules, and the network, transport, presentation, application, SaaS, endpoint and campaign
 harnesses beside it for the rest),
 where each fires on exactly the planted cases and nothing else -- twice for `R-D-L2-004`, which the corpus
-plants both a simultaneous and a cross-switch spoof for, alongside a legitimate move it must not fire on. That is evidence the columns and conditions are right; it is not evidence
-the stanzas parse on a search head. Run `btool savedsearches list` after installing.
+plants both a simultaneous and a cross-switch spoof for, alongside a legitimate move it must not fire on. That
+is evidence the columns and conditions are right, not that the stanzas parse on a search head. Run `btool
+savedsearches list` after installing.
 
-The run that would settle that is packaged: `validate/run_search_head.sh` starts the validation container, indexes
+The run that settles that is packaged: `validate/run_search_head.sh` starts the validation container, indexes
 the sample events, dispatches every search the app ships in the order `validate/VALIDATION.md` prescribes, and writes
 `validate/search_head_results.json`, which `tests/morpheus/determinism/test_search_head_run.py` compares with
 `expected_results.json` while it is committed; when a change supersedes a run, the run moves to
-`validate/search_head_runs/` with a test of exactly how it differs from what is now written. It needs Docker and nothing else. It was first run on 2026-10-05, on Splunk 10.2.8:
+`validate/search_head_runs/` with a test of exactly how it differs from what is now written. It needs Docker,
+and `SPLUNK_PASSWORD` set to the admin password the container should start with. It was first run on 2026-10-05,
+on Splunk 10.2.8:
 every one of the forty-eight searches ran without error over the pipeline's own events, and forty-six returned
 what was written. The two that did not were nulls on the wire -- a field sent as `null` is not absent to Splunk, and
 `macs_per_port_step>0` and `resolution_method=*` both let null values through. The serializer
@@ -467,5 +475,5 @@ as records of the kind `morpheus_rule`, beside the rules for estates that do not
 The stanzas here are the normative copies of the fragments quoted in the guide's Part 4. When the
 two disagree, this app is what was meant to run. The searches follow the guide's scheduling
 discipline throughout: no search whose output a rule consumes ever ends its window at `now`, every
-window is snapped to the minute, and every job uses continuous scheduling so skipped runs are
-caught up rather than abandoned.
+window is snapped to the minute but the one `Late arrivals by class` counts up to now, and every job uses
+continuous scheduling so skipped runs are caught up rather than abandoned.

@@ -150,7 +150,24 @@ def test_the_readme_names_the_python_only_stages():
         assert f"`{name}`" in text, name
 
 
+def test_the_readme_commands_run_one_after_another_in_the_directories_it_makes():
+    """REGRESSION: nothing made `out/`, so no block ran as written, and three blocks shared one file, which
+    `to-siem-wire` refuses to write twice. The tests below rewrite `out/` and hid both."""
+    with open(README, encoding="utf-8") as handle:
+        made = {name for line in re.findall(r"^mkdir -p (.*)$", handle.read(), re.M) for name in line.split()}
+
+    made |= {os.path.dirname(name) for name in made}
+    written = [argv[-1] for argv in _readme_commands()]
+
+    assert len(set(written)) == len(written), written
+    assert {os.path.dirname(name) for name in written} <= made
+
+
 def _rewrite(argv: list, out_dir: str) -> list:
+    for token in argv:
+        if token.startswith("out/"):
+            os.makedirs(os.path.dirname(os.path.join(out_dir, token[len("out/"):])), exist_ok=True)
+
     return [os.path.join(out_dir, token[len("out/"):]) if token.startswith("out/") else token for token in argv]
 
 

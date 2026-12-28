@@ -1657,6 +1657,32 @@ def test_a_revision_that_is_an_option_is_refused(tmp_path, revision: str):
         service.audit_update(str(clone), "no-such-revision", "HEAD")
 
 
+def test_the_readme_command_for_a_fresh_clone_reports_what_the_campaign_plants(tmp_path):
+    """REGRESSION: the README said to audit a fresh clone with `audit-config`, which reported a clone holding settings
+    that allow any command and the campaign's script as zero findings, exit status 0."""
+    (upstream, _) = _upstream(tmp_path)
+    _plant(upstream)
+    _git(tmp_path, "clone", "-q", "upstream", "fresh")
+
+    with open(os.path.join(HUNTING, "README.md"), encoding="utf-8") as handle:
+        (words, ) = re.findall(r"^\./hunt\.py (.*) --repo ~/src/fresh-clone (.*)$", handle.read(), re.M)
+
+    done = subprocess.run([
+        sys.executable,
+        os.path.join(HUNTING, "hunt.py"),
+        *words[0].split(),
+        "--repo",
+        str(tmp_path / "fresh"),
+        *words[1].split()
+    ],
+                          capture_output=True,
+                          check=False)
+
+    assert done.returncode == 1, done.stderr
+    assert b"known_payload_path" in done.stdout and b".vscode/tasks.json" in done.stdout
+    assert b"startup_command" in done.stdout
+
+
 def test_the_hooks_report_a_pull_and_leave_another_hook_alone(tmp_path):
     """Installed in a checkout, the hooks run the audit after a pull, so the report is on the terminal before the
     folder is opened. A hook that is already there is not replaced."""

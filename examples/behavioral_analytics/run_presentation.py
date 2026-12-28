@@ -16,7 +16,7 @@
 """
 The presentation segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_presentation.py --output out/presentation --state state/presentation
+    python examples/behavioral_analytics/run_presentation.py --output out/presentation --state state/presentation --not-final
 """
 
 import os

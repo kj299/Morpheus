@@ -16,7 +16,7 @@
 """
 The network segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_network.py --output out/network --state state/network
+    python examples/behavioral_analytics/run_network.py --output out/network --state state/network --not-final
 """
 
 import os

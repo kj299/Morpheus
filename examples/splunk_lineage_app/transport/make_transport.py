@@ -167,20 +167,23 @@ files; `tests/morpheus/utils/test_splunk_transport.py` fails when the two differ
 |---|---|---|---|
 {rows}
 
+The table is the inventory, not what runs today: no segment runner writes `binding:bucketed`, `binding:l2:open` or
+`morpheus:edge` yet. The app's README says what stays empty until a deployment renders the bucketed rows itself.
+
 ## Kafka, with Splunk Connect for Kafka
 
 `kafka-connect-splunk.json` is the sink connector's configuration, applied with
-`curl -X PUT -H 'Content-Type: application/json' --data @kafka-connect-splunk.json
-http://connect:8083/connectors/{CONNECTOR_NAME}/config` (drop the outer `name` for the `PUT` form, or `POST` the
-file as it is to `/connectors`). It is the app's recommended transport: Kafka holds the records when Splunk is
-slow or away, and a consumer offset can be reset to replay them.
+`curl -X POST -H 'Content-Type: application/json' --data @kafka-connect-splunk.json http://connect:8083/connectors`.
+To change a connector that is already there, `PUT` only what is inside the file's `config` object to
+`/connectors/{CONNECTOR_NAME}/config`. It is the app's recommended transport: Kafka holds the
+records when Splunk is slow or away, and a consumer offset can be reset to replay them.
 
 - **`topics`, `splunk.sourcetypes` and `splunk.indexes` are positional.** The three lists are in the same order,
   so the record on the first topic is indexed with the first sourcetype into the first index. A topic is its
   sourcetype with the colons as dots, which is what the runners produce to (`--kafka`).
 - **`splunk.hec.raw` is `true`.** The raw endpoint hands each record to the indexer's parsing pipeline, where the
-  sourcetype's `props.conf` stanza anchors `_time` on `event_time` -- the one thing the app's own validation
-  exercised. The event endpoint would instead stamp the Kafka record's timestamp on the event
+  sourcetype's `props.conf` stanza anchors `_time` on the record's own time: `event_time` for a score, an interval
+  bound for a binding. The event endpoint would instead stamp the Kafka record's timestamp on the event
   (`splunk.hec.use.record.timestamp`, true by default), which is when the record was produced, not when the
   behavior happened, and every windowed detection would read the pipeline's schedule rather than the estate's.
 - **`splunk.hec.raw.line.breaker` is a newline.** The connector posts records in batches and puts this between
@@ -215,8 +218,8 @@ index is the one the app's own searches read that sourcetype from; every index e
 every sourcetype in `props.conf`; the topic and file names are the ones `SiemWireSinkStage` is given by the
 runners; and the three positional lists in the connector are the same length and in the same order. What it does
 not do is run a connector or a forwarder: the behavior of the raw endpoint and the line breaker described above
-is the connector's documented behavior, and the search-head run under `../validate/` is where to confirm it
-against a live instance.
+is the connector's documented behavior, and the search-head run under `../validate/` does not cover it, because it
+indexes the sample files directly.
 """
 
 
