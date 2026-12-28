@@ -364,8 +364,8 @@ the first layer 1, 2 and 5 rules, `test_telemetry_harness.py` for the network-ob
 harnesses beside it for the rest),
 where each fires on exactly the planted cases and nothing else -- twice for `R-D-L2-004`, which the corpus
 plants both a simultaneous and a cross-switch spoof for, alongside a legitimate move it must not fire on. That
-is evidence the columns and conditions are right, not that the stanzas parse on a search head. Run `btool
-savedsearches list` after installing.
+is evidence the columns and conditions are right, not that the stanzas parse on a search head. Run
+`btool savedsearches list` after installing.
 
 The run that settles that is packaged: `validate/run_search_head.sh` starts the validation container, indexes
 the sample events, dispatches every search the app ships in the order `validate/VALIDATION.md` prescribes, and writes
