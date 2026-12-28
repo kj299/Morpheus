@@ -35,14 +35,17 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 2. **Audit the configuration** (AAH-008): `audit_mcp_config` with the path, or
    `hunt.py audit-config <path> --table`. Every check names the server and what to change. The same command
    reads a repository's `.claude/settings.json` or `.gemini/settings.json` for hooks and its `.vscode/tasks.json`
-   for tasks that run when the folder opens: audit these in a repository before opening it with an agent. The
-   file must be plain JSON; a `tasks.json` with comments is refused. A rule file (`.cursorrules`, a `.mdc`
-   file, `.windsurfrules`, `.clinerules`), an instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a
-   skill's `SKILL.md` are read as text by the same command, and a directory is searched for them and for a package
-   folder inside a skill. Audit a skill this way before installing it. After a `git pull`, merge or checkout, `hunt.py audit-pull --repo <checkout> --table` audits only what
-   the update added or changed among these files, read from git before anything opens the folder;
+   for tasks that run when the folder opens. The file must be plain JSON; a `tasks.json` with comments is
+   refused. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`), an instruction file
+   (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a skill's `SKILL.md` are read as text by the same command, and a
+   directory is searched for them and for a package folder inside a skill. Audit a skill this way before
+   installing it. After a `git pull`, merge or checkout, `hunt.py audit-pull --repo <checkout> --table` audits
+   only what the update added or changed among these files, read from git before anything opens the folder;
    `--install-hooks` makes git run it after every update. Recommend that to the owner; do not install hooks in a
-   checkout yourself unless asked.
+   checkout yourself unless asked. A repository just cloned has no earlier revision, so before opening it with
+   an agent compare it with the empty tree Git defines:
+   `hunt.py audit-pull --repo <clone> --from 4b825dc642cb6eb9a060e54bf8d69288fbee4904 --table`.
+   Do not use `audit-config` on the folder instead: it makes none of the checks marked `audit-pull` only below.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it

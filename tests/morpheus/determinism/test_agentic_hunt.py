@@ -1682,6 +1682,9 @@ def test_the_readme_command_for_a_fresh_clone_reports_what_the_campaign_plants(t
     assert b"known_payload_path" in done.stdout and b".vscode/tasks.json" in done.stdout
     assert b"startup_command" in done.stdout
 
+    with open(os.path.join(REPO_ROOT, ".claude", "skills", "mcp-server-audit", "SKILL.md"), encoding="utf-8") as handle:
+        assert f"audit-pull --repo <clone> {words[1]}" in handle.read()
+
 
 def test_the_hooks_report_a_pull_and_leave_another_hook_alone(tmp_path):
     """Installed in a checkout, the hooks run the audit after a pull, so the report is on the terminal before the
