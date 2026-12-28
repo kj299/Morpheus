@@ -44,7 +44,7 @@ cd examples/agentic_ai_hunting
 ./hunt.py run fixtures/exports/ --table                               # logs of agent products and EDR exports
 ./hunt.py run logs/ --min-severity medium --allow-host artifacts.example.com --window 900 --table
 ./hunt.py audit-config fixtures/mcp/config_risky.json --table
-./hunt.py audit-pull --table                                          # what the last pull brought in
+./hunt.py audit-pull --table                                          # what the last pull, or a clone, brought in
 ./hunt.py audit-pull --repo ~/src/project --install-hooks             # run that after every pull there
 ./hunt.py scan-text --file some_tool_output.txt
 ./hunt.py baseline fixtures/mcp/approved_tools.json > /tmp/tool_baseline.json
@@ -54,7 +54,7 @@ cd examples/agentic_ai_hunting
 
 `run` exits 1 when a finding reaches `--fail-on` (default `critical`; `high` for `audit-config`, `medium` for
 `audit-pull`), so it can gate a pipeline, and 2 when the
-hunt could not be run or one hunt did not finish. A line or file that cannot be read is skipped, counted in `coverage.skipped` and named on
+hunt could not be run or one hunt did not finish. A line or file that cannot be read is skipped, counted in `coverage.skipped`, with the first three named on
 standard error, and every other line is still hunted; `--strict` makes any skipped input exit 2 instead. The
 thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--injection-threshold`, and
 `--allow-host`, which adds to the default list of ordinary destinations (`--replace-allowlist` to use only yours).
@@ -232,7 +232,7 @@ tool output as `tool_result`, and the processes the agent starts as `process`.
 ```
 
 The name of a file decides how it is read. A file ending in `.jsonl`, `.jsonlines` or `.ndjson` is read as JSON
-lines, and one ending in `.csv` as an endpoint export. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`), an instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a skill's `SKILL.md` are read as text. Any other file is read as one JSON document, which has to be an endpoint export, an MCP client configuration, a settings or
+lines, and one ending in `.csv` as an endpoint export. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`, or a file in one of their rules folders), an instruction file (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md` are read as text. Any other file is read as one JSON document, which has to be an endpoint export, an MCP client configuration, a settings or
 `tasks.json` file with a hook or a folder-open task, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
 with exit status 2; inside a directory it is passed over with nothing printed, the exit status is 0, and the only
 sign is `coverage.missing_types` listing every event type. A directory is read for those three endings and
@@ -398,10 +398,11 @@ script it ships, the loader sits in a `node_modules` folder inside the skill, an
 checkout do.
 
 ```bash
-./hunt.py audit-pull --repo ~/src/project --table                 # ORIG_HEAD to HEAD: the last pull or merge
+./hunt.py audit-pull --repo ~/src/project --table                 # what the last pull, merge or rebase brought in
+./hunt.py audit-pull --repo ~/src/fresh-clone --table             # nothing pulled yet: every such file is read
+./hunt.py audit-pull --repo ~/src/project --all --table           # every such file, in any checkout
 ./hunt.py audit-pull --repo ~/src/project --from v1.2 --to main   # any two revisions
 ./hunt.py audit-pull --repo ~/src/project --install-hooks         # after every pull, merge, rebase and checkout
-./hunt.py audit-config ~/src/fresh-clone --table                  # a fresh clone has no earlier revision: read it all
 ```
 
 `audit-pull` lists every such file the update added or changed, at low where its content reads as harmless, and
@@ -409,10 +410,17 @@ reports what `audit-config` reports for its content. It also reports agent setti
 list or allow any command, a plugin's hooks, a package folder inside a skill, a file that is a symbolic link or is not plain JSON and so cannot be
 cleared, and the script name the campaign's files ran. It exits 1 at medium or above (`--fail-on`).
 
+The earlier revision is the one git recorded before the checkout's last pull, merge or rebase. A fresh clone has none,
+so every such file in it is read. A tag named `ORIG_HEAD`, which whoever publishes a repository can set, is not taken
+for that record. Once a pull has run, only what the last one brought is read, and a pull that brought nothing leaves
+nothing to read, which the report says: use `--all` on a checkout that was never audited whole.
+
 The hooks are `post-merge`, `post-rewrite` and `post-checkout`, written into the checkout's own hooks
 directory; a hook that is already there is left alone and named. They cannot stop the update, since git runs them
 after it: they put the report on the terminal before anything opens the folder. A fresh clone has no hooks, so
-audit it with `audit-config` before opening it. The audit reads the objects git stores and runs nothing from the
+audit it yourself before opening it. Do not use `audit-config` on the folder for this: it reads
+configurations, and says nothing of settings that allow any command, of `.github/setup.js`, or of a `tasks.json` with
+comments in it beyond a line on standard error that a file could not be read. The audit reads the objects git stores and runs nothing from the
 repository; like the rest of the engine it uses the standard library only, and git itself.
 
 To keep these files out of a repository in the first place, require a pull request and a check on its main branch.
@@ -496,8 +504,9 @@ A stream is not a file read whole, and this follows from that:
 ## How far to trust it
 
 The hunts are indicators, not verdicts, and how good they are is measured, not asserted.
-[`fixtures/corpus/`](./fixtures/corpus/) holds two labelled sets written to break the first version: 225 short
-sessions around the command, credential and configuration hunts, and 174 texts for the injection indicators.
+[`fixtures/corpus/`](./fixtures/corpus/) holds the labelled sets. Two were written to break the first version: 225 short
+sessions around the command, credential and configuration hunts (`commands.json`), and 174 texts for the injection
+indicators (`texts.json`). The rows on 16 injections and 40 sessions come from `chains.json`.
 `tests/morpheus/determinism/test_agentic_hunt_corpus.py` holds the engine to floors a little under these figures:
 a change that costs recall or precision fails a test.
 
@@ -526,7 +535,8 @@ found by misreading too: it took `pipx run`'s `run` for the package and a `--mou
 
 The persistence AAH-004 names was measured apart from the corpus, on commands nobody here wrote.
 [`fixtures/persistence/cyberstrike_installs.json`](./fixtures/persistence/cyberstrike_installs.json) holds one
-command for each module and mode of the two persistence files of CyberStrike, an open-source offensive agent
+command for each module and mode, of the two persistence files of CyberStrike, that plants something on the host it
+runs on; the file's `left_out` names the others. CyberStrike is an open-source offensive agent
 (`github.com/CyberStrikeus/CyberStrike`, read 2026-12-10). Each was copied by hand from that source and is
 started as its runner starts it: `cmd.exe /c`, a PowerShell script (the tool's default on Windows) or a Linux
 shell script.
@@ -609,7 +619,7 @@ three ports share one set of expressions, and a test over the corpus holds them 
 calls destructive there and one it does not, a commit message that quotes one. A third test holds all three ports to
 the engine on a command that `tar` or `git` is told to run in an option, and states the two places they part: the
 ports also name those words in a value git does not run or in a commit message, and miss a download run through a
-substitution. The ATLAS technique IDs and names were
+substitution. A fourth holds AAH-003's second search, for a credential file staged by name and pushed. The ATLAS technique IDs and names were
 checked against ATLAS data release 2026.11 on 2026-12-20, when one ID the catalog used had been withdrawn and two
 names had changed; ATLAS renames techniques as agent attacks are catalogued, so check an ID before quoting it. The
 OWASP entries are from the 2025 list; the 2026 list, published 2026-10-27, renumbers several of them (Excessive

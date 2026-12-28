@@ -23,8 +23,8 @@ Two scripts, two questions.
 commits them as numbers under [`models/`](./models/). CI scores those numbers without Torch. That is how a learned
 model reaches the golden file, the sample events and a search head.
 
-`run_model.py` trains the same models on a card and asks whether they produce the same numbers twice. It is the
-one script in this fork that cannot run where the fork is developed: it measures the device's own determinism,
+`run_model.py` trains the same models on a card and asks whether they produce the same numbers twice. Like
+`ci/scripts/gpu_conformance.sh`, it cannot run where the fork is developed: it measures the device's own determinism,
 and the container everything else here is tested in has no CUDA device.
 
 ## The committed models
@@ -174,10 +174,12 @@ printed per principal.
 
 ## Running it
 
-On a machine with a CUDA device and the Morpheus environment, plus Torch:
+On a machine with a CUDA device, Morpheus and Torch. The environment below holds Torch and what Morpheus is built
+from; build Morpheus in it as the [contributing guide](../../docs/source/developer_guide/contributing.md) says
+before running the script:
 
 ```bash
-conda env create -f conda/environments/all_cuda-128_arch-x86_64.yaml   # ships torch==2.4.0+cu124
+conda env create --solver=libmamba -n morpheus --file conda/environments/all_cuda-128_arch-x86_64.yaml   # ships torch==2.4.0+cu124
 conda activate morpheus
 ./examples/layer5_model/run_model.py build/layer5_model.json
 ```
@@ -257,11 +259,13 @@ Same shape as `gpu_conformance.json`: what ran, on what card, with what result.
   "seed": 42,
   "epochs": 20,
   "principals": {"alice@example.com": 40, "…": 0},
+  "features": ["logcount", "…"],
   "double_run_reproducible": true,
   "batch_invariant": true,
   "batch_sizes": [1, 8, 64],
   "batch_tolerance": 1e-05,
   "batch_differences": {"1_vs_8": {"alice@example.com": {"rows": 40, "rows_different": 35, "…": 0}}},
+  "committed_models_match": false,
   "pipeline_double_run_reproducible": true,
   "pipeline_batch_invariant": true,
   "pipeline_differences": {},

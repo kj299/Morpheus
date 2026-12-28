@@ -4089,7 +4089,7 @@ Pass 4 measures each of these and records which the fork reuses.
   refuses to answer for any other ({py:mod}`~morpheus.utils.model_manifest`), the stable hash that decides an
   entity's shard without depending on `PYTHONHASHSEED` ({py:mod}`~morpheus.utils.sharding`), and the stage that
   stamps all of it ({py:class}`~morpheus.stages.lineage.determinism_stamp_stage.DeterminismStampStage`), placed
-  behind the feature stages of all thirteen composed pipelines, so every golden row carries the envelope and
+  behind the feature stages of all thirteen composed pipelines, so every golden row but the quarantined records carries the envelope and
   every scored layer 5 row and host row its `model_version` and `model_fallback_used`. These
   came before the autoencoder rather than after it because this document says they must: retrofitting
   determinism onto a running detection pipeline means re-tuning every threshold, since the scores will move.
@@ -4443,7 +4443,7 @@ Pass 4 measures each of these and records which the fork reuses.
   (gap G60, closed).
 - The determinism envelope on every event and the model stamp on every scored one
   ({py:class}`~morpheus.stages.lineage.determinism_stamp_stage.DeterminismStampStage`, behind the feature
-  stages of all thirteen composed pipelines): every golden row carries `determinism_tier`,
+  stages of all thirteen composed pipelines): every golden row but the quarantined records carries `determinism_tier`,
   `pipeline_fingerprint` and `config_hash`, every scored layer 5 row and host row carries `model_version` and
   `model_fallback_used`, every `morpheus:score:*` contract requires the envelope, and eight layer 5
   searches select the model columns. The configuration hash digests the settings that decide a corpus's
@@ -4602,7 +4602,7 @@ been measured** -- until now. [`examples/clock_skew/run_experiment.py`](https://
 is the experiment this paragraph asked for: spread the clocks across a window of a given width, re-run the
 composed pipelines over the same seeded corpora, and report which columns move, by how much, and at what width
 each shipped rule changes its decision. It is the shape control 13's sweeps already had, differing only in what
-it perturbs, and it runs anywhere in about six minutes.
+it perturbs, and it runs anywhere, in about fifteen minutes on four cores.
 
 The magnitude is the width of the spread rather than a shift, so that it means one thing: the worst pair of
 clocks in the estate disagrees by exactly that much. A decision is keyed on what a rule accuses rather than on
@@ -4898,7 +4898,7 @@ repository -- and in GPU mode on one card, where the twelve that existed then
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135.
 That is sixty-three stages and fifty-five supporting
-modules, covered by 3,176 distinct tests, itemized in
+modules, covered by 3,182 distinct tests, itemized in
 [Part 6](#provided). Sixty-two of the sixty-three rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

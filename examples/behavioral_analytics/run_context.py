@@ -16,7 +16,7 @@
 """
 The context segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_context.py --output out/context --state state/context
+    python examples/behavioral_analytics/run_context.py --output out/context --state state/context --not-final
 """
 
 import os

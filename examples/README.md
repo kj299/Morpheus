@@ -16,9 +16,20 @@ limitations under the License.
 -->
 
 # Examples
-Each example runs on the CPU from a clone, with the environment described in
-[Getting Started with This Fork on a CPU](../docs/source/fork_getting_started.md). Only the simple Python stage
-reads a file stored in Git LFS; fetch it first with `./scripts/fetch_data.py fetch examples`.
+Most examples run on the CPU from a clone, with the environment described in
+[Getting Started with This Fork on a CPU](../docs/source/fork_getting_started.md). The exceptions:
+
+* Upstream reuse also needs Torch, which that environment does not have, and `run_model.py` of the layer 5 models needs
+  a CUDA device.
+* The runner of the simple Python stage uses the default configuration, which is GPU mode.
+
+Three read files stored in Git LFS, which a clone does not fetch by itself:
+
+| Example | Fetch first |
+|---|---|
+| The application runner of the segment runners | `./scripts/fetch_data.py fetch inventory` |
+| Upstream reuse | `./scripts/fetch_data.py fetch datasets` |
+| Simple Python stage | `./scripts/fetch_data.py fetch examples` |
 
 * [Behavioral analytics segment runners](./behavioral_analytics/README.md) - One runner per segment, from collector files to the records a SIEM receives
 * [Splunk Lineage App for Morpheus Behavioral Analytics](./splunk_lineage_app/README.md) - The installable Splunk app that implements the SIEM half of the design

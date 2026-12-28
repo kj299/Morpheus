@@ -16,7 +16,7 @@
 """
 The application segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_application.py --output out/application --state state/application
+    python examples/behavioral_analytics/run_application.py --output out/application --state state/application --not-final
 """
 
 import os

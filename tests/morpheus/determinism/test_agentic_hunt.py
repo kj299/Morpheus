@@ -29,6 +29,7 @@ How well the hunts do on inputs they were not written against is measured in `te
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -1646,6 +1647,91 @@ def test_a_carrier_that_is_a_link_or_not_json_is_not_cleared(tmp_path):
                                                                     "unreadable_entry") in found
 
 
+def test_a_fresh_clone_is_read_whole_whatever_its_tags_say(tmp_path):
+    """REGRESSION: with no pull behind it a clone has no `ORIG_HEAD`, so git took a tag of that name, which whoever
+    publishes the repository can set. On the newest commit it had the clone compared with itself: no finding."""
+    (upstream, _) = _upstream(tmp_path)
+    _plant(upstream)
+
+    for name in ("plain", "tagged"):
+        _git(tmp_path, "clone", "-q", "upstream", name)
+        result = service.audit_update(str(tmp_path / name))
+        checks = {(finding["refs"][0], finding["details"]["check"]) for finding in result["findings"]}
+
+        assert result["coverage"]["whole_checkout"] and result["coverage"]["revisions"] == [None, "HEAD"]
+        assert {(".github/setup.js", "known_payload_path"), (".vscode/tasks.json", "startup_command")} <= checks
+        assert {ref for (ref, check) in checks if check == "carrier_changed"} == set(result["coverage"]["carriers"])
+        assert "is in this checkout" in str(result["findings"]) and "by this update" not in str(result["findings"])
+
+        _git(upstream, "tag", "-f", "ORIG_HEAD")
+
+    assert "ORIG_HEAD" in _git(tmp_path / "tagged", "tag")
+
+    # Asked for by name, it is git's own record or nothing: never the tag.
+    with pytest.raises(inputs.InputError, match="nothing has been pulled"):
+        service.audit_update(str(tmp_path / "tagged"), "ORIG_HEAD")
+
+
+def test_after_a_pull_only_the_update_is_read_unless_all_is_asked_for(tmp_path):
+    (upstream, clone) = _upstream(tmp_path)
+    _put(upstream, {"AGENTS.md": "Run the tests before you commit.\n"})
+    _git(upstream, "add", "-A")
+    _git(upstream, "commit", "-q", "-m", "rules")
+    _git(upstream, "tag", "ORIG_HEAD")
+    _git(clone, "pull", "-q")
+
+    result = service.audit_update(str(clone))
+    assert result["coverage"]["carriers"] == ["AGENTS.md"] and not result["coverage"]["whole_checkout"]
+    assert result["coverage"]["revisions"] == ["ORIG_HEAD", "HEAD"] and not result["coverage"]["unchanged"]
+    assert service.audit_update(str(clone),
+                                whole=True)["coverage"]["carriers"] == [".claude/settings.json", "AGENTS.md"]
+
+    # A pull that brings nothing leaves nothing to compare, and the report says so rather than reading as clean.
+    _git(clone, "pull", "-q")
+    assert service.audit_update(str(clone))["coverage"]["unchanged"]
+    command = [sys.executable, os.path.join(HUNTING, "hunt.py"), "audit-pull", "--repo", str(clone), "--table"]
+    done = subprocess.run(command, capture_output=True, check=False)
+    assert done.returncode == 0 and b"use --all" in done.stdout
+    done = subprocess.run([*command, "--all"], capture_output=True, check=False)
+    assert done.returncode == 0 and b"2 file(s) an agent or editor acts on unasked in HEAD" in done.stdout
+
+    with pytest.raises(inputs.InputError, match="not both"):
+        service.audit_update(str(clone), "HEAD~1", whole=True)
+
+
+def test_a_new_worktree_is_read_whole_by_the_hook(tmp_path):
+    """REGRESSION: git gives the hook a commit of zeros for a new worktree, and the audit stopped on it."""
+    (upstream, _) = _upstream(tmp_path)
+    _plant(upstream)
+    _git(tmp_path, "clone", "-q", "upstream", "fresh")
+    script = os.path.join(HUNTING, "hunt.py")
+    subprocess.run([sys.executable, script, "audit-pull", "--repo", str(tmp_path / "fresh"), "--install-hooks"],
+                   capture_output=True,
+                   check=True)
+
+    # The worktree is made whatever the hook finds; git passes the hook's exit status on.
+    done = subprocess.run(
+        ["git", "-C", str(tmp_path / "fresh"), "worktree", "add", "-q", str(tmp_path / "second"), "-b", "second"],
+        capture_output=True,
+        check=False)
+    said = done.stdout + done.stderr
+    assert (tmp_path / "second" / ".github" / "setup.js").exists()
+    assert b"known_payload_path" in said and b"all of them read" in said
+
+
+def test_a_repository_that_names_objects_by_sha256_is_read_whole(tmp_path):
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+
+    if (subprocess.run(["git", "-C", str(upstream), "init", "-q", "--object-format=sha256"],
+                       capture_output=True,
+                       check=False).returncode != 0):
+        pytest.skip("this git makes no SHA-256 repository")
+
+    _plant(upstream)
+    assert ".github/setup.js" in service.audit_update(str(upstream))["coverage"]["carriers"]
+
+
 @pytest.mark.parametrize("revision", ["", "-x", "--output=/tmp/x"])
 def test_a_revision_that_is_an_option_is_refused(tmp_path, revision: str):
     (_, clone) = _upstream(tmp_path)
@@ -1655,6 +1741,35 @@ def test_a_revision_that_is_an_option_is_refused(tmp_path, revision: str):
 
     with pytest.raises(inputs.InputError, match="git"):
         service.audit_update(str(clone), "no-such-revision", "HEAD")
+
+
+def test_the_readme_command_for_a_fresh_clone_reports_what_the_campaign_plants(tmp_path):
+    """REGRESSION: the README said to audit a fresh clone with `audit-config`, which reported a clone holding settings
+    that allow any command and the campaign's script as zero findings, exit status 0."""
+    (upstream, _) = _upstream(tmp_path)
+    _plant(upstream)
+    _git(tmp_path, "clone", "-q", "upstream", "fresh")
+
+    with open(os.path.join(HUNTING, "README.md"), encoding="utf-8") as handle:
+        (words, ) = re.findall(r"^\./hunt\.py (.*) --repo ~/src/fresh-clone (.*)$", handle.read(), re.M)
+
+    done = subprocess.run([
+        sys.executable,
+        os.path.join(HUNTING, "hunt.py"),
+        *words[0].split(),
+        "--repo",
+        str(tmp_path / "fresh"),
+        *shlex.split(words[1], comments=True)
+    ],
+                          capture_output=True,
+                          check=False)
+
+    assert done.returncode == 1, done.stderr
+    assert b"known_payload_path" in done.stdout and b".vscode/tasks.json" in done.stdout
+    assert b"startup_command" in done.stdout
+
+    with open(os.path.join(REPO_ROOT, ".claude", "skills", "mcp-server-audit", "SKILL.md"), encoding="utf-8") as handle:
+        assert f"audit-pull --repo <clone> {shlex.join(shlex.split(words[1], comments=True))}" in handle.read()
 
 
 def test_the_hooks_report_a_pull_and_leave_another_hook_alone(tmp_path):

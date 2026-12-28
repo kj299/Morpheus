@@ -22,6 +22,7 @@ Hunt agent telemetry for malicious agentic AI behavior from the command line.
     ./hunt.py run defender_export.csv --table                              # an EDR export
     ./hunt.py run --allow-host artifacts.example.com --window 900 --table logs/
     ./hunt.py audit-config ~/.cursor/mcp.json                              # MCP configuration and tool checks
+    ./hunt.py audit-pull --repo ~/src/project --table                      # what a pull or a clone brought in
     ./hunt.py scan-text --file suspicious_issue.md                         # injection indicators in one text
     ./hunt.py baseline approved_tools.json > tool_baseline.json            # for AAH-007 later
     ./hunt.py run logs/ > results.json                                     # then silence one that is harmless:
@@ -167,7 +168,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="audit the hooks, folder-open tasks, rule files and MCP registrations a pull, merge or checkout "
         "brought into a checkout, before the folder is opened with an agent")
     pull.add_argument("--repo", default=".", help="the checkout (default: the current directory)")
-    pull.add_argument("--from", dest="old", default="ORIG_HEAD", help="the revision before the update (ORIG_HEAD)")
+    since = pull.add_mutually_exclusive_group()
+    since.add_argument("--from",
+                       dest="old",
+                       help="the revision before the update (default: where the checkout was before its last pull, "
+                       "merge or rebase; where it has had none, as a fresh clone has not, every such file is read)")
+    since.add_argument("--all",
+                       dest="whole",
+                       action="store_true",
+                       help="read every such file in the checkout, not only what an update brought")
     pull.add_argument("--to", dest="new", default="HEAD", help="the revision after it (HEAD)")
     pull.add_argument("--fail-on", default="medium", choices=catalog.SEVERITIES)
     pull.add_argument("--table", action="store_true")
@@ -259,8 +268,17 @@ def pull_table(result: dict) -> str:
         f"{finding['severity']:<8}  {', '.join(finding['refs'])}: {finding['summary']}\n"
         f"          {'; '.join(finding['evidence'])}" for finding in result["findings"]
     ]
-    lines.append(f"{len(coverage['carriers'])} file(s) an agent or editor acts on unasked changed between "
-                 f"{coverage['revisions'][0]} and {coverage['revisions'][1]}; {result['total']} finding(s)")
+    (old, new) = coverage["revisions"]
+    count = f"{len(coverage['carriers'])} file(s) an agent or editor acts on unasked"
+
+    if (coverage["whole_checkout"]):
+        lines.append(f"{count} in {new}, all of them read and not only an update's; "
+                     f"{result['total']} finding(s)")
+    else:
+        lines.append(f"{count} changed between {old} and {new}; {result['total']} finding(s)")
+
+    if (coverage["unchanged"]):
+        lines.append("The two hold the same files, so nothing was read. To read every such file, use --all.")
 
     if (coverage["carriers"]):
         lines.append("Read each before opening this folder with an agent or an editor.")
@@ -324,7 +342,7 @@ def dispatch(args: argparse.Namespace) -> int:
 
             return 0
 
-        result = service.audit_update(args.repo, args.old, args.new)
+        result = service.audit_update(args.repo, args.old, args.new, whole=args.whole)
         print(pull_table(result) if args.table else json.dumps(result, indent=2))
 
         return 1 if _failed(result, args.fail_on) else 0

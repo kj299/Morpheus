@@ -16,7 +16,7 @@
 """
 The endpoint segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_endpoint.py --output out/endpoint --state state/endpoint
+    python examples/behavioral_analytics/run_endpoint.py --output out/endpoint --state state/endpoint --not-final
 """
 
 import os

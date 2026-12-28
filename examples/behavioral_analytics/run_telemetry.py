@@ -16,7 +16,7 @@
 """
 The telemetry segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_telemetry.py --output out/telemetry --state state/telemetry
+    python examples/behavioral_analytics/run_telemetry.py --output out/telemetry --state state/telemetry --not-final
 """
 
 import os

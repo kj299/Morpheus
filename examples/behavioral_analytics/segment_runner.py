@@ -36,10 +36,9 @@ and as `collector_contract.md` specifies. Each is read by `FileSourceStage` with
 integer column with a gap is held as a nullable integer, as the contract says it is.
 
 **Restore on start.** With `--state`, the runner restores every stage that remembers from the latest checkpoint in
-that directory before it reads a row, and writes a new checkpoint when it stops, keeping open windows and bindings
-rather than flushing them. A run is taken as the last over its data, and flushes as a replay
-does, unless `--not-final` is given. Every scored
-row carries the digest of the checkpoint it resumed from as `resumed_from_state`.
+that directory before it reads a row. With `--not-final` it also writes a new checkpoint when it stops, keeping open
+windows and bindings rather than flushing them. Without it a run is taken as the last over its data: it flushes as a
+replay does and writes no checkpoint. Every scored row carries the digest of the checkpoint it resumed from as `resumed_from_state`.
 
 **Minimization.** With `--policy`, a YAML policy (see `minimization_policy.example.yaml`) is applied by
 `MinimizationStage` immediately before the wire, after every feature has been computed. The key is read from the

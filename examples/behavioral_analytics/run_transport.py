@@ -16,7 +16,7 @@
 """
 The transport segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_transport.py --output out/transport --state state/transport
+    python examples/behavioral_analytics/run_transport.py --output out/transport --state state/transport --not-final
 """
 
 import os

@@ -911,6 +911,10 @@ def skill_modules_folder(path: str) -> str | None:
     return match.group(0) if match else None
 
 
+PRESENT = "present"
+"""The `change` of a carrier read because it is in a checkout, with no earlier revision to say an update brought it."""
+
+
 def carrier_document(path: str, text: str | None, change: str = "") -> dict:
     """A carrier as the document `audit_config` reads. `text` is `None` for one that could not be read."""
     return {"carrier_file": {"path": path, "text": text, "change": change}}
@@ -963,7 +967,8 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     script name the AI Hulud files ran (`known_payload_path`), a package folder inside a skill (`skill_modules`), and a
     carrier that is a symbolic link or is not
     plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
-    by an update, that is reported too (`carrier_changed`), so that one which reads as harmless is still seen.
+    by an update, or is in a checkout read whole, that is reported too (`carrier_changed`), so that one which reads
+    as harmless is still seen.
     """
     entry = document.get("carrier_file") if isinstance(document, dict) else None
 
@@ -977,13 +982,13 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     found = []
 
     if (entry.get("change")):
+        change = text_indicators.clean(str(entry["change"]), 20)
+        arrived = "is in this checkout" if change == PRESENT else f"was {change} by this update"
         found.append(
-            _finding(
-                name,
-                "carrier_changed",
-                "low",
-                f"was {text_indicators.clean(str(entry['change']), 20)} by this update; an agent or editor "
-                "acts on it as soon as the folder is opened"))
+            _finding(name,
+                     "carrier_changed",
+                     "low",
+                     f"{arrived}; an agent or editor acts on it as soon as the folder is opened"))
 
     if (kind == "payload"):
         return [*found, _finding(name, "known_payload_path", "high", "is the script name the AI Hulud files ran")]

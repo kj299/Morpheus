@@ -23,4 +23,8 @@ CMAKE_CONFIGURE_EXTRA_ARGS="-DMORPHEUS_BUILD_DOCS=ON" ./scripts/compile.sh --tar
 ```
 Outputs to `build/docs/html`
 
+That compiles Morpheus first. To build the pages without compiling anything, as this fork's CI does, run
+`ci/scripts/fork_docs.sh` in the environment that
+[Contributing to This Fork](./source/developer_guide/fork_contributing.md) describes. It writes to the same directory.
+
 If the documentation build is unsuccessful, refer to the **Out of Date Build Cache** section in [Troubleshooting](./source/extra_info/troubleshooting.md) to troubleshoot.

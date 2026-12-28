@@ -17,7 +17,7 @@ limitations under the License.
 
 # Prose Styles
 
-`ci/scripts/fork_docs.sh` checks the prose of every tracked document with Vale. The rules it applies are in `styles`:
+`ci/scripts/fork_docs.sh` checks the prose of every tracked Markdown and reStructuredText file but `CHANGELOG.md` with Vale. The rules it applies are in `styles`:
 
 | Directory | What it is | Release | Commit |
 |---|---|---|---|

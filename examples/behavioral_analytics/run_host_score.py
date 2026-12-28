@@ -16,7 +16,7 @@
 """
 The host segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_host_score.py --output out/host_score --state state/host_score
+    python examples/behavioral_analytics/run_host_score.py --output out/host_score --state state/host_score --not-final
 """
 
 import os

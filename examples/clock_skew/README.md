@@ -25,7 +25,7 @@ measured. This measures it.
 ./examples/clock_skew/run_experiment.py /tmp/clock_skew.json
 ```
 
-It runs on any machine. No card, no Torch, about six minutes.
+It runs on any machine. No card, no Torch, about fifteen minutes on four cores.
 
 ## What it does
 
@@ -126,9 +126,10 @@ point and the EDR, each the only collector of its class, and the DHCP server and
 through. The host frame is the one row in which three collectors' records meet, so the rule is measured against
 clocks that disagree rather than under a shift. It reads a day's mean of hourly frames, and a minute of spread
 moves at most an hour's edge of records into the neighbouring frame: the three host-days it accuses are the same
-at every spread swept, and nothing else moved. With quarantine on, ten seconds puts every feed beyond the bound and
-holds every record, so the segment has nothing to frame and the rule loses its three host-days and accuses nothing
-new; the pipeline now returns the quarantine alone where it raised on an empty concatenation.
+at every spread swept, and nothing else moved. With quarantine on, ten seconds puts every feed beyond the bound
+but the inventory's, at the middle of the spread, and holds their 15,841 records, so the segment has nothing to
+frame and the rule loses its three host-days and accuses nothing new; the pipeline now returns the quarantine
+alone where it raised on an empty concatenation.
 
 It was run again on 2026-10-23 after the daily drift reached the TLS and DNS columns and two rules read it, R-P-L6-006
 and R-P-L7-009. Each reads rows that come through one collector, the handshakes the inspection point sends and the
@@ -306,6 +307,7 @@ more than one collector:
 | Transport, layer 4 | No rule changes to 60s | No change to 1s; at 10s the packet sensor and the DHCP server are held, 483 records, and all four rules lose all five accusations |
 | Presentation, layer 6 | No rule changes to 60s | No change to 1s; at 10s the inspection point and the DHCP server are held, 525 records, and all six rules lose all twelve accusations, the client stack trajectory's three days among them |
 | Application | No rule changes to 60s | No change to 1s; at 10s every collector but the load balancer, at the middle of the spread, is held -- 5721 records -- and the six rules reading the resolver and the proxy lose all fifteen accusations, the subdomain and path count trajectories' four days each among them, while R-B-L7-007 keeps its one |
+| Host score, `R-P-L3-009` | No rule changes to 60s | No change to 1s; at 10s every feed but the inventory's, at the middle of the spread, is held -- 15,841 records -- and the one rule loses all three accusations |
 | Campaign, the chains | No change below 800s; past it three chains **gain** a control and R-C-005 loses its attacker | No change to 1s; from 10s every collector but the HQ MAC table is held and all five chains lose their attackers |
 
 Two things are worth reading off it. Inside the bound, quarantine costs nothing: at a second's spread every clock

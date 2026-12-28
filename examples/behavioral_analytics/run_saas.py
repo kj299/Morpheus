@@ -16,7 +16,7 @@
 """
 The saas segment, from collector files to SIEM-ready records. See `segment_runner.py` for the options.
 
-    python examples/behavioral_analytics/run_saas.py --output out/saas --state state/saas
+    python examples/behavioral_analytics/run_saas.py --output out/saas --state state/saas --not-final
 """
 
 import os

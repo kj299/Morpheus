@@ -3,7 +3,7 @@
 One runner per segment takes collector files to the records a SIEM receives:
 
 ```bash
-python examples/behavioral_analytics/run_network.py --output out/network --state state/network
+python examples/behavioral_analytics/run_network.py --output out/network --state state/network --not-final
 ```
 
 | Runner | Classes it reads | Sourcetypes it writes |
@@ -16,7 +16,7 @@ python examples/behavioral_analytics/run_network.py --output out/network --state
 | `run_application.py` | `tc7_dns`, `tc7_http`, `tc7_service`, `tc3_dhcp`, `tc7_host_inventory` | `morpheus:score:l7` |
 | `run_saas.py` | `tc7_saas` | `morpheus:score:l7` |
 | `run_endpoint.py` | `tc7_endpoint` | `morpheus:score:l7` |
-| `run_context.py` | `tc0_identity`, `tc0_asset`, `tc0_application` | `context:identity`, `context:asset`, `context:application` |
+| `run_context.py` | `tc0_identity`, `tc0_asset`, `tc0_application`, and the sample's `tc0_identity_probes`, `tc0_asset_probes` and `tc0_application_probes`, without which it stops | `context:identity`, `context:asset`, `context:application` |
 | `run_host_score.py` | `tc3`, `tc6`, `tc7_endpoint`, `tc3_dhcp`, `tc7_host_inventory` | `morpheus:score:host` |
 
 Every runner but the context one also writes `morpheus:late` for a row that arrived after its window sealed and
@@ -44,12 +44,13 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   the session segment). It defaults to the input directory's `context/`, which every enriching segment's sample
   has. A composition reads only the context it is given -- the package holds no estate -- and a segment run
   without what it reads stops before it delivers a record, naming the files it needed.
-- **`--state DIR`** restores every stage that remembers from the latest checkpoint in `DIR` before the first row,
-  and checkpoints when the run stops, keeping open windows and bindings for the next run. `--not-final` says
-  another run follows; without it the run flushes as a replay does. Rows carry the digest of the checkpoint they
-  resumed from as `resumed_from_state`.
-- **`--policy minimization_policy.example.yaml`** pseudonymizes before the wire, with the key from the
-  environment variable the policy names. The example policy says how it was arrived at and what it costs.
+- **`--state DIR`** restores every stage that remembers from the latest checkpoint in `DIR` before the first row.
+  With `--not-final`, which says another run follows, it also writes a checkpoint when the run stops, keeping open
+  windows and bindings for the next one. Without it the run is the last over its data: it flushes as a replay does
+  and writes no checkpoint, so a second run into the same `--output` is refused as a cold start. Rows carry
+  the digest of the checkpoint they resumed from as `resumed_from_state`.
+- **`--policy examples/behavioral_analytics/minimization_policy.example.yaml`** pseudonymizes before the wire, with
+  the key from the environment variable the policy names, `MORPHEUS_MINIMIZATION_KEY` in this one. The example policy says how it was arrived at and what it costs.
 
 - **`--execution-mode gpu`** runs the composition, its two branches and the delivery in GPU mode. The default is
   `cpu`, which is what every golden file is an artifact of. The class files are read on the host in both modes.
@@ -72,8 +73,17 @@ CLI. The runners are the complete form: four stages take Python objects the comm
 a model -- and `from-file` reads with the default parser rather than the runners' type-preserving one. What the
 CLI composes is therefore each segment's feature stages over its sample, without provenance, context or model
 columns, anchored on the record's own key where a binding lookup would have resolved a host; `siem-wire` is told
-not to require the columns the omitted stages would have written. An argument the CLI ignores (`floors`,
-`key_columns`, a store) keeps its Python default.
+not to require the columns the omitted stages would have written. The layer 6, DNS and endpoint blocks also leave
+out the daily seal and the `tc5-drift` stage behind it, which their compositions run. An argument the CLI
+ignores (`floors`, `key_columns`, a store) keeps its Python default.
+
+Run the blocks from `examples/behavioral_analytics`, where `samples/` is, after making the directories they write
+to. `to-siem-wire` does not make them, and refuses a file that is already there unless it is given
+`--overwrite True` or `--append True`:
+
+```bash
+mkdir -p out/saas out/endpoint
+```
 
 Layer 1, from the telemetry segment:
 
@@ -196,7 +206,7 @@ morpheus run --use_cpu_only pipeline-other \
   window-seal --period_seconds 604800 --lateness_seconds 900 --epoch 1970-01-05 --order_columns event_time --order_columns collector_id --order_columns collector_seq --column_prefix week_ \
   tc5-drift --score_column saas_object_types_in_week --window_column week_window_id --aggregate max \
   siem-wire --sourcetype morpheus:score:l7 --require_columns False \
-  to-siem-wire --filename out/morpheus_score_l7.jsonlines
+  to-siem-wire --filename out/saas/morpheus_score_l7.jsonlines
 ```
 
 Layer 7, the endpoint segment:
@@ -210,7 +220,7 @@ morpheus run --use_cpu_only pipeline-other \
   envelope-stamp --osi_layer 7 --entity_columns hostname \
   window-seal --period_seconds 3600 --lateness_seconds 900 --order_columns event_time --order_columns collector_id --order_columns collector_seq --entity_key_column entity_key \
   siem-wire --sourcetype morpheus:score:l7 --require_columns False \
-  to-siem-wire --filename out/morpheus_score_l7.jsonlines
+  to-siem-wire --filename out/endpoint/morpheus_score_l7.jsonlines
 ```
 
 The identity class of the context segment, which is a store rather than a stream and is not sealed:
@@ -277,7 +287,8 @@ python examples/behavioral_analytics/run_mac_spoof.py
 ```
 
 It reads `mac_table_sample.jsonlines` and writes `notables.jsonlines` beside it. With
-`--policy minimization_policy.example.yaml` it pseudonymizes the addresses and ports before the wire, and the one
+`--policy examples/behavioral_analytics/minimization_policy.example.yaml`, and the key in
+`MORPHEUS_MINIMIZATION_KEY`, it pseudonymizes the addresses and ports before the wire, and the one
 notable still fires.
 
 ## Why this exists
