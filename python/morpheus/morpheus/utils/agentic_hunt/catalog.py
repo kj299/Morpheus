@@ -85,7 +85,8 @@ CATALOG = (
         "`git remote add` or `git remote set-url` of the session, on the same line or in an earlier command, "
         "pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a "
         "clone, is not followed. An action that merely follows is not reported: a coding agent runs a command "
-        "after nearly every tool result.", ("tool_result", "document", "tool_call", "process", "prompt"),
+        "after nearly every tool result.",
+        ("tool_result", "document", "tool_call", "process", "file", "network", "prompt"),
         ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 AI Agent Tool Invocation"),
         ("T1059 Command and Scripting Interpreter", "T1567 Exfiltration Over Web Service"),
         ("LLM01 Prompt Injection", "LLM06 Excessive Agency"),
@@ -255,8 +256,8 @@ CATALOG = (
         "whole-disk filesystem access, an unpinned package with a release listed as malicious, a command that "
         "runs when a session or folder opens, a skill's script run from its folder, hooks in a skill or plugin, "
         "settings beyond a permission list, and a file that could not be read; low for tools approved "
-        "automatically, a hook on another event and a file an update brought that reads as harmless. Text in a "
-        "rule, instruction or skill file that hides something or steers the model is high, medium or low by what "
+        "automatically, a hook on another event and a file an update brought, or a checkout read whole holds, that reads as "
+        "harmless. Text in a rule, instruction or skill file that hides something or steers the model is high, medium or low by what "
         "it says."),
     Hunt(
         "AAH-009",

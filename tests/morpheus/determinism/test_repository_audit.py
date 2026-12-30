@@ -75,6 +75,16 @@ def test_every_tracked_file_has_exactly_one_verdict(manifest: dict):
                for row in manifest.values())
 
 
+def test_only_an_empty_file_is_recorded_as_empty(manifest: dict):
+    """`bytes` is the size when a row was last written, so it ages; a 0 for a file with content was never true."""
+    wrong = [
+        path for (path, row) in manifest.items()
+        if row["bytes"] == "0" and os.path.getsize(os.path.join(REPO_ROOT, path)) > 0
+    ]
+
+    assert wrong == []
+
+
 def test_the_removal_list_is_the_manifest_s_remove_rows(manifest: dict):
     with open(REMOVALS, encoding="utf-8") as handle:
         listed = sorted(line.strip() for line in handle if line.strip() and not line.startswith("#"))

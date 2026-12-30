@@ -64,7 +64,7 @@ thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--i
 | ID | Looks for | Telemetry |
 | --- | --- | --- |
 | AAH-001 | Tool results, documents, and MCP resources, prompts and sampling requests that address the model | `tool_result`, `document` |
-| AAH-002 | An action after injected content that does what the text asked, or is risky in itself; data sent where any content said to, however it was worded | the above, `tool_call`, `process`, `prompt` |
+| AAH-002 | An action after injected content that does what the text asked, or is risky in itself; data sent where any content said to, however it was worded | the above, `tool_call`, `process`, `file`, `network`, `prompt` |
 | AAH-003 | A credential read and sent by one command, or read and then data sent out | `file`, `tool_call`, `process`, `network` |
 | AAH-004 | Download-and-run, decode-and-run, reverse shells, persistence, history erasure | `process`, `tool_call`, `file` |
 | AAH-005 | MCP tool descriptions, server instructions, prompts and resources carrying instructions for the model | `tool_manifest` |
@@ -410,8 +410,9 @@ reports what `audit-config` reports for its content. It also reports agent setti
 list or allow any command, a plugin's hooks, a package folder inside a skill, a file that is a symbolic link or is not plain JSON and so cannot be
 cleared, and the script name the campaign's files ran. It exits 1 at medium or above (`--fail-on`).
 
-The earlier revision is the one git recorded before the checkout's last pull, merge or rebase. A fresh clone has none,
-so every such file in it is read. A tag named `ORIG_HEAD`, which whoever publishes a repository can set, is not taken
+The earlier revision is the one git recorded before the checkout's last pull, merge, rebase or reset. A fresh clone has
+none, so every such file in it is read. Git records nothing for a `git checkout`: after one, pass `--from <the branch or
+commit you left>`, unless the hooks below are installed, which do that for you. A tag named `ORIG_HEAD`, which whoever publishes a repository can set, is not taken
 for that record. Once a pull has run, only what the last one brought is read, and a pull that brought nothing leaves
 nothing to read, which the report says: use `--all` on a checkout that was never audited whole.
 

@@ -11,7 +11,7 @@ The hunts in `examples/agentic_ai_hunting` come with queries for three platforms
 - `splunk.spl`: searches over the normalized agent event schema indexed as JSON, one per hunt and two for AAH-003
   (the one for AAH-008 reads indexed MCP client configurations instead);
 - `kql.kql`: Defender XDR `Device*` tables for what an endpoint sensor sees (AAH-003, 004, 010, 011), and a custom
-  `AgentTelemetry_CL` table in the normalized schema for the rest;
+  `AgentTelemetry_CL` table in the normalized schema for the rest, but AAH-008, which reads `AgentConfig_CL`;
 - `sigma/`: process and file rules for an EDR (AAH-003, 004, 010, 011).
 
 The second AAH-003 search, in `splunk.spl` and `kql.kql`, follows a credential file that is committed and pushed, which
