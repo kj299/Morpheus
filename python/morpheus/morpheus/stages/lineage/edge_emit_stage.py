@@ -80,8 +80,8 @@ from morpheus.utils.connection_join import ConnectionJoinTracker
 from morpheus.utils.connection_join import Sighting
 from morpheus.utils.entity_key import compose_key
 from morpheus.utils.entity_key import normalize_text
-from morpheus.utils.event_clock import CLOCK_REFUSED_COLUMN
 from morpheus.utils.entity_key import render_integral
+from morpheus.utils.event_clock import CLOCK_REFUSED_COLUMN
 from morpheus.utils.lineage import link_uid
 
 logger = logging.getLogger(__name__)

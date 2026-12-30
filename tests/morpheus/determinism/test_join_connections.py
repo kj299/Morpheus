@@ -39,6 +39,10 @@ import segment_runner  # noqa: E402
 
 from morpheus.utils.siem_wire import filename_for  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 EDGE_FILE = filename_for(segment_runner.EDGE_SOURCETYPE)
 
 

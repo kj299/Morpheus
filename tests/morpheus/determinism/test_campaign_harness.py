@@ -40,6 +40,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import campaign_pipeline as cp_  # noqa: E402
 import golden  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 SAVEDSEARCHES = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "..",
                              "..",
