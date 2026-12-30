@@ -66,6 +66,10 @@ set(MORPHEUS_UTILS_RAPIDS_VERSION ${MORPHEUS_RAPIDS_VERSION} CACHE STRING "" FOR
 # Load morpheus utils and update CMake paths
 include(morpheus_utils/load)
 
+# Downloaded here, with retries, since the package manager would try once and not notice a failure
+include(environment/fetch)
+morpheus_fetch_rapids_cmake(${MORPHEUS_RAPIDS_VERSION})
+
 morpheus_utils_initialize_package_manager()
 
 # Initialize CUDA

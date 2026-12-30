@@ -188,6 +188,7 @@ UNMARKED=(
     tests/morpheus/utils/test_bitemporal.py
     tests/morpheus/utils/test_bucket_peak.py
     tests/morpheus/utils/test_cipher_strength.py
+    tests/morpheus/utils/test_cmake_fetch.py
     tests/morpheus/utils/test_collector_schemas.py
     tests/morpheus/utils/test_community_id.py
     tests/morpheus/utils/test_copyright_headers.py
