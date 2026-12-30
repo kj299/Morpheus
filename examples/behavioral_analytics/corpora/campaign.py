@@ -563,6 +563,17 @@ SITE_LOCATIONS = {HQ: (51.5074, -0.1278), EDINBURGH: (55.9533, -3.1883)}
 """The estate's own record of where its sites are, which a deployment supplies as it supplies the directory."""
 
 MANAGEMENT_PREFIXES = ("10.99.0.0/24", )
+ESTATE_NETWORKS = [{
+    "cidr": "10.20.0.0/16", "zone": "campus"
+}, {
+    "cidr": "10.30.0.0/16", "zone": "desks"
+}, {
+    "cidr": "10.99.0.0/24", "zone": "management"
+}, {
+    "cidr": "10.0.0.0/8"
+}]
+"""The estate's networks: the campus and the desks of its two sites, the management network, and the servers' ranges,
+which this corpus gives no names."""
 """The estate's management network, where its switches', routers' and controllers' own interfaces live. A
 deployment supplies it as it supplies the directory, and records it against VLAN 99 in `vlan_designations`."""
 
@@ -971,5 +982,6 @@ def context() -> EstateContext:
                              "saas_asset": saas_pipeline.build_stores()[1],
                              "site_locations": SITE_LOCATIONS,
                              "management_prefixes": MANAGEMENT_PREFIXES,
+                             "estate_networks": ESTATE_NETWORKS,
                              "session_end_ns": at(LAST_DAY + 1),
                          })

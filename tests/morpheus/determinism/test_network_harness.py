@@ -50,6 +50,8 @@ BEACONING = "R-B-L3-002 - Beaconing"
 FAN_IN = "R-B-L3-006 - Fan-in onto a workstation"
 UPLOAD = "R-B-L3-007 - First-contact upload"
 SWEEP = "R-D-L3-008 - Port sweep"
+ADMINISTRATION_PORTS = (22, 23, 135, 139, 445, 1433, 3389, 5900, 5985, 5986)
+"""R-B-L3-010's ports. The Splunk package's test reads them from the stanza."""
 
 BEACON_CV_THRESHOLD = compared(BEACONING, "flow_interval_cv", "<")
 """R-B-L3-002's own figure, read from its stanza so these tests evaluate the rule rather than something near it.
@@ -138,7 +140,22 @@ def first_contact_upload(frame: pd.DataFrame) -> pd.DataFrame:
 
 def port_sweep(frame: pd.DataFrame) -> pd.DataFrame:
     """R-D-L3-008's predicate."""
-    return frame[(frame["dst_ports_per_src"] >= SWEEP_PORTS_THRESHOLD) & golden.flags(frame, "dst_is_private")]
+    return frame[(frame["dst_ports_per_src"] >= SWEEP_PORTS_THRESHOLD) & golden.flags(frame, "dst_is_estate")]
+
+
+def first_administration(frame: pd.DataFrame) -> pd.DataFrame:
+    """R-B-L3-010's predicate."""
+    return frame[(frame["direction_basis"] == "estate_networks").fillna(False)
+                 & (frame["traffic_direction"] == "east_west").fillna(False) & golden.flags(frame, "crosses_zones")
+                 & golden.flags(frame, "dst_service_first_seen") & golden.flags(frame, "dsts_per_src_baseline_mature")
+                 & frame["dst_port"].isin(ADMINISTRATION_PORTS)]
+
+
+def answered_inbound(frame: pd.DataFrame) -> pd.DataFrame:
+    """R-D-L3-011's predicate."""
+    return frame[(frame["traffic_direction"] == "north_south_in").fillna(False)
+                 & (frame["dst_ctx_device_role"] == "workstation").fillna(False)
+                 & (frame["bytes_in"] > 0).fillna(False)]
 
 
 # --- Check 1: the corpus is fixed and shaped like a flow exporter ----------------------------------------------
@@ -368,6 +385,8 @@ def test_the_history_is_quiet(result: pd.DataFrame):
     assert len(fan_in_onto_a_workstation(history)) == 0
     assert len(first_contact_upload(history)) == 0
     assert len(port_sweep(history)) == 0
+    assert len(first_administration(history)) == 0
+    assert len(answered_inbound(history)) == 0
     assert not golden.flags(history, "dst_is_reserved").any()
     assert not golden.flags(history, "ip_ttl_shifted").any()
 
@@ -457,6 +476,100 @@ def test_a_port_sweep_inside_the_estate_and_media_outside_it(result: pd.DataFram
     fired = port_sweep(result)
     assert set(fired["src_ip"]) == {np_.SWEEPER}
     assert fired["dst_ports_per_src"].max() == np_.SWEEP_PORTS
+
+
+# --- Which way it runs, and how often it was reported ---------------------------------------------------------
+
+
+@pytest.mark.cpu_mode
+def test_the_first_administration_across_zones_and_each_ordinary_way_of_doing_the_same(result: pd.DataFrame):
+    # R-B-L3-010. The mover opens remote desktop to three servers and the service is new once, so the first is the
+    # finding. Each control differs from it in one condition, asserted on the control rather than by its silence.
+    fired = first_administration(result)
+
+    assert list(zip(fired["src_ip"], fired["dst_ip"], fired["dst_port"])) == [(np_.MOVER, np_.MOVER_TARGETS[0], 3389)]
+    assert set(fired["src_zone"]) == {"workstations"} and set(fired["dst_zone"]) == {"servers"}
+
+    mover = _scored(_for(result, np_.MOVER))
+    port = mover[mover["dst_port"] == 8443]
+    neighbour = mover[mover["dst_ip"] == "10.0.0.151"]
+    assert golden.flags(port, "dst_service_first_seen").all() and golden.flags(port, "crosses_zones").all()
+    assert golden.flags(neighbour,
+                        "dst_service_first_seen").all() and not golden.flags(neighbour, "crosses_zones").any()
+
+    administrator = _scored(_for(result, np_.ADMINISTRATOR))
+    assert len(administrator) > 0 and golden.flags(administrator, "crosses_zones").all()
+    assert not golden.flags(administrator, "dst_service_first_seen").any()
+
+    laptop = _for(result, np_.NEW_LAPTOP)
+    laptop = laptop[laptop["dst_port"] == 3389]
+    assert golden.flags(laptop, "dst_service_first_seen").all()
+    assert not golden.flags(laptop, "dsts_per_src_baseline_mature").any()
+
+
+@pytest.mark.cpu_mode
+def test_an_answered_connection_from_outside_and_the_two_that_are_not_findings(result: pd.DataFrame):
+    # R-D-L3-011: the attempt nothing answered is the internet's background, and the server is there to be reached.
+    inbound = result[(result["traffic_direction"] == "north_south_in").fillna(False)]
+
+    assert set(inbound["dst_ip"]) == {np_.EXPOSED_WORKSTATION, np_.UNANSWERED_WORKSTATION, np_.APP_SERVER}
+    assert set(inbound["src_ip"]) == {np_.OUTSIDE_CALLER}
+
+    fired = answered_inbound(result)
+    assert list(fired["dst_ip"]) == [np_.EXPOSED_WORKSTATION]
+
+
+@pytest.mark.cpu_mode
+def test_a_flow_two_routers_report_is_counted_once(result: pd.DataFrame):
+    # The beacon inside the estate reaches the collector twice, twenty milliseconds apart. Counted twice its intervals
+    # alternate between nothing and five minutes, a coefficient of variation near one, and R-B-L3-002 never sees it.
+    beacon = _for(result, np_.INTERNAL_BEACONER)
+    repeats = golden.flags(beacon, "flow_duplicate")
+
+    assert repeats.sum() == len(beacon) / 2 == np_.CORPUS_SECONDS // np_.BEACON_PERIOD_SECONDS
+    assert set(beacon[repeats]["exporter_id"]) == {np_.DATACENTRE_EXPORTER}
+
+    mature = beacon[golden.flags(beacon, "flow_regularity_mature")]
+    assert len(mature) > 0 and (mature["flow_interval_cv"] < BEACON_CV_THRESHOLD).all()
+
+    # Every record is on the row it arrived as: marked, not dropped.
+    assert beacon["event_uid"].is_unique and beacon["community_id"].notna().all()
+
+
+@pytest.mark.cpu_mode
+def test_a_servers_answers_are_not_places_it_went(result: pd.DataFrame):
+    # Sixty clients' queries, each direction a record of its own, half of them with the answer listed first.
+    resolver = _scored(_for(result, np_.ONE_WAY_RESOLVER))
+    queries = _scored(_to(result, np_.ONE_WAY_RESOLVER))
+
+    assert len(resolver) == len(queries) == np_.ONE_WAY_CLIENTS_TODAY > FAN_OUT_FLOOR
+    assert set(resolver["flow_role"]) == {"responder"} and set(queries["flow_role"]) == {"initiator"}
+    assert resolver["dsts_per_src"].isna().all()
+    assert queries["srcs_per_dst"].max() == np_.ONE_WAY_CLIENTS_TODAY
+    # An answer to a client in another zone is that client's connection, and runs the way the client's query did.
+    assert set(resolver["traffic_direction"]) == {"east_west"}
+
+
+@pytest.mark.cpu_mode
+def test_a_translated_flow_names_the_connection_beyond_the_firewall(result: pd.DataFrame):
+    from morpheus.utils.community_id import community_id  # pylint: disable=import-outside-toplevel
+
+    flows = _for(result, np_.TRANSLATED)
+    beyond = flows[flows["community_id_translated"].notna()]
+
+    assert len(flows) == 2 and list(beyond["exporter_id"]) == [np_.FIREWALL_EXPORTER]
+    assert beyond["community_id_translated"].iloc[0] == \
+        community_id(np_.PUBLIC_ADDRESS, np_.TRANSLATED_SERVER, 6, np_.PUBLIC_PORT, 443)
+    assert set(result["community_id_translated"].dropna()) == set(beyond["community_id_translated"])
+
+
+@pytest.mark.cpu_mode
+def test_an_ipv6_conversation_inside_the_estate_is_inside_it(result: pd.DataFrame):
+    # Globally routable on both ends, which the private ranges call two strangers.
+    flows = _for(result, np_.V6_CLIENT)
+
+    assert len(flows) == 3 and not golden.flags(flows, "dst_is_private").any()
+    assert set(flows["traffic_direction"]) == {"east_west"} and golden.flags(flows, "crosses_zones").all()
 
 
 @pytest.mark.cpu_mode

@@ -577,22 +577,30 @@ def _holds_the_quarantine_row(corpus: str, run: dict):
 
 @pytest.mark.slow
 @pytest.mark.cpu_mode
-def test_a_routers_clock_moves_only_the_fan_out_trajectory(experiment):
+def test_a_routers_clock_moves_a_beacon_two_routers_report_and_the_fan_out_trajectory(experiment):
     # The exporter axis: each router stamps its own flows, and the collector's reported offset says nothing about
-    # it. The eight layer 3 rules were unmeasured while the corpus named no exporter; on three router clocks seven
-    # hold to a minute, and R-P-L3-005 -- a rise across three five-minute bins, the narrowest window any layer 3 rule
-    # reads -- loses one of the scanner's twenty at thirty seconds and gains nothing.
+    # it. Eight of the ten layer 3 rules hold to a minute on five router clocks. R-B-L3-002 loses the beacon that two
+    # routers report once their clocks are more than TC3StitchStage's two seconds apart, a quarter of the spread, because
+    # each flow is then counted twice. R-P-L3-005 -- a rise across three five-minute bins, the narrowest window any
+    # layer 3 rule reads -- loses one of the scanner's rises at a minute. Neither gains anything.
     import network_pipeline as np_  # pylint: disable=import-outside-toplevel
 
     report = experiment.sweep("network, exporter clocks",
                               np_,
                               experiment.rules.layer_3_decisions,
                               columns="exporter_id",
-                              magnitudes=(10 * experiment.SECOND_NS, 30 * experiment.SECOND_NS))
-    (held, moved) = report["runs"]
+                              magnitudes=(7 * experiment.SECOND_NS,
+                                          10 * experiment.SECOND_NS,
+                                          60 * experiment.SECOND_NS))
+    (held, apart, moved) = report["runs"]
 
-    assert len(report["clocks"]) == 3
+    assert len(report["clocks"]) == 5
     assert held["rules_changed"] == []
-    assert moved["rules_changed"] == ["R-P-L3-005"]
-    assert moved["rules"]["R-P-L3-005"]["newly_flagged"] == []
+    assert apart["rules_changed"] == ["R-B-L3-002"]
+    assert moved["rules_changed"] == ["R-B-L3-002", "R-P-L3-005"]
+
+    for run in (apart, moved):
+        assert all(entry["newly_flagged"] == [] for entry in run["rules"].values())
+        assert run["rules"]["R-B-L3-002"]["no_longer_flagged"] == ["10.0.0.170:10.0.1.171"]
+
     assert len(moved["rules"]["R-P-L3-005"]["no_longer_flagged"]) == 1

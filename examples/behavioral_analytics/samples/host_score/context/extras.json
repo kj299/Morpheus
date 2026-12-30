@@ -1,0 +1,12 @@
+{
+  "estate_networks": [
+    {
+      "cidr": "10.0.0.0/24",
+      "zone": "servers"
+    },
+    {
+      "cidr": "10.0.0.0/16",
+      "zone": "workstations"
+    }
+  ]
+}

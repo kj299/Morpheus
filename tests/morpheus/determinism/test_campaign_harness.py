@@ -300,7 +300,7 @@ def test_the_connection_search_joins_on_community_id_and_wants_all_three_layers(
     stanza = splunk_conf.read(SAVEDSEARCHES)["Connection evidence - layers 3, 4 and 6"]
     search = stanza["search"]
 
-    assert "BY community_id" in search
+    assert "BY tenant_id community_id" in search
     assert "where layers = 3" in search
     # A report: it writes nothing to the risk index.
     assert "| collect" not in search
@@ -782,9 +782,17 @@ def test_the_breach_connection_is_carried_from_layer_3_to_layer_6_on_its_communi
 
     # The other breaches were seen at layers 3 and 4 only: one edge each, and none reaching layer 6.
     others = carried[carried["community_id"] != community]
+    breaches = others[others["child_osi_layer"] == 4]
 
-    assert len(others) == len(cp_.EXFILTRATORS) - 1
-    assert set(zip(others["parent_osi_layer"], others["child_osi_layer"])) == {(3, 4)}
+    assert len(breaches) == len(cp_.EXFILTRATORS) - 1
+    assert set(breaches["parent_osi_layer"]) == {3}
+
+    # REGRESSION: one handshake was inspected two minutes before its flow was reported, and was joined to nothing.
+    [early] = others[others["child_osi_layer"] != 4].to_dict("records")
+    flow = result[result["event_uid"] == early["parent_event_uid"]].iloc[0]
+
+    assert (early["parent_osi_layer"], early["child_osi_layer"]) == (3, 6)
+    assert early["event_time"] < flow["event_time"]
 
 
 @pytest.mark.cpu_mode

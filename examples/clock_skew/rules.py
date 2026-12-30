@@ -296,11 +296,14 @@ def layer_2_decisions(result: pd.DataFrame, single_host_ports: set) -> dict:
 
 FANOUT = "R-B-L3-001 - Fan-out expansion"
 BEACON = "R-B-L3-002 - Beaconing"
+RESERVED = "R-D-L3-003 - Reserved-range egress"
 TTL = "R-B-L3-004 - TTL fingerprint shift"
 SUMMARY = "Behavior summary - per-layer scores"
 FAN_IN = "R-B-L3-006 - Fan-in onto a workstation"
 UPLOAD = "R-B-L3-007 - First-contact upload"
 SWEEP = "R-D-L3-008 - Port sweep"
+ADMINISTRATION = "R-B-L3-010 - First administration across zones"
+INBOUND = "R-D-L3-011 - Answered inbound connection to a workstation"
 FANOUT_DESTINATIONS = threshold(FANOUT, r"dsts_per_src\s*>\s*([\d.]+)")
 FANOUT_STEP = threshold(FANOUT, r"dsts_per_src_step\s*>\s*([\d.]+)")
 FANOUT_INTERNAL_RATIO = threshold(FANOUT, r"internal_dst_ratio\s*>\s*([\d.]+)")
@@ -373,11 +376,25 @@ requires(FAN_IN, r"srcs_per_dst_baseline_mature=true")
 requires(FAN_IN, r"dst_ctx_device_role=workstation")
 requires(UPLOAD, r"dst_asn_first_seen=true")
 requires(UPLOAD, r"byte_asymmetry_baseline_mature=true")
-requires(SWEEP, r"dst_is_private=true")
+requires(SWEEP, r"dst_is_estate=true")
+requires(RESERVED, r"flow_duplicate=false")
+requires(TTL, r"BY src_ip exporter_id")
+ADMINISTRATION_PORTS = frozenset(
+    int(port) for port in re.search(r"dst_port IN \(([\d, ]+)\)", stanza(ADMINISTRATION)["search"]).group(1).split(","))
+
+for literal in (r"direction_basis=estate_networks",
+                r"traffic_direction=east_west",
+                r"crosses_zones=true",
+                r"dst_service_first_seen=true",
+                r"dsts_per_src_baseline_mature=true"):
+    requires(ADMINISTRATION, literal)
+
+for literal in (r"traffic_direction=north_south_in", r"dst_ctx_device_role=workstation", r"bytes_in>0"):
+    requires(INBOUND, literal)
 
 
 def layer_3_decisions(result: pd.DataFrame) -> dict:
-    """The eight layer 3 rules."""
+    """The ten layer 3 rules."""
     flows = rows(result, "tc3")
     fanning = flows[true(flows, "dsts_per_src_baseline_mature")
                     & (number(flows, "dsts_per_src_step") > FANOUT_STEP)
@@ -391,11 +408,19 @@ def layer_3_decisions(result: pd.DataFrame) -> dict:
     uploading = flows[true(flows, "dst_asn_first_seen") & true(flows, "byte_asymmetry_baseline_mature")
                       & (number(flows, "byte_asymmetry_step") > UPLOAD_STEP)
                       & (number(flows, "byte_asymmetry") >= UPLOAD_ASYMMETRY)]
-    sweeping = flows[(number(flows, "dst_ports_per_src") >= SWEEP_PORTS) & true(flows, "dst_is_private")]
+    sweeping = flows[(number(flows, "dst_ports_per_src") >= SWEEP_PORTS) & true(flows, "dst_is_estate")]
+    administering = flows[(flows["direction_basis"] == "estate_networks").fillna(False)
+                          & (flows["traffic_direction"] == "east_west").fillna(False) & true(flows, "crosses_zones")
+                          & true(flows, "dst_service_first_seen") & true(flows, "dsts_per_src_baseline_mature")
+                          & number(flows, "dst_port").isin(ADMINISTRATION_PORTS)]
+    answered = flows[(flows["traffic_direction"] == "north_south_in").fillna(False)
+                     & (flows["dst_ctx_device_role"] == "workstation").fillna(False) & (number(flows, "bytes_in") > 0)]
     beaconing = flows[true(flows, "flow_regularity_mature") & (number(flows, "flow_interval_cv") < BEACON_INTERVAL_CV)
                       & (number(flows, "flow_size_cv") < BEACON_SIZE_CV)]
-    reserved = flows[true(flows, "dst_is_reserved") | true(flows, "dst_is_multicast")]
-    shifted = flows[true(flows, "ip_ttl_shifted") & true(flows, "ip_ttl_mature")].groupby("src_ip").size()
+    reserved = flows[(true(flows, "dst_is_reserved") | true(flows, "dst_is_multicast"))
+                     & false(flows, "flow_duplicate")]
+    shifted = flows[true(flows, "ip_ttl_shifted") & true(flows, "ip_ttl_mature")]
+    shifted = shifted.groupby([shifted["src_ip"], shifted["exporter_id"].fillna("unknown")]).size()
 
     return {
         "R-B-L3-001": keys(fanning, ["src_ip"]),
@@ -403,11 +428,13 @@ def layer_3_decisions(result: pd.DataFrame) -> dict:
         # One notable per flow: the search ends in `table`. event_uid comes from the collector sequence, not the clock.
         "R-D-L3-003": keys(reserved, ["src_ip", "dst_ip", "dst_port", "event_uid"]),
         "R-B-L3-004": {(str(source), )
-                       for (source, count) in shifted.items() if count >= TTL_SHIFTED_FLOWS},
+                       for ((source, _), count) in shifted.items() if count >= TTL_SHIFTED_FLOWS},
         "R-P-L3-005": _fan_out_trajectory(flows),
         "R-B-L3-006": keys(reached, ["dst_ip"]),
         "R-B-L3-007": keys(uploading, ["src_ip", "bgp_as_dst"]),
         "R-D-L3-008": keys(sweeping, ["src_ip"]),
+        "R-B-L3-010": keys(administering, ["src_ip", "dst_zone", "protocol", "dst_port"]),
+        "R-D-L3-011": keys(answered, ["dst_ip", "dst_port"]),
     }
 
 

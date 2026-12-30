@@ -1325,7 +1325,10 @@ def test_the_reserved_range_egress_returns_exactly_what_is_written(expected: dic
     # stage that stopped writing the two flags would leave the base clause matching nothing, which reads as a
     # clean corpus.
     flows = _events_of("morpheus_score_l3.jsonlines")
-    egress = [event for event in flows if event.get("dst_is_reserved") is True or event.get("dst_is_multicast") is True]
+    egress = [
+        event for event in flows if event.get("flow_duplicate") is False and (
+            event.get("dst_is_reserved") is True or event.get("dst_is_multicast") is True)
+    ]
     ordinary = [
         event for event in flows if event.get("dst_is_reserved") is False and event.get("dst_is_multicast") is False
     ]
@@ -1341,8 +1344,8 @@ def test_the_reserved_range_egress_returns_exactly_what_is_written(expected: dic
 
 
 def test_the_ttl_shift_returns_exactly_what_is_written(expected: dict):
-    # R-B-L3-004's `stats ... BY src_ip` over the shifted, mature rows, then its `where` on the aggregate, with the
-    # floor read from the stanza. The aggregate is what makes it a statement about a distribution: a source whose
+    # R-B-L3-004's `stats ... BY src_ip exporter_id` over the shifted, mature rows, the largest exporter's count per
+    # source, then its `where` on the aggregate, with the floor read from the stanza. The aggregate is what makes it a statement about a distribution: a source whose
     # TTL moved on fewer flows than the floor is in the data and is not reported.
     shifted: dict = collections.defaultdict(list)
 
@@ -1350,14 +1353,17 @@ def test_the_ttl_shift_returns_exactly_what_is_written(expected: dict):
         if (event.get("ip_ttl_shifted") is True and event.get("ip_ttl_mature") is True):
             shifted[event["src_ip"]].append(event)
 
-    sources = {src_ip: rows for (src_ip, rows) in shifted.items() if len(rows) >= TTL_SHIFTED_FLOWS}
+    def largest(rows: list) -> int:
+        return max(collections.Counter(row.get("exporter_id") or "unknown" for row in rows).values())
+
+    sources = {src_ip: rows for (src_ip, rows) in shifted.items() if largest(rows) >= TTL_SHIFTED_FLOWS}
     entry = expected["searches"][TTL_SHIFT]
 
     assert entry["contributing_rows"] == sum(len(rows) for rows in sources.values())
     assert entry["expected_rows"] == len(sources)
     assert entry["key_values"] == [{
         "src_ip": src_ip,
-        "shifted_flows": len(rows),
+        "shifted_flows": largest(rows),
         "shifts": sorted({row["ip_ttl_shift"]
                           for row in rows}),
         "established_ttl": max(row["ip_ttl_established"] for row in rows),
@@ -1403,7 +1409,7 @@ def test_the_layer_3_host_baseline_detections_return_exactly_what_is_written(exp
     ]
     sweep = [
         event for event in flows
-        if number(event, "dst_ports_per_src") >= sweep_ports and event.get("dst_is_private") is True
+        if number(event, "dst_ports_per_src") >= sweep_ports and event.get("dst_is_estate") is True
     ]
 
     for (name, rows, keys) in (("R-B-L3-001 - Fan-out expansion", fan_out,
@@ -1418,18 +1424,53 @@ def test_the_layer_3_host_baseline_detections_return_exactly_what_is_written(exp
         assert [list(group) for group in grouped] == entry["key_values"], name
 
 
+def test_the_direction_detections_return_exactly_what_is_written(expected: dict):
+    # R-B-L3-010 and R-D-L3-011, over every flow the app is fed. The campaign's flows are in this file too, and carry
+    # a direction and zones like any other; they have no fortnight behind them, so the first of the two reads none.
+    flows = _events_of("morpheus_score_l3.jsonlines")
+    ports = {
+        int(port)
+        for port in re.search(r"dst_port IN \(([\d, ]+)\)", _search(
+            "R-B-L3-010 - First administration across zones")).group(1).split(",")
+    }
+
+    administration = [
+        event for event in flows
+        if event.get("direction_basis") == "estate_networks" and event.get("traffic_direction") == "east_west"
+        and event.get("crosses_zones") is True and event.get("dst_service_first_seen") is True
+        and event.get("dsts_per_src_baseline_mature") is True and event.get("dst_port") in ports
+    ]
+    inbound = [
+        event for event in flows if event.get("traffic_direction") == "north_south_in"
+        and event.get("dst_ctx_device_role") == "workstation" and (event.get("bytes_in") or 0) > 0
+    ]
+
+    for (name, rows, keys) in (("R-B-L3-010 - First administration across zones",
+                                administration, ("src_ip", "dst_zone", "protocol", "dst_port")),
+                               ("R-D-L3-011 - Answered inbound connection to a workstation",
+                                inbound, ("dst_ip", "dst_port"))):
+        entry = expected["searches"][name]
+        grouped = sorted({tuple(event[key] for key in keys) for event in rows})
+
+        assert entry["contributing_rows"] == len(rows), name
+        assert entry["expected_rows"] == len(grouped), name
+        assert [list(group) for group in grouped] == entry["key_values"], name
+
+    assert {event["direction_basis"] for event in flows} == {"estate_networks"}, "a corpus runs on the private-range guess"
+
+
 def test_the_connection_evidence_report_returns_exactly_what_is_written(expected: dict):
-    # Every scored record on layers 3, 4 and 6 that carries a Community ID, grouped on it, kept where all three
-    # layers saw the connection.
+    # Every scored record on layers 3, 4 and 6 that carries a Community ID, grouped on it within its tenant, kept where
+    # all three layers saw the connection.
     layers: dict = collections.defaultdict(set)
 
     for sourcetype_file in ("morpheus_score_l3.jsonlines", "morpheus_score_l4.jsonlines",
                             "morpheus_score_l6.jsonlines"):
         for event in _events_of(sourcetype_file):
             if (event.get("community_id")):
-                layers[event["community_id"]].add(event["osi_layer"])
+                layers[(event["tenant_id"], event["community_id"])].add(event["osi_layer"])
 
-    joined = sorted(community_id for (community_id, seen) in layers.items() if len(seen) == 3)
+    joined = sorted(community_id for ((_, community_id), seen) in layers.items() if len(seen) == 3)
     entry = expected["searches"]["Connection evidence - layers 3, 4 and 6"]
 
     assert entry["expected_rows"] == len(joined)
@@ -2032,7 +2073,7 @@ def test_the_documents_quote_the_risk_records_the_detections_write(expected: dic
         assert f"holds exactly those rows -- {total} --" in " ".join(handle.read().split())
 
     with open(guide, encoding="utf-8") as handle:
-        assert f"holds {total} risk records for the {total} rows the detections returned" in " ".join(
+        assert f"hold {total} risk records for the {total} rows the detections are expected to return" in " ".join(
             handle.read().split())
 
 
