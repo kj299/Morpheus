@@ -41,7 +41,7 @@ needs_cmake = pytest.mark.skipif(CMAKE is None, reason="needs cmake, which the r
 
 @pytest.fixture(name="server")
 def server_fixture():
-    """A server that answers each request with the next of `answers`, `(status, body)`, and the last one from then on."""
+    """A server that answers each request with the next of `answers`, `(status, body)`, and then with the last."""
 
     class Handler(http.server.BaseHTTPRequestHandler):
 
