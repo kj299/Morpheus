@@ -333,8 +333,8 @@ the identity context reads and holds Part 2's sentence to the rest. Two hold
 2026-10-24 under the repository audit's rulings D1 and D5, and G48 was narrowed the day after under D2. G90, the ninetieth gap the critic added, now has a row, closed by step 16's first part.
 The Check column carries both verdicts, the readers' of 2026-10-03 and this one; the paragraphs above it
 are left as the readers wrote them. The gaps the plan's own status paragraphs name as closed (steps 10 to
-13 name twenty-six) agree with this re-check, and the forty-eight rows whose issue is closed on GitHub are
-all among the closed.
+13 name twenty-six) agree with this re-check, and the forty-eight rows whose issue was closed on GitHub by
+2026-10-22 are all among the closed.
 
 Two gaps the readers raised were kept and marked out of scope rather than closed: cloud control-plane
 and Kubernetes audit (G56), which the design never claimed, and a graph store (G08), which the design

@@ -569,6 +569,35 @@ def test_the_model_rules_return_exactly_what_is_written(expected: dict, sessions
         assert "model_fallback_used=false" in _search(name), name
 
 
+def test_guide_11_quotes_the_app_it_describes():
+    """
+    The guide's `transforms.conf` listing had lost `_key` and `binding_uid` from the app's, and a lookup without
+    `_key` cannot be updated in place. Its count of the detections reading estate context took in four that name a
+    `ctx_` column in a comment only.
+    """
+    guide = os.path.join(REPO_ROOT,
+                         "docs",
+                         "source",
+                         "developer_guide",
+                         "guides",
+                         "11_predictive_behavioral_analytics_osi.md")
+
+    with open(guide, encoding="utf-8") as handle:
+        text = handle.read()
+
+    transforms = splunk_conf.read(os.path.join(os.path.dirname(SAVEDSEARCHES), "transforms.conf"))
+    (listing, ) = re.findall(r"```ini\n# transforms\.conf\n(.*?)```", text, re.DOTALL)
+    quoted = dict(re.findall(r"^\[(\w+)\]\n(?:\w.*\n)*?fields_list\s*=\s*(.+)$", listing, re.MULTILINE))
+
+    assert sorted(quoted) == ["binding_l1", "binding_l1_history", "binding_l2_l3"]
+    assert quoted == {name: transforms[name]["fields_list"] for name in quoted}
+
+    (stated, ) = re.findall(r"and ([\w-]+) detections name a `ctx_` column now", text)
+    reading = [name for (name, search) in splunk_conf.searches(SAVEDSEARCHES).items() if "ctx_" in search]
+
+    assert from_words(stated) == len(reading), reading
+
+
 def test_the_predictive_rules_write_the_watchlist_the_bulk_rule_reads(expected: dict):
     # The watchlist is a KV Store lookup, so what this package can check is the contract around it: both
     # predictive searches write the lookup the app defines, keyed so a re-run overwrites, and the bulk-access

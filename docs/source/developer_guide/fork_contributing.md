@@ -25,7 +25,7 @@ documentation. For upstream Morpheus's contribution process, building from sourc
 ## Before you start
 
 Set up the CPU environment as [Getting Started with This Fork on a CPU](../fork_getting_started.md) describes. You
-do not need a GPU, or a compiler unless you change the C++ core (see [C++](#c)): the fork adds only Python.
+do not need a GPU, or a compiler unless you change the C++ core (see [C++](#c)): apart from how the C++ build downloads its CMake files, the fork adds only Python.
 
 Remember the overlay. The tests import the installed package, not the repository's sources, so after every edit
 under `python/morpheus/morpheus` run:

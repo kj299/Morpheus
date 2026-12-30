@@ -16,9 +16,10 @@ limitations under the License.
 -->
 
 # Examples
-Each example runs on the CPU from a clone, with the environment described in
-[Getting Started with This Fork on a CPU](./fork_getting_started.md). Only the simple Python stage reads a file
-stored in Git LFS; fetch it first with `./scripts/fetch_data.py fetch examples`.
+Most examples run on the CPU from a clone, with the environment described in
+[Getting Started with This Fork on a CPU](./fork_getting_started.md). The exceptions, and the files three of them read
+from Git LFS, are listed in the
+[examples' own README](https://github.com/kj299/Morpheus/blob/main/examples/README.md).
 
 * [Behavioral analytics segment runners](https://github.com/kj299/Morpheus/blob/main/examples/behavioral_analytics/README.md) - One runner per segment, from collector files to the records a SIEM receives
 * [Splunk Lineage App for Morpheus Behavioral Analytics](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/README.md) - The installable Splunk app that implements the SIEM half of the design

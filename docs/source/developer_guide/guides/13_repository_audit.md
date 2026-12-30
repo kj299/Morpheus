@@ -80,7 +80,8 @@ together.
 ## Result
 
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
-verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. The files marked for
+verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. Its `bytes` column is the
+size when the row was last written, not today's. The files marked for
 removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,179 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
@@ -614,7 +615,8 @@ that replaces it. Each item says how to know it is done.
     the same rows for every search.
 13. **Compose `EdgeEmitStage` and `PipelineHealthStage` in a runner.** Both are built and tested, and no runner used
     them when this was written. Done when a segment runner emits both streams. *Built:*
-    `examples/behavioral_analytics/segment_runner.py` composes both, and a run writes `morpheus:health` and edge records.
+    `examples/behavioral_analytics/segment_runner.py` composes both. A run writes `morpheus:health`, and
+    edge records for a segment that names its hops, which none of the shipped ones does yet.
 14. **Documentation the fork owns.** A contributor guide and a getting-started page for the fork's CPU path, the
     model inventory page, and the docs build, Vale and lint in the fork's CI. Done when a pull request that breaks the
     docs build fails CI. *Built under plan section 4.8c:* `docs/source/fork_getting_started.md` takes a reader

@@ -165,14 +165,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
     pull = commands.add_parser(
         "audit-pull",
-        help="audit the hooks, folder-open tasks, rule files and MCP registrations a pull, merge or checkout "
-        "brought into a checkout, before the folder is opened with an agent")
+        help="audit the hooks, folder-open tasks, rule files and MCP registrations a pull, merge or rebase "
+        "brought into a checkout, before the folder is opened with an agent; after a git checkout, name the "
+        "revision you left with --from, or use --all")
     pull.add_argument("--repo", default=".", help="the checkout (default: the current directory)")
     since = pull.add_mutually_exclusive_group()
-    since.add_argument("--from",
-                       dest="old",
-                       help="the revision before the update (default: where the checkout was before its last pull, "
-                       "merge or rebase; where it has had none, as a fresh clone has not, every such file is read)")
+    since.add_argument(
+        "--from",
+        dest="old",
+        help="the revision before the update (default: where the checkout was before its last pull, "
+        "merge, rebase or reset; where it has had none, as a fresh clone has not, every such file is read)")
     since.add_argument("--all",
                        dest="whole",
                        action="store_true",

@@ -39,8 +39,9 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    refused. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`), an instruction file
    (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a skill's `SKILL.md` are read as text by the same command, and a
    directory is searched for them and for a package folder inside a skill. Audit a skill this way before
-   installing it. After a `git pull`, merge or checkout, `hunt.py audit-pull --repo <checkout> --table` audits
-   only what the update added or changed among these files, read from git before anything opens the folder;
+   installing it. After a `git pull`, merge or rebase, `hunt.py audit-pull --repo <checkout> --table` audits
+   only what the update added or changed among these files, read from git before anything opens the folder. Git
+   keeps no such record of a `git checkout`: after one, pass `--from <the branch or commit you left>`, or `--all`;
    `--install-hooks` makes git run it after every update. Recommend that to the owner; do not install hooks in a
    checkout yourself unless asked. Run `hunt.py audit-pull --repo <clone> --table` on a repository just cloned too,
    before opening it with an agent: nothing has been pulled into it, so every such file is read. In a checkout that

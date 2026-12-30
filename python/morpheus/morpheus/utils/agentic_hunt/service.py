@@ -208,8 +208,8 @@ NO_COMMIT = re.compile(r"0{40}|0{64}")
 
 def before_last_update(repo: str) -> str | None:
     """
-    The commit `repo` was at before its last pull, merge or rebase, or `None` where it has had none, as a fresh
-    clone has not.
+    The commit `repo` was at before its last pull, merge, rebase or reset, or `None` where it has had none, as a
+    fresh clone has not. A `git checkout` leaves no such record.
 
     Read from the file git keeps for it and never by asking git what `ORIG_HEAD` means: where that file is missing,
     git takes a tag or a branch of that name instead, and a clone brings the tags of whoever published it. A tag on
@@ -287,7 +287,7 @@ def audit_update(repo: str,
                  limit: int | None = None,
                  whole: bool = False) -> dict:
     """
-    AAH-008 over the files an update brought into a checkout: what a `git pull`, merge or checkout added or changed
+    AAH-008 over the files an update brought into a checkout: what a `git pull`, merge or rebase added or changed
     among the files an agent or editor acts on as soon as the folder is opened.
 
     A hook, a folder-open task or a rule file that arrives this way was reported only when someone thought to audit
@@ -295,7 +295,8 @@ def audit_update(repo: str,
     before anything opens it. Every such file the update touched is listed, at low where its content reads as
     harmless, so that none arrives unseen.
 
-    Without `old`, the update is the last pull, merge or rebase. A checkout that has had none, such as a fresh clone,
+    Without `old`, the update is the last pull, merge, rebase or reset; to audit what a `git checkout` brought, give
+    the revision it left as `old`. A checkout that has had none, such as a fresh clone,
     has nothing to be compared with, so every such file in it is read, as `whole` asks for in any checkout.
     """
     if (whole and old is not None):
