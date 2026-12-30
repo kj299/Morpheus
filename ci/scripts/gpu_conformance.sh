@@ -111,7 +111,9 @@ TARGETS=(
     tests/morpheus/stages/test_tc0_identity_stage.py
     tests/morpheus/stages/test_tc0_network_stage.py
     tests/morpheus/stages/test_tc3_cardinality_stage.py
+    tests/morpheus/stages/test_tc3_direction_stage.py
     tests/morpheus/stages/test_tc3_reach_stage.py
+    tests/morpheus/stages/test_tc3_stitch_stage.py
     tests/morpheus/stages/test_tc3_ttl_stage.py
     tests/morpheus/stages/test_tc4_abp_score_stage.py
     tests/morpheus/stages/test_tc4_envelope_stage.py
@@ -160,6 +162,7 @@ UNMARKED=(
     tests/morpheus/determinism/test_first_detections.py
     tests/morpheus/determinism/test_host_identity_harness.py
     tests/morpheus/determinism/test_input_contracts.py
+    tests/morpheus/determinism/test_join_connections.py
     tests/morpheus/determinism/test_layer5_model_runner.py
     tests/morpheus/determinism/test_nothing_imports_tests.py
     tests/morpheus/determinism/test_one_definition.py
@@ -191,6 +194,7 @@ UNMARKED=(
     tests/morpheus/utils/test_cmake_fetch.py
     tests/morpheus/utils/test_collector_schemas.py
     tests/morpheus/utils/test_community_id.py
+    tests/morpheus/utils/test_connection_join.py
     tests/morpheus/utils/test_copyright_headers.py
     tests/morpheus/utils/test_counter_delta.py
     tests/morpheus/utils/test_cpp_tests.py
@@ -202,7 +206,9 @@ UNMARKED=(
     tests/morpheus/utils/test_drift_trajectory.py
     tests/morpheus/utils/test_entity_key.py
     tests/morpheus/utils/test_established_value.py
+    tests/morpheus/utils/test_estate_networks.py
     tests/morpheus/utils/test_event_clock.py
+    tests/morpheus/utils/test_flow_stitch.py
     tests/morpheus/utils/test_geo_velocity.py
     tests/morpheus/utils/test_gpu_conformance_report.py
     tests/morpheus/utils/test_gpu_conformance_targets.py
