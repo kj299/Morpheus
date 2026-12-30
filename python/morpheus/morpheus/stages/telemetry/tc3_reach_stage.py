@@ -19,12 +19,17 @@ says what kind, which is what turns a number into a rule. Four hundred destinati
 inside the estate and a busy web browser when they are not, and R-B-L3-001 requires both conditions for exactly
 that reason.
 
+**Inside the estate is the estate's to say.** Given `internal_column`, which `TC3DirectionStage` writes from the
+estate's own list of networks, the internal proportion is taken over that. Without one it falls back to the classifier
+below, with the limits it describes.
+
 **The classification comes from {py:mod}`~morpheus.parsers.ip`, not from a private copy.** It is already in
 Morpheus, it is vectorized over both frame libraries, and it follows Python's `ipaddress` semantics rather than
 an intuition about what looks internal. Those semantics are worth knowing before thresholding on them: loopback
 and the reserved ranges are `is_private`, so "internal" here means "not routable on the public internet" rather
 than "belongs to this estate". An estate whose internal space is a routable allocation it owns will find this
-feature says the opposite of what it means, and should classify against its own prefix list instead.
+feature says the opposite of what it means, and so will one whose hosts talk over IPv6, which the classifier does not
+read at all. Both should classify against their own network list instead.
 
 `dst_is_reserved` and `dst_is_multicast` are kept as their own columns rather than folded into the ratio because
 R-D-L3-003 is a different kind of rule: low volume, high signal, and about a single flow rather than about a
@@ -43,7 +48,20 @@ The destination ASN's novelty is per source and permanent, not windowed --
 {py:mod}`~morpheus.utils.value_novelty` answers "has this source ever reached this network", which is the
 question worth asking about a first contact. A source opens many flows in one timestamp, so flows at one instant
 are measured against the networks it reached before that instant, never against each other, and a burst to a new
-network reads as novel in every flow of it whatever order the collector listed them in.
+network reads as novel in every flow of it whatever order the collector listed them in. A flow that stayed inside
+says something about both histories below: a source that has only ever talked inside has been seen reaching no outside
+network, so its first one is new to it and not the start of its history.
+
+**A service is new to a source once.** `dst_service_first_seen` is the same question asked of what `service_columns`
+name: whether this source has ever used this port, by this protocol, in this part of the estate. A workstation's first
+remote desktop session into the server zone is one row in a year of flows, and no count would show it. A flow to the
+outside, where there are no zones, is likewise part of the history without being a service.
+
+**A repeat can still say something new.** With `role_column`, the network's novelty is read from every record the
+source itself opened, a repeat included. Exporters differ in what they know: an access router that carries no routes
+to the internet reports a flow with no autonomous system, the border router reports it again with one, and which of
+the two is the repeat is a matter of milliseconds. The proportion and the services are still taken once per flow. A
+record of the other end's reply carries no asymmetry, because what a server sent in answer is not what it uploaded.
 
 **A management destination is the estate's to name.** `dst_is_management` is true for a flow to an address inside
 one of `management_prefixes` -- the switches', routers' and controllers' own interfaces, which the estate's
@@ -68,8 +86,10 @@ from morpheus.utils.column_assign import assign_nullable_bool_column
 from morpheus.utils.column_assign import assign_nullable_float_column
 from morpheus.utils.column_assign import assign_nullable_int_column
 from morpheus.utils.column_assign import to_host_list
+from morpheus.utils.entity_key import compose_key
 from morpheus.utils.entity_key import normalize_text
 from morpheus.utils.event_clock import DEFAULT_MAX_SKEW_SECONDS
+from morpheus.utils.flow_stitch import RESPONDER
 from morpheus.utils.ratio_window import DEFAULT_MIN_DENOMINATOR
 from morpheus.utils.ratio_window import NS_PER_SECOND
 from morpheus.utils.ratio_window import RatioWindowTracker
@@ -89,12 +109,16 @@ DST_MULTICAST = "dst_is_multicast"
 BYTE_ASYMMETRY = "byte_asymmetry"
 ASN_FIRST_SEEN = "dst_asn_first_seen"
 DST_MANAGEMENT = "dst_is_management"
+SERVICE_FIRST_SEEN = "dst_service_first_seen"
 
 DEFAULT_ASN_COLUMN = "bgp_as_dst"
 """Where the destination's autonomous system number is expected, as the TC-3 required field list names it."""
 
+_NOWHERE = ""
+"""What a flow that names no network, or no service, leaves in a source's history. No real value is empty."""
 
-@register_stage("tc3-reach", ignore_args=["management_prefixes"])
+
+@register_stage("tc3-reach", ignore_args=["management_prefixes", "service_columns"])
 class TC3ReachStage(CheckpointMixin, TelemetryStage):
     """
     Classify each flow's destination and describe the mix of destinations a source has been reaching.
@@ -130,6 +154,21 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
     management_prefixes : list of str, optional
         The estate's management networks, in CIDR notation: where its network devices' own interfaces live. Given,
         `dst_is_management` says whether each flow's destination is inside one; absent, the column is null.
+    internal_column : str, optional
+        Boolean column saying whether each destination is the estate's, `dst_is_estate` as `TC3DirectionStage` writes
+        it. Given, the internal proportion is taken over it; omitted, over `dst_is_private`, which reads an estate's
+        public ranges and its IPv6 addresses as outside it.
+    service_columns : list of str, optional
+        Columns that together name the service a flow used and where, such as `dst_zone`, `protocol` and `dst_port`.
+        Given, `dst_service_first_seen` says whether the source has never used that service there before.
+    counted_column : str, optional
+        Column saying whether each record is to be counted, `flow_counted` as `TC3StitchStage` writes it. A record it
+        marks false, which repeats another exporter's or is the other end's reply, carries no proportion or novelty,
+        and its destination is still classified. Omitted, every record is counted.
+    role_column : str, optional
+        Column saying which end of its connection each record's source is, `flow_role` as `TC3StitchStage` writes it.
+        Given, a repeat of a flow the source opened still answers whether the network is new to it, and a reply
+        carries no asymmetry. Omitted, `counted_column` alone decides.
     max_clock_skew_seconds : int, default = 604800
         How far ahead of the stream's own progress a row's event time may be before it is refused. The proportion's
         window expires flows on event time, so one flow from an exporter whose clock is wrong by years would empty
@@ -138,7 +177,7 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
         classified, since that reads the address alone. See `morpheus.utils.event_clock`.
     """
 
-    _checkpoint_attributes = ("_ratios", "_novelty", "_clock")
+    _checkpoint_attributes = ("_ratios", "_novelty", "_services", "_clock")
 
     def __init__(self,
                  c: Config,
@@ -153,6 +192,10 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
                  min_denominator: int = DEFAULT_MIN_DENOMINATOR,
                  max_samples: int = 4096,
                  management_prefixes: list[str] = None,
+                 internal_column: str = None,
+                 service_columns: list[str] = None,
+                 counted_column: str = None,
+                 role_column: str = None,
                  max_clock_skew_seconds: int = DEFAULT_MAX_SKEW_SECONDS):
         super().__init__(c, max_clock_skew_seconds=max_clock_skew_seconds)
 
@@ -174,11 +217,16 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
         self._bytes_in_column = bytes_in_column
         self._time_column = time_column
         self._time_unit = time_unit
+        self._internal_column = internal_column
+        self._service_columns = list(service_columns or [])
+        self._counted_column = counted_column
+        self._role_column = role_column
 
         self._ratios = RatioWindowTracker(window_ns=window_seconds * NS_PER_SECOND,
                                           min_denominator=min_denominator,
                                           max_samples=max_samples)
         self._novelty = ValueNoveltyTracker(field_names=[asn_column], simultaneous=True)
+        self._services = ValueNoveltyTracker(field_names=[SERVICE_FIRST_SEEN], simultaneous=True, max_values=256)
 
         self._needed_columns[INTERNAL_RATIO] = TypeId.FLOAT64
         self._needed_columns[INTERNAL_COUNT] = TypeId.INT64
@@ -189,6 +237,7 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
         self._needed_columns[BYTE_ASYMMETRY] = TypeId.FLOAT64
         self._needed_columns[ASN_FIRST_SEEN] = TypeId.BOOL8
         self._needed_columns[DST_MANAGEMENT] = TypeId.BOOL8
+        self._needed_columns[SERVICE_FIRST_SEEN] = TypeId.BOOL8
 
     @property
     def name(self) -> str:
@@ -214,7 +263,13 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
         """The columns this stage reads and cannot run without."""
         del df
 
-        required = [self._src_column, self._dst_column, self._time_column]
+        required = [self._src_column, self._dst_column, self._time_column, *self._service_columns]
+
+        if (self._internal_column is not None):
+            required.append(self._internal_column)
+
+        if (self._role_column is not None):
+            required.append(self._role_column)
 
         return required
 
@@ -237,48 +292,77 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
         in_bytes = (to_host_list(df, self._bytes_in_column) if self._bytes_in_column in df.columns else [None] * rows)
         # Guarded once, before either tracker is shown a time: a refused time becomes `None`, which the rows
         # below already treat as a flow with nothing to measure.
-        (times, refused) = self._guarded_times(df, self._time_column, self._time_unit)
+        (all_times, refused) = self._guarded_times(df, self._time_column, self._time_unit)
+        skipped = self._not_counted(df, self._counted_column)
+        times = [None if skip else time for (time, skip) in zip(all_times, skipped)]
+        roles = [None] * rows if self._role_column is None else to_host_list(df, self._role_column)
+        replies = [normalize_text(role) == RESPONDER for role in roles]
+
+        # The estate's own answer where there is one, otherwise what looks private.
+        internal = (classified[DST_PRIVATE] if self._internal_column is None else self._booleans(
+            to_host_list(df, self._internal_column)))
+        services = [to_host_list(df, name) for name in self._service_columns]
 
         ratios: list = []
         internal_counts: list = []
         ratio_saturated: list = []
         asymmetry: list = []
         asn_novel: list = []
+        service_novel: list = []
 
         for position in range(rows):
             source = normalize_text(sources[position])
             event_time_ns = times[position]
-            private = classified[DST_PRIVATE][position]
+            inside = internal[position]
 
-            if (source is None or event_time_ns is None or private is None):
+            if (source is None or event_time_ns is None or inside is None):
                 ratios.append(None)
                 internal_counts.append(None)
                 ratio_saturated.append(False)
             else:
-                result = self._ratios.observe(source, event_time_ns, bool(private))
+                result = self._ratios.observe(source, event_time_ns, bool(inside))
                 ratios.append(result.ratio)
                 internal_counts.append(result.numerator)
                 ratio_saturated.append(result.saturated)
 
             asn = normalize_text(asns[position])
+            # A repeat of a flow the source opened may be the one that names the network.
+            contact_ns = (all_times[position]
+                          if self._role_column is not None and not replies[position] else event_time_ns)
 
-            if (source is None or event_time_ns is None or asn is None):
+            if (asn is None and inside and source is not None and event_time_ns is not None):
+                # It reached no outside network this time, which is what makes the first one it reaches a new one.
+                self._novelty.observe(source, event_time_ns, {self._asn_column: _NOWHERE})
+
+            if (source is None or contact_ns is None or asn is None):
                 # A flow with no ASN is not a flow to a new network. Reporting novelty here would make a
                 # collector that stopped populating the field look like a host that started roaming.
                 asn_novel.append(None)
             else:
-                seen = self._novelty.observe(source, event_time_ns, {self._asn_column: asn})
+                seen = self._novelty.observe(source, contact_ns, {self._asn_column: asn})
                 # Left as the tracker reports it, nulls and all. A source's very first flow has no answer to
                 # "has it reached this network before", and coercing that to False would say it had.
                 asn_novel.append(seen.first_seen.get(self._asn_column))
 
-            asymmetry.append(self._asymmetry(out_bytes[position], in_bytes[position]))
+            service = compose_key([values[position] for values in services]) if len(services) > 0 else None
+
+            if (source is None or event_time_ns is None or service is None):
+                service_novel.append(None)
+
+                if (len(services) > 0 and inside is False and source is not None and event_time_ns is not None):
+                    self._services.observe(source, event_time_ns, {SERVICE_FIRST_SEEN: _NOWHERE})
+            else:
+                seen = self._services.observe(source, event_time_ns, {SERVICE_FIRST_SEEN: service})
+                service_novel.append(seen.first_seen.get(SERVICE_FIRST_SEEN))
+
+            asymmetry.append(None if replies[position] else self._asymmetry(out_bytes[position], in_bytes[position]))
 
         assign_nullable_float_column(df, INTERNAL_RATIO, ratios)
         assign_nullable_int_column(df, INTERNAL_COUNT, internal_counts)
         df[RATIO_SATURATED] = ratio_saturated
         assign_nullable_float_column(df, BYTE_ASYMMETRY, asymmetry)
         assign_nullable_bool_column(df, ASN_FIRST_SEEN, asn_novel)
+        assign_nullable_bool_column(df, SERVICE_FIRST_SEEN, service_novel)
 
         for (column, values) in classified.items():
             assign_nullable_bool_column(df, column, values)
@@ -310,6 +394,13 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
             return None
 
         return any(address in network for network in self._management)
+
+    @staticmethod
+    def _booleans(values: list) -> list:
+        """A nullable boolean column's values as `True`, `False` or `None`, whatever type holds them."""
+        answers = {"true": True, "1": True, "false": False, "0": False}
+
+        return [answers.get((normalize_text(value) or "").lower()) for value in values]
 
     @staticmethod
     def _asymmetry(out_value: typing.Any, in_value: typing.Any) -> typing.Optional[float]:
