@@ -214,7 +214,19 @@ Being clear about the boundary is the point of writing it down:
   rather than in anything this fork adds. Every stage and utility added by then passed in GPU mode. The suite
   was re-run on 2026-09-06 with the two parity repairs below in place -- **231 passed, 2 failed, 55
   skipped**, the same two upstream failures and nothing else.
-- **On 2026-11-19 every `gpu_mode` variant this fork had passed on a GPU, and so did the C++ core's own
+- **On 2026-12-30 every `gpu_mode` variant this fork had passed on a GPU, and so did everything else the conformance
+  run holds, across all thirteen composed pipelines.** At 22:53 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
+  card (driver 597.34) at commit `dde930e2`: the marked tier **1,031 collected, 1,031 passed**; the tier carrying no
+  mode marker **4,402 collected, 4,401 passed, 1 skipped**; the C++ tier **57 of 57 passed**; and the wider upstream
+  suite **921 passed, 7 skipped**. Nothing failed in any tier, and both pytest tiers reconcile exactly against what
+  pytest collected. It is the first device run to pass since 2026-11-19, so `AgenticHuntStage` (2026-11-25) and the
+  event clock's recovery from an unset first row and from a long silence (2026-12-26) passed on a card for the first
+  time. An earlier run that day, at commit `af6fa71`, ended `failed` and is not committed: every GPU and C++ test
+  passed, and two unmarked tests failed over a folder of build leftovers on that disk, which pull request #185 fixed.
+  `python3 ci/scripts/gpu_verdict.py` lists every commit since the last committed verdict that changed the GPU path;
+  the first of them, pull request #186, was merged after this run's code was fetched and changes the hunts' catalog
+  entries and docstrings, not what any stage computes.
+- **On 2026-11-19 every `gpu_mode` variant the fork then had passed on a GPU, and so did the C++ core's own
   tests, across all thirteen composed pipelines.** At 20:51 UTC, `ci/scripts/gpu_conformance.sh` ran on that
   same card (driver 596.71) at commit `98a46b2a`, the tree of pull request #135: the marked tier **1,018
   collected, 1,018 passed**; the tier carrying no mode marker **3,332 collected, 3,331 passed, 1 skipped**; the
@@ -229,13 +241,6 @@ Being clear about the boundary is the point of writing it down:
   context with a CPU pipeline of their own, which switched Morpheus's process-wide C++ mode off under a
   configuration frozen for the GPU. The CPU tiers could not see that, since CPU mode wants the switch off anyway;
   pull request #135 fixed it, and this run is the tree with the fix.
-- **No run since 2026-11-19 has passed in full, though one came close.** On 2026-12-30 the same script ran at commit
-  `af6fa71` and ended `failed`: all 1,031 `gpu_mode` tests and all 57 C++ tests passed, and two unmarked tests failed
-  because a folder of build leftovers was on that disk, which has nothing to do with a GPU. Pull request #185 fixed the
-  two and records the figures; the run's own artifact is not committed, so it is not a verdict this file can cite. Its
-  tree holds `AgenticHuntStage` (2026-11-25) and the event clock's recovery from an unset first row and from a long
-  silence (2026-12-26), which the run of 2026-11-19 could not cover. `python3 ci/scripts/gpu_verdict.py` lists every commit since the last committed
-  verdict that changed the GPU path.
 - **On 2026-10-09 every `gpu_mode` variant the fork then had passed on a GPU, and so did everything else it
   added, across all twelve composed pipelines it then had.** At 22:17 UTC, `ci/scripts/gpu_conformance.sh`
   ran on that same card (driver 596.71) over tiers that are total: the marked tier **760 collected, 760
