@@ -136,6 +136,85 @@ def test_a_connection_is_remembered_across_batches(config: Config):
 
 
 @pytest.mark.gpu_and_cpu_mode
+def test_a_flow_reported_after_the_handshake_inside_it_is_its_parent(config: Config):
+    # REGRESSION: the exporter's record comes last, in a later batch, and the pair was never written.
+    stage = EdgeEmitStage(config, join_column="community_id")
+    payload = connection()
+    handshake = {name: values[3:4] for (name, values) in payload.items()}
+    flow = {name: values[:1] for (name, values) in payload.items()}
+
+    assert len(emit(config, handshake, stage)) == 0
+
+    edges = emit(config, flow, stage)
+
+    assert list(zip(edges["parent_event_uid"], edges["child_event_uid"])) == [("flow", "handshake")]
+    # The edge is the handshake's, whichever row completed it.
+    assert list(edges["lineage_id"]) == ["l6"] and list(edges["event_time"]) == [13]
+    assert list(edges["parent_osi_layer"]) == [3] and list(edges["child_osi_layer"]) == [6]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_tuple_used_again_after_the_idle_bound_is_another_connection(config: Config):
+    payload = {name: values[:1] + values[3:4] for (name, values) in connection().items()}
+    payload["event_time"] = [0, 7200 * 10**9]
+
+    assert len(emit(config, payload, join_column="community_id")) == 0
+    assert len(emit(config, payload, join_column="community_id", max_idle_seconds=7200)) == 1
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_one_private_tuple_in_two_tenants_is_two_connections(config: Config):
+    payload = {name: values[:1] + values[3:4] for (name, values) in connection().items()}
+    payload["tenant_id"] = ["north", "south"]
+
+    assert len(emit(config, payload, join_column="community_id", scope_columns=["tenant_id"])) == 0
+
+    payload["tenant_id"] = ["north", "north"]
+    assert len(emit(config, payload, join_column="community_id", scope_columns=["tenant_id"])) == 1
+
+    # A row that does not say which tenant it is could be either's.
+    payload["tenant_id"] = ["north", None]
+    assert len(emit(config, payload, join_column="community_id", scope_columns=["tenant_id"])) == 0
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_both_sides_of_an_address_translation_are_one_connection(config: Config):
+    payload = {
+        "event_uid": ["packet-inside", "firewall", "handshake-outside"],
+        "osi_layer": [4, 3, 6],
+        "lineage_id": ["l4", "l3", "l6"],
+        "event_time": [2, 1, 3],
+        "community_id": ["1:in", "1:in", "1:out"],
+        "community_id_translated": [None, "1:out", None],
+    }
+
+    edges = emit(config, payload, join_column="community_id", alias_column="community_id_translated")
+
+    assert list(zip(edges["parent_event_uid"], edges["child_event_uid"],
+                    edges["join_method"])) == [("firewall", "packet-inside", "hard:community_id"),
+                                               ("packet-inside", "handshake-outside", "hard:community_id_translated")]
+    # Without the translation, nothing connects the outside to the inside.
+    assert list(emit(config, payload, join_column="community_id")["child_event_uid"]) == ["packet-inside"]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_row_whose_clock_was_refused_does_not_hold_the_tuple(config: Config):
+    # REGRESSION: a flow dated years ahead was the connection's latest, so every later use of the tuple was from before
+    # it and joined nothing.
+    rest = connection()
+    payload = {
+        "event_uid": ["astray", *rest["event_uid"]],
+        "osi_layer": [3, *rest["osi_layer"]],
+        "lineage_id": ["l3", *rest["lineage_id"]],
+        "event_time": [10**19 // 2, *rest["event_time"]],
+        "community_id": ["1:abc", *rest["community_id"]],
+        "clock_refused": [True] + [False] * 5,
+    }
+
+    assert list(emit(config, payload, join_column="community_id")["parent_event_uid"]) == ["flow", "flow", "packet-1"]
+
+
+@pytest.mark.gpu_and_cpu_mode
 def test_an_evicted_connection_misses_an_edge_and_never_makes_a_wrong_one(config: Config):
     stage = EdgeEmitStage(config, join_column="community_id", max_keys=1)
     payload = {
@@ -190,3 +269,12 @@ def test_constructor_rejects_bad_configuration(config: Config):
 
     with pytest.raises(ValueError, match="max_keys"):
         EdgeEmitStage(config, join_column="community_id", max_keys=0)
+
+    with pytest.raises(ValueError, match="max_idle_seconds"):
+        EdgeEmitStage(config, join_column="community_id", max_idle_seconds=0)
+
+    with pytest.raises(ValueError, match="max_translation_seconds"):
+        EdgeEmitStage(config, join_column="community_id", max_translation_seconds=0)
+
+    with pytest.raises(ValueError, match="join_column"):
+        EdgeEmitStage(config, scope_columns=["tenant_id"], **HOPS)

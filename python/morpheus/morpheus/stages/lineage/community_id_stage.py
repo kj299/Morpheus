@@ -30,6 +30,7 @@ from morpheus.pipeline.single_port_stage import SinglePortStage
 from morpheus.utils.column_assign import assign_str_column
 from morpheus.utils.column_assign import to_host_list
 from morpheus.utils.community_id import community_id_series
+from morpheus.utils.entity_key import is_missing
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,10 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
     Set `src_port_column` and `dst_port_column` to `None` for protocols that have no ports. When the port columns are
     configured but null for a given row, that row is hashed without ports, which is correct for protocols outside of
     TCP, UDP, SCTP, ICMP, and ICMPv6 and an error for those within it.
+
+    A device that translates addresses reports a flow's ends before and after, and `translated_prefix` has the stage hash
+    the second tuple too. A sensor on the far side of the device computes the same value from the packets it sees, so the
+    two columns together connect what each side of the translation recorded.
 
     Parameters
     ----------
@@ -74,6 +79,12 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
     raise_on_failure : bool, default = False
         When True a row that cannot be hashed raises, failing the batch. When False the row receives a null value and
         the failure count is logged, so a single malformed record does not discard the batch.
+    translated_prefix : str, optional
+        Prefix of the columns holding each end as it left a translating device: with `nat_`, `nat_src_ip`, `nat_src_port`,
+        `nat_dst_ip` and `nat_dst_port` for those column names. An end with a null was not translated and keeps its
+        original value. Omitted, no translated Community ID is written.
+    translated_output_column : str, default = "community_id_translated"
+        Column to write the translated tuple's Community ID to, null for a flow nothing translated.
     """
 
     def __init__(self,
@@ -86,7 +97,9 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
                  seed: int = 0,
                  use_base64: bool = True,
                  output_column: str = "community_id",
-                 raise_on_failure: bool = False):
+                 raise_on_failure: bool = False,
+                 translated_prefix: str = None,
+                 translated_output_column: str = "community_id_translated"):
         super().__init__(c)
 
         if ((src_port_column is None) != (dst_port_column is None)):
@@ -105,7 +118,13 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         self._output_column = output_column
         self._raise_on_failure = raise_on_failure
 
+        self._translated_prefix = translated_prefix
+        self._translated_output_column = translated_output_column
+
         self._needed_columns[output_column] = TypeId.STRING
+
+        if (translated_prefix is not None):
+            self._needed_columns[translated_output_column] = TypeId.STRING
 
         # Mark this stage to log timestamps if requested
         self._should_log_timestamps = True
@@ -141,7 +160,7 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
 
         Returns
         -------
-        The input message, with `output_column` populated.
+        The input message, with `output_column` populated, and `translated_output_column` where one was asked for.
         """
         meta = message.payload() if isinstance(message, ControlMessage) else message
 
@@ -172,7 +191,52 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
 
             assign_str_column(df, self._output_column, values)
 
+            if (self._translated_prefix is not None):
+                assign_str_column(df, self._translated_output_column, self._translated(df))
+
         return message
+
+    def _translated(self, df) -> list[typing.Optional[str]]:
+        """The Community ID of each row's tuple as it left the translating device, `None` where nothing changed."""
+        names = [self._src_ip_column, self._dst_ip_column, self._src_port_column, self._dst_port_column]
+        ends = []
+        changed = [False] * len(df)
+
+        for name in names:
+            if (name is None):
+                ends.append(None)
+                continue
+
+            original = to_host_list(df, name)
+            column = f"{self._translated_prefix}{name}"
+            translated = to_host_list(df, column) if column in df.columns else [None] * len(original)
+            values = []
+
+            for (position, value) in enumerate(translated):
+                present = not is_missing(value)
+                changed[position] = changed[position] or present
+                values.append(value if present else original[position])
+
+            ends.append(values)
+
+        rows = [position for (position, is_changed) in enumerate(changed) if is_changed]
+        protocols = to_host_list(df, self._protocol_column)
+        (src_ips, dst_ips, src_ports,
+         dst_ports) = [None if values is None else [values[position] for position in rows] for values in ends]
+        result: list[typing.Optional[str]] = [None] * len(changed)
+
+        for (position, value) in zip(
+                rows,
+                community_id_series(src_ips,
+                                    dst_ips, [protocols[position] for position in rows],
+                                    src_port=src_ports,
+                                    dst_port=dst_ports,
+                                    seed=self._seed,
+                                    use_base64=self._use_base64,
+                                    raise_on_failure=self._raise_on_failure)):
+            result[position] = value
+
+        return result
 
     def _build_single(self, builder: mrc.Builder, input_node: mrc.SegmentObject) -> mrc.SegmentObject:
         node = builder.make_node(self.unique_name, ops.map(self.on_data))
