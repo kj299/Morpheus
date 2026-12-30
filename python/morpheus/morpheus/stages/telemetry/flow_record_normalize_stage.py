@@ -26,10 +26,19 @@ What comes from the record, and what a collector has to say for itself:
   and `event_time` from `flowStartMilliseconds` (or `flowStartSeconds`). `exporter_id` is the exporter's name and
   its observation domain, `rtr-dc-1:512`, because one router exports several domains and each is its own clock
   and its own sequence. `observed_time` is when the collector received the message, the capture timestamp.
+- **From a device that translated the flow.** `nat_src_ip`, `nat_src_port`, `nat_dst_ip` and `nat_dst_port` are the
+  ends as they left it, from the `postNAT` and `postNAPT` elements, and are null where nothing was translated. That
+  device is the only witness to both tuples, so its record is what joins the inside of a connection to the outside.
 - **From the collector.** `collector_id`, `schema_version`, `tenant_id`, `clock_source`, `clock_offset_ms` and
   `sampling_policy` are facts about the collector and the exporter's configuration, which no flow record carries,
   and are parameters. `collector_seq` counts the records this collector has normalized, from `first_seq`, and is
   carried across a restart by the stage's checkpoint, so it stays strictly increasing as the envelope requires.
+
+**The source is the end that opened the connection.** Every stage downstream reads it so, and an exporter need not
+write it so: `biflowDirection` can say the destination opened it, that the source is whichever end is outside a
+perimeter, or that the ends were assigned arbitrarily. The first is turned round. The other two are turned round where
+the ports show a server as the source. A record turned round has its counters, ports, addresses and AS exchanged, and
+no TTL, because `minimumTTL` was the other end's.
 
 **An AS of zero is no AS.** RFC 7607 reserves AS 0, and an exporter reports it when the destination has no BGP
 route; it becomes a null, which is what the reach stage treats as an unknown destination network, rather than a
@@ -56,6 +65,7 @@ from morpheus.pipeline.execution_mode_mixins import GpuAndCpuMixin
 from morpheus.pipeline.pass_thru_type_mixin import PassThruTypeMixin
 from morpheus.pipeline.single_port_stage import SinglePortStage
 from morpheus.utils.column_assign import to_host_frame
+from morpheus.utils.flow_stitch import answers_from
 from morpheus.utils.ipfix import reverse_name
 from morpheus.utils.type_utils import is_cudf_type
 
@@ -79,6 +89,10 @@ OUTPUT_COLUMNS = ("collector_id",
                   "bytes_out",
                   "bytes_in",
                   "bgp_as_dst",
+                  "nat_src_ip",
+                  "nat_src_port",
+                  "nat_dst_ip",
+                  "nat_dst_port",
                   "observed_time",
                   "clock_source",
                   "clock_offset_ms",
@@ -93,7 +107,23 @@ INTEGER_COLUMNS = ("collector_seq",
                    "ip_ttl",
                    "bytes_out",
                    "bytes_in",
+                   "nat_src_port",
+                   "nat_dst_port",
                    "observed_time")
+
+_REVERSE_INITIATOR = 2
+_UNSAID = (0, 3)
+"""`biflowDirection` values: the destination opened the flow; and the two, arbitrary and perimeter, that name neither end."""
+
+_EXCHANGED = (("sourceIPv4Address", "destinationIPv4Address"), ("sourceIPv6Address", "destinationIPv6Address"),
+              ("sourceTransportPort", "destinationTransportPort"), ("bgpSourceAsNumber", "bgpDestinationAsNumber"),
+              ("octetDeltaCount", "reverseOctetDeltaCount"), ("packetDeltaCount", "reversePacketDeltaCount"),
+              ("postNATSourceIPv4Address", "postNATDestinationIPv4Address"),
+              ("postNATSourceIPv6Address", "postNATDestinationIPv6Address"), ("postNAPTSourceTransportPort",
+                                                                              "postNAPTDestinationTransportPort"))
+"""The elements that describe one end each, in pairs."""
+
+_NOT_TRANSLATED = ("0", "0.0.0.0", "::")
 
 
 def _present(value: typing.Any) -> bool:
@@ -108,6 +138,40 @@ def _first(record: dict, *names: str) -> typing.Any:
             return value
 
     return None
+
+
+def _opened_by_source(record: dict) -> dict:
+    """The record with the end that opened the connection as its source, turned round if the exporter had it otherwise."""
+    said = _first(record, "biflowDirection")
+
+    if (said is None):
+        return record
+
+    (src_port, dst_port) = (_first(record, "sourceTransportPort"), _first(record, "destinationTransportPort"))
+    by_ports = answers_from(None if src_port is None else int(src_port), None if dst_port is None else int(dst_port))
+
+    if (int(said) != _REVERSE_INITIATOR and not (int(said) in _UNSAID and by_ports)):
+        return record
+
+    turned = {**record, "minimumTTL": None, "maximumTTL": None}
+
+    for (one, other) in _EXCHANGED:
+        (turned[one], turned[other]) = (record.get(other), record.get(one))
+
+    return turned
+
+
+def _translated(value: typing.Any, original: typing.Any) -> typing.Any:
+    """
+    A translated address or port, or `None` where the device reports none, or the one it was given.
+
+    A template that always carries the elements fills them with zeros for a flow that was not translated, and neither
+    the unspecified address nor port zero is somewhere a flow can go.
+    """
+    if (not _present(value) or value == original):
+        return None
+
+    return None if str(value) in _NOT_TRANSLATED else value
 
 
 @register_stage("flow-normalize")
@@ -209,7 +273,8 @@ class FlowRecordNormalizeStage(CheckpointMixin, GpuAndCpuMixin, PassThruTypeMixi
         rows = []
         unnamed = set()
 
-        for record in frame.to_dict("records"):
+        for raw in frame.to_dict("records"):
+            record = _opened_by_source(raw)
             src = _first(record, "sourceIPv4Address", "sourceIPv6Address")
             dst = _first(record, "destinationIPv4Address", "destinationIPv6Address")
 
@@ -238,26 +303,55 @@ class FlowRecordNormalizeStage(CheckpointMixin, GpuAndCpuMixin, PassThruTypeMixi
             received = _first(record, "received_ns")
 
             rows.append({
-                "collector_id": self._collector_id,
-                "schema_version": self._schema_version,
-                "origin_hash": f"{src}->{dst}",
-                "collector_seq": self._next_seq,
-                "exporter_id": f"{name}:{int(record['observation_domain_id'])}",
-                "event_time": event_time,
-                "src_ip": src,
-                "src_port": _first(record, "sourceTransportPort"),
-                "dst_ip": dst,
-                "dst_port": _first(record, "destinationTransportPort"),
-                "protocol": None if protocol is None else PROTOCOL_NAMES.get(int(protocol), str(int(protocol))),
-                "ip_ttl": _first(record, "minimumTTL"),
-                "bytes_out": _first(record, "octetDeltaCount"),
-                "bytes_in": _first(record, reverse_name("octetDeltaCount")),
-                "bgp_as_dst": None if asn is None or int(asn) == 0 else str(int(asn)),
-                "observed_time": event_time if received is None else int(received),
-                "clock_source": self._clock_source,
-                "clock_offset_ms": self._clock_offset_ms,
-                "sampling_policy": self._sampling_policy,
-                "tenant_id": self._tenant_id,
+                "collector_id":
+                    self._collector_id,
+                "schema_version":
+                    self._schema_version,
+                "origin_hash":
+                    f"{src}->{dst}",
+                "collector_seq":
+                    self._next_seq,
+                "exporter_id":
+                    f"{name}:{int(record['observation_domain_id'])}",
+                "event_time":
+                    event_time,
+                "src_ip":
+                    src,
+                "src_port":
+                    _first(record, "sourceTransportPort"),
+                "dst_ip":
+                    dst,
+                "dst_port":
+                    _first(record, "destinationTransportPort"),
+                "protocol":
+                    None if protocol is None else PROTOCOL_NAMES.get(int(protocol), str(int(protocol))),
+                "ip_ttl":
+                    _first(record, "minimumTTL"),
+                "bytes_out":
+                    _first(record, "octetDeltaCount"),
+                "bytes_in":
+                    _first(record, reverse_name("octetDeltaCount")),
+                "bgp_as_dst":
+                    None if asn is None or int(asn) == 0 else str(int(asn)),
+                "nat_src_ip":
+                    _translated(_first(record, "postNATSourceIPv4Address", "postNATSourceIPv6Address"), src),
+                "nat_src_port":
+                    _translated(_first(record, "postNAPTSourceTransportPort"), _first(record, "sourceTransportPort")),
+                "nat_dst_ip":
+                    _translated(_first(record, "postNATDestinationIPv4Address", "postNATDestinationIPv6Address"), dst),
+                "nat_dst_port":
+                    _translated(_first(record, "postNAPTDestinationTransportPort"),
+                                _first(record, "destinationTransportPort")),
+                "observed_time":
+                    event_time if received is None else int(received),
+                "clock_source":
+                    self._clock_source,
+                "clock_offset_ms":
+                    self._clock_offset_ms,
+                "sampling_policy":
+                    self._sampling_policy,
+                "tenant_id":
+                    self._tenant_id,
             })
             self._next_seq += 1
 

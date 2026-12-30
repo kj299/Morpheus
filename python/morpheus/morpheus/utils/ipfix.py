@@ -81,6 +81,13 @@ ELEMENTS: dict[int, Element] = {
     53: Element("maximumTTL", "unsigned"),
     150: Element("flowStartSeconds", "unsigned"),
     152: Element("flowStartMilliseconds", "milliseconds"),
+    225: Element("postNATSourceIPv4Address", "ipv4"),
+    226: Element("postNATDestinationIPv4Address", "ipv4"),
+    227: Element("postNAPTSourceTransportPort", "unsigned"),
+    228: Element("postNAPTDestinationTransportPort", "unsigned"),
+    239: Element("biflowDirection", "unsigned"),
+    281: Element("postNATSourceIPv6Address", "ipv6"),
+    282: Element("postNATDestinationIPv6Address", "ipv6"),
 }
 """The IANA IPFIX information elements the TC-3 normalization reads, by element id."""
 
@@ -418,7 +425,10 @@ def template_for(names: typing.Sequence[str]) -> list[Field]:
         "destinationTransportPort": 2,
         "bgpSourceAsNumber": 4,
         "bgpDestinationAsNumber": 4,
-        "flowStartSeconds": 4
+        "flowStartSeconds": 4,
+        "postNAPTSourceTransportPort": 2,
+        "postNAPTDestinationTransportPort": 2,
+        "biflowDirection": 1
     }
     fields = []
 

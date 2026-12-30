@@ -94,6 +94,10 @@ class TC3BeaconStage(CheckpointMixin, TelemetryStage):
         Arrivals retained per pair regardless of the window.
     max_entities : int, default = 500000
         Pairs retained before the least recently seen is dropped.
+    counted_column : str, optional
+        Column saying whether each record is to be counted, `flow_counted` as `TC3StitchStage` writes it. A record it
+        marks false, which repeats another exporter's or is the other end's reply, joins no pair's rhythm. Omitted,
+        every record is counted.
     max_clock_skew_seconds : int, default = 604800
         How far ahead of the stream's own progress a row's event time may be before it is refused. The window
         expires arrivals on event time, so one flow from an exporter whose clock is wrong by years would empty every
@@ -114,6 +118,7 @@ class TC3BeaconStage(CheckpointMixin, TelemetryStage):
                  min_intervals: int = DEFAULT_MIN_INTERVALS,
                  max_samples: int = 4096,
                  max_entities: int = DEFAULT_MAX_ENTITIES,
+                 counted_column: str = None,
                  max_clock_skew_seconds: int = DEFAULT_MAX_SKEW_SECONDS):
         super().__init__(c, max_clock_skew_seconds=max_clock_skew_seconds)
 
@@ -125,6 +130,7 @@ class TC3BeaconStage(CheckpointMixin, TelemetryStage):
         self._size_column = size_column
         self._time_column = time_column
         self._time_unit = time_unit
+        self._counted_column = counted_column
 
         self._tracker = ArrivalRegularityTracker(window_ns=window_seconds * NS_PER_SECOND,
                                                  min_intervals=min_intervals,
@@ -168,7 +174,7 @@ class TC3BeaconStage(CheckpointMixin, TelemetryStage):
         sizes = to_host_list(df, self._size_column) if self._size_column in df.columns else [None] * rows
         # Guarded once, before the tracker is shown any time: a refused time becomes `None`, which the rows
         # below already treat as a flow with nothing to measure.
-        (times, refused) = self._guarded_times(df, self._time_column, self._time_unit)
+        (times, refused, skipped) = self._counted_times(df, self._time_column, self._time_unit, self._counted_column)
 
         keys: list = []
         intervals: list = []
@@ -187,7 +193,7 @@ class TC3BeaconStage(CheckpointMixin, TelemetryStage):
             keys.append(key)
 
             if (key is None or event_time_ns is None):
-                keyless += int(not refused[position])
+                keyless += int(not refused[position] and not skipped[position])
                 intervals.append(None)
                 means.append(None)
                 interval_cvs.append(None)

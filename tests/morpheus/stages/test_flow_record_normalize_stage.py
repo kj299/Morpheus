@@ -74,6 +74,10 @@ def test_a_record_becomes_the_tc3_contract_and_nothing_else(config):
         "bytes_out": 100,
         "bytes_in": 2000,
         "bgp_as_dst": "64500",
+        "nat_src_ip": None,
+        "nat_src_port": None,
+        "nat_dst_ip": None,
+        "nat_dst_port": None,
         "observed_time": 1_500_000_000,
         "clock_source": "ntp_disciplined",
         "clock_offset_ms": 17,
@@ -129,6 +133,46 @@ def test_the_sequence_continues_across_frames_and_a_restart(config):
 
 
 @pytest.mark.cpu_mode
+def test_a_translated_flow_carries_both_of_its_tuples(config):
+    out = _stage(config).normalize(
+        _records(postNATSourceIPv4Address=["198.18.40.1", "10.0.0.2"],
+                 postNAPTSourceTransportPort=[61000, 49153],
+                 postNATDestinationIPv4Address=["10.0.1.1", "10.0.1.2"],
+                 postNAPTDestinationTransportPort=[443, 53]))
+
+    assert out.iloc[0][["src_ip", "src_port", "nat_src_ip",
+                        "nat_src_port"]].tolist() == ["10.0.0.1", 49152, "198.18.40.1", 61000]
+    # The end that was not translated, and the flow that was not, say nothing.
+    assert out[["nat_dst_ip", "nat_dst_port"]].isna().all().all()
+    assert out.iloc[1][["nat_src_ip", "nat_src_port"]].isna().all()
+
+
+@pytest.mark.cpu_mode
+@pytest.mark.parametrize("said, turned", [(None, False), (1, False), (2, True), (0, False), (3, False)])
+def test_the_source_is_the_end_the_exporter_says_opened_it(config, said, turned: bool):
+    record = _stage(config).normalize(_records(biflowDirection=[said, said], bgpSourceAsNumber=[64999, 0])).iloc[0]
+
+    assert record["src_ip"] == ("10.0.1.1" if turned else "10.0.0.1")
+    assert record["dst_port"] == (49152 if turned else 443)
+    assert record["bytes_out"] == (2000 if turned else 100)
+    assert record["bgp_as_dst"] == ("64999" if turned else "64500")
+    # The TTL the exporter kept was the other end's.
+    assert pd.isna(record["ip_ttl"]) == turned
+
+
+@pytest.mark.cpu_mode
+@pytest.mark.parametrize("said", [0, 3])
+def test_where_the_exporter_does_not_say_the_ports_do(config, said: int):
+    # A perimeter exporter writes the outside end first: here a web server, answering a client inside.
+    out = _stage(config).normalize(
+        _records(sourceTransportPort=[443, 40000],
+                 destinationTransportPort=[49152, 40001],
+                 biflowDirection=[said, said]))
+
+    assert list(out["src_ip"]) == ["10.0.1.1", "10.0.0.2"]
+
+
+@pytest.mark.cpu_mode
 def test_a_collector_must_say_who_it_is(config):
     with pytest.raises(ValueError, match="collector_id and a tenant_id"):
         _stage(config, tenant_id="")
@@ -142,3 +186,15 @@ def test_on_data_replaces_the_frame(config):
     out = _stage(config).on_data(MessageMeta(_records()))
 
     assert list(out.copy_dataframe().columns) == list(OUTPUT_COLUMNS)
+
+
+@pytest.mark.cpu_mode
+def test_a_translation_filled_with_zeros_is_no_translation(config):
+    # A template that always carries the elements has something to put in them for a flow nothing translated.
+    out = _stage(config).normalize(
+        _records(postNATSourceIPv4Address=["0.0.0.0", "0.0.0.0"],
+                 postNAPTSourceTransportPort=[0, 0],
+                 postNATDestinationIPv6Address=["::", "::"],
+                 postNAPTDestinationTransportPort=[0, 0]))
+
+    assert out[["nat_src_ip", "nat_src_port", "nat_dst_ip", "nat_dst_port"]].isna().all().all()
