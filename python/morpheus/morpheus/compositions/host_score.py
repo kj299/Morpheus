@@ -165,9 +165,9 @@ MODELS_PATH = repository_path("examples", "layer5_model", "models", "host_models
 """The committed per-peer-group models, trained on the fortnight by `train_models.py --hosts`."""
 
 
-def class_stages(config: Config, telemetry_class: str, leases, inventory, context: EstateContext) -> list:
+def class_stages(config: Config, telemetry_class: str, leases, inventory, *, context: EstateContext = None) -> list:
     """Each class's own layer stages, resolved to the machine and enriched from the inventory in `context`."""
-    (asset, ) = context.require("the host score composition", "asset")
+    (asset, ) = (context or EstateContext()).require("the host score composition", "asset")
 
     def enrich() -> TC0EnrichStage:
         return TC0EnrichStage(config, store=asset, entity_column="host_key", entity_normalization="hostname")
@@ -175,7 +175,7 @@ def class_stages(config: Config, telemetry_class: str, leases, inventory, contex
     if (telemetry_class == FLOW_CLASS):
         return [
             *host_identity.resolver_stages(config, leases, inventory),
-            *flow_records.stages(config, "the host score composition", context),
+            *flow_records.stages(config, "the host score composition", context=context),
             TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
             # A workstation reaches three to six servers in an hour; the default floor of ten would leave its ratio
             # unpublished in every ordinary hour, and a feature that is only there when something is wrong is not one.
@@ -219,7 +219,7 @@ def run_class(config: Config,
 
     pipe.add_stage(CollectorSequenceStage(config))
 
-    for stage in class_stages(config, telemetry_class, leases, inventory, context or EstateContext()):
+    for stage in class_stages(config, telemetry_class, leases, inventory, context=context):
         pipe.add_stage(stage)
 
     sink = pipe.add_stage(InMemorySinkStage(config))

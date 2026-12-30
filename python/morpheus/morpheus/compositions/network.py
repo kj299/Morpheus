@@ -228,7 +228,7 @@ def run_pipeline(config: Config,
 
     # The connection each record belongs to, which records repeat one already counted, and which way it ran. The
     # stitching remembers what came before, so it follows the order.
-    for stage in flow_records.stages(config, "the network composition", context):
+    for stage in flow_records.stages(config, "the network composition", context=context):
         pipe.add_stage(stage)
 
     for stage in build_stages(config, context=context):

@@ -168,9 +168,20 @@ def _parenthesised(text: str) -> list:
     return groups
 
 
+FILLNULL = re.compile(r"\|\s*fillnull\b(?:\s+value\s*=\s*(?:\"[^\"]*\"|\S+))?([^|]*)")
+"""A `fillnull` command, its group the fields it fills."""
+
+
 def referenced_in(search: str) -> set:
     """Fields the search reads: filter terms, table and dedup lists, and where expressions."""
     referenced = set()
+
+    # `fillnull value="unknown" exporter_id` reads the field and not its option, which every rule below would take
+    # for a filter on a field named `value`.
+    for clause in FILLNULL.findall(search):
+        referenced.update(_identifiers(clause))
+
+    search = FILLNULL.sub(" ", search)
 
     # `field=value`, the shape of every filter term.
     referenced.update(re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*=", search))
@@ -499,6 +510,14 @@ def test_the_app_is_where_we_think_it_is():
     assert len(searches()) == len(splunk_conf.stanzas(SAVEDSEARCHES)) > 0
     assert len(lookup_fields()) > 0
     assert len(stage_columns()) > 40
+
+
+@pytest.mark.parametrize(
+    "command", ['fillnull value="unknown" exporter_id', "fillnull value=0 exporter_id", "fillnull exporter_id"])
+def test_fillnull_reads_its_fields_and_not_its_option(command: str):
+    assert referenced_in(f"index=behavior_events | {command} | where shifted > 1") == {
+        "index", "exporter_id", "shifted"
+    }
 
 
 @pytest.mark.parametrize("name", sorted(searches()))

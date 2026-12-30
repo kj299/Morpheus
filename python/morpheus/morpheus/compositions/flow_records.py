@@ -64,7 +64,7 @@ TTL_KEY = ["src_ip", "exporter_id"]
 """A time-to-live is counted down at every router, so a source has one reference per exporter that sees it."""
 
 
-def stages(config: Config, composition: str, context: typing.Optional[EstateContext]) -> list:
+def stages(config: Config, composition: str, *, context: typing.Optional[EstateContext] = None) -> list:
     """
     The stages a flow record goes through before any stage counts it.
 

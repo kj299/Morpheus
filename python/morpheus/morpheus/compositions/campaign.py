@@ -285,7 +285,7 @@ def _stages(config: Config,
 
         return (
             [
-                *flow_records.stages(config, "the campaign composition", context),
+                *flow_records.stages(config, "the campaign composition", context=context),
                 TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
                 TC3ReachStage(config,
                               window_seconds=PERIOD_SECONDS,

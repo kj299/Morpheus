@@ -274,8 +274,8 @@ PRODUCED: dict = {
             # resolved to through the DHCP leases and the asset inventory, null for a static address neither knows.
             # R-C-003 reads `mac_address` and `dst_is_management` as its last step: the device a new port carried,
             # reaching the estate's management network. The direction, the zones and what they rest on are R-B-L3-010's
-            # and R-D-L3-011's, with the port, the service's novelty and what came back; `flow_counted` keeps a repeat
-            # out of the second. The connection evidence report carries the direction to the other two layers and names
+            # and R-D-L3-011's, with the port, the service's novelty and what came back; `flow_duplicate` keeps a
+            # repeat out of R-D-L3-003. The connection evidence report carries the direction to the other two layers and names
             # the connection beyond an address translation in `community_id_translated`.
             required_columns=("event_uid",
                               "lineage_id",
@@ -319,7 +319,7 @@ PRODUCED: dict = {
                               "dst_zone",
                               "crosses_zones",
                               "dst_service_first_seen",
-                              "flow_counted",
+                              "flow_duplicate",
                               "community_id_translated",
                               "flow_intervals",
                               "flow_mean_interval_ns",
