@@ -328,8 +328,11 @@ if [[ "${POINTERS}" -gt 0 ]]; then
     # of failures whose common cause is a checkout rather than a GPU.
     echo "${POINTERS} fixtures under tests/tests_data are unfetched Git LFS pointers."
     echo "The wider upstream suite will be skipped. It reads those files; this fork's own tests do not."
-    echo "To include it: git lfs install && git lfs pull -- both, in that order, because on a clone where LFS was"
-    echo "never set up 'git lfs pull' alone prints 'Skipping object checkout' and exits zero having done nothing."
+    echo "To include it, run both, in this order:"
+    echo "    git lfs install --local"
+    echo "    git lfs pull --exclude='' --include='tests/tests_data/**,models/inventory/**'"
+    echo "Without the first the second exits zero having done nothing, and so does the second without its options,"
+    echo "because .lfsconfig excludes every file by default."
     RUN_WIDER=0
 else
     echo "test fixtures are real files; the wider upstream suite will run too"

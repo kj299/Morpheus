@@ -282,4 +282,11 @@ def test_the_runner_measures_the_package_the_tests_read():
         runner = handle.read()
 
     assert f'UPSTREAM_COMMIT = "{UPSTREAM_COMMIT}"' in runner
-    assert not os.path.exists(os.path.join(REPO_ROOT, "python", "morpheus_dfp")), "the package is back in the tree"
+
+    # Asked of git and not of the disk, where a clone that once built the package keeps its ignored leftovers.
+    tracked = subprocess.run(["git", "-C", REPO_ROOT, "ls-files", "python/morpheus_dfp"],
+                             capture_output=True,
+                             text=True,
+                             check=True)
+
+    assert tracked.stdout == "", "the package is back in the tree"

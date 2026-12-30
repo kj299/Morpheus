@@ -208,12 +208,16 @@ def test_nothing_kept_imports_a_module_the_tree_no_longer_has(manifest: dict):
 
 def test_a_file_excused_an_import_takes_the_package_from_history():
     # The excuse holds only while the file does what it says: reads the package out of a commit with `git archive`.
+    # Whether the package is back is asked of git and not of the disk: a clone that once built it still has the
+    # folder, holding build leftovers git ignores, and that failed the GPU run of 2026-12-30.
+    tracked = _tracked()
+
     for (path, package) in IMPORTS_FROM_HISTORY.items():
         with open(os.path.join(REPO_ROOT, path), encoding="utf-8") as handle:
             source = handle.read()
 
         assert '"archive"' in source and f"python/{package}" in source, path
-        assert not os.path.exists(os.path.join(REPO_ROOT, "python", package)), f"{package} is back in the tree"
+        assert not [name for name in tracked if name.startswith(f"python/{package}/")], f"{package} is back in the tree"
 
 
 def test_an_import_of_a_deleted_module_is_seen():
