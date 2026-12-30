@@ -50,8 +50,20 @@ that must stay quiet:
 - and a **quiet server** whose TTL never moves, so the TTL feature is a statement about a change rather than
   about a value.
 
+Which way the traffic runs, and how many times it is told, have their own cases:
+
+- a **lateral move**: a workstation with a fortnight of ordinary use opening remote desktop sessions into the server
+  zone for the first time, which is R-B-L3-010, against an administrator who does it daily, a new port that is not a
+  way of administering anything, the same service inside one zone, and a host too new to have a habit;
+- an **answered connection from outside** to a workstation, which is R-D-L3-011, against one nobody answered and one
+  to a server that is there to be reached;
+- a **beacon inside the estate** that two routers both report, which is one beacon and must read as one;
+- a **resolver behind an exporter that writes one record per direction**, whose replies are not places it went;
+- a **translated flow**, reported inside by the access router and again by the firewall that gave it another address;
+- and a **conversation over IPv6**, both ends of which are the estate's.
+
 Every flow names the exporter that sent it, `exporter_id`: the router and the IPFIX observation domain, from the
-source's subnet. One collector, `netflow-01`, receives them all, and that is exactly why the exporter has to be on
+source's subnet. A flow between two parts of the estate may be reported by more than one. One collector, `netflow-01`, receives them all, and that is exactly why the exporter has to be on
 the record -- a flow's timestamp is the exporter's clock, not the collector's, and the clock-skew experiment and the
 quarantine both need to know whose clock it is.
 
@@ -70,6 +82,7 @@ import typing
 import pandas as pd
 
 from morpheus.compositions import envelope
+from morpheus.compositions import flow_records
 from morpheus.compositions import host_identity
 from morpheus.compositions import stamping
 from morpheus.compositions.corpus_pipeline import _collect
@@ -81,7 +94,6 @@ from morpheus.config import Config
 from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
 from morpheus.stages.lineage.chain_anchor_stage import DEFAULT_ANCHOR_COLUMN
 from morpheus.stages.lineage.collector_sequence_stage import CollectorSequenceStage
-from morpheus.stages.lineage.community_id_stage import CommunityIdStage
 from morpheus.stages.lineage.determinism_stamp_stage import DeterminismStampStage
 from morpheus.stages.lineage.envelope_stamp_stage import EnvelopeStampStage
 from morpheus.stages.lineage.lineage_stamp_stage import LineageStampStage
@@ -124,8 +136,19 @@ SETTINGS = {
     "baseline_min_buckets": BASELINE_MIN_BUCKETS,
 }
 """The settings that decide this corpus's output, digested into `config_hash` by `stamping.envelope_for`."""
-RULES = ("R-B-L3-001", "R-B-L3-002", "R-D-L3-003", "R-B-L3-004", "R-P-L3-005", "R-B-L3-006", "R-B-L3-007", "R-D-L3-008")
+RULES = ("R-B-L3-001",
+         "R-B-L3-002",
+         "R-D-L3-003",
+         "R-B-L3-004",
+         "R-P-L3-005",
+         "R-B-L3-006",
+         "R-B-L3-007",
+         "R-D-L3-008",
+         "R-B-L3-010",
+         "R-D-L3-011")
 """The shipped rules that read this corpus's columns; their thresholds are folded into `pipeline_fingerprint`."""
+EDGE_HOPS = host_identity.EDGE_HOPS
+"""The resolution hops a deployment writes to `morpheus:edge`: each record's address to its interface and its machine."""
 LATE_DELIVERY_CLASS = "tc3_late_delivery"
 """The frame the late flow arrives in, after everything else. Its records are TC-3 flows like any other."""
 CONTEXT_PREFIX = "dst_ctx_"
@@ -145,11 +168,11 @@ def build_stages(config: Config, min_denominator: int = 5, *, context: EstateCon
     (asset, ) = (context or EstateContext()).require("the network composition", "asset")
 
     return [
-        TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS),
-        TC3ReachStage(config, window_seconds=PERIOD_SECONDS, min_denominator=min_denominator),
+        TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
+        TC3ReachStage(config, window_seconds=PERIOD_SECONDS, min_denominator=min_denominator, **flow_records.REACH),
         TC3BaselineStage(config, bucket_seconds=PERIOD_SECONDS, min_buckets=BASELINE_MIN_BUCKETS),
-        TC3BeaconStage(config, window_seconds=CORPUS_SECONDS, min_intervals=12),
-        TC3TtlStage(config, window_seconds=CORPUS_SECONDS, min_samples=5),
+        TC3BeaconStage(config, window_seconds=CORPUS_SECONDS, min_intervals=12, **flow_records.COUNTED),
+        TC3TtlStage(config, key_columns=flow_records.TTL_KEY, window_seconds=CORPUS_SECONDS, min_samples=5),
         TC0EnrichStage(config, store=asset, entity_column="dst_ip", prefix=CONTEXT_PREFIX),
     ]
 
@@ -176,7 +199,8 @@ def run_pipeline(config: Config,
         Place `TotalOrderStage` ahead of the stateful stages. The permutation check's negative control turns it
         off, and every stage here is cumulative, so the difference is visible.
     context : `morpheus.compositions.estate_context.EstateContext`
-        The estate's context; the asset inventory is required, for the destination's role.
+        The estate's context; the asset inventory is required, for the destination's role, and so is the
+        `estate_networks` extra, for which way each flow runs.
 
     Returns
     -------
@@ -202,9 +226,10 @@ def run_pipeline(config: Config,
 
     pipe.add_stage(CollectorSequenceStage(config))
 
-    # The flow's Community ID, so a layer 3 record joins the layer 4 and 6 records of the same connection by
-    # equality rather than by a time window. Stateless, so its place relative to the order makes no difference.
-    pipe.add_stage(CommunityIdStage(config, dst_ip_column="dst_ip", dst_port_column="dst_port"))
+    # The connection each record belongs to, which records repeat one already counted, and which way it ran. The
+    # stitching remembers what came before, so it follows the order.
+    for stage in flow_records.stages(config, "the network composition", context):
+        pipe.add_stage(stage)
 
     for stage in build_stages(config, context=context):
         pipe.add_stage(stage)

@@ -105,6 +105,7 @@ import pandas as pd
 
 from morpheus.compositions import edge_stream
 from morpheus.compositions import envelope
+from morpheus.compositions import flow_records
 from morpheus.compositions import host_identity
 from morpheus.compositions import presentation as presentation_pipeline
 from morpheus.compositions import saas as saas_pipeline
@@ -121,7 +122,6 @@ from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
 from morpheus.stages.lineage.binding_resolver_stage import BindingResolverStage
 from morpheus.stages.lineage.chain_anchor_stage import DEFAULT_ANCHOR_COLUMN
 from morpheus.stages.lineage.collector_sequence_stage import CollectorSequenceStage
-from morpheus.stages.lineage.community_id_stage import CommunityIdStage
 from morpheus.stages.lineage.determinism_stamp_stage import DeterminismStampStage
 from morpheus.stages.lineage.envelope_stamp_stage import EnvelopeStampStage
 from morpheus.stages.lineage.lineage_stamp_stage import LineageStampStage
@@ -285,15 +285,16 @@ def _stages(config: Config,
 
         return (
             [
-                CommunityIdStage(config, dst_ip_column="dst_ip", dst_port_column="dst_port"),
-                TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS),
+                *flow_records.stages(config, "the campaign composition", context),
+                TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
                 TC3ReachStage(config,
                               window_seconds=PERIOD_SECONDS,
                               management_prefixes=list(
-                                  context.require_extra("the campaign composition", "management_prefixes")[0])),
+                                  context.require_extra("the campaign composition", "management_prefixes")[0]),
+                              **flow_records.REACH),
                 TC3BaselineStage(config, bucket_seconds=PERIOD_SECONDS),
-                TC3BeaconStage(config, window_seconds=2 * PERIOD_SECONDS),
-                TC3TtlStage(config, window_seconds=2 * PERIOD_SECONDS),
+                TC3BeaconStage(config, window_seconds=2 * PERIOD_SECONDS, **flow_records.COUNTED),
+                TC3TtlStage(config, key_columns=flow_records.TTL_KEY, window_seconds=2 * PERIOD_SECONDS),
                 # The same layer 3 composition as the network corpus, so the flows meet the sourcetype's one contract.
                 # There is no fortnight of history here, so every baseline is immature and none of the host-baseline
                 # rules can fire on this corpus; the destination's context comes from the address inventory.
@@ -546,7 +547,7 @@ def build_edges(config: Config, result: pd.DataFrame) -> pd.DataFrame:
     The campaign's `morpheus:edge` records: one per hop a record was resolved through, and one per layer a
     connection was seen at above the first, joined on the Community ID every layer stamped.
     """
-    return edge_stream.emit(config, result, join_column="community_id", **EDGE_HOPS)
+    return edge_stream.emit(config, result, **edge_stream.CONNECTION, **EDGE_HOPS)
 
 
 def fanout_rises(result: pd.DataFrame) -> pd.DataFrame:

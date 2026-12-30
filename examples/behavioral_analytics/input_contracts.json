@@ -991,7 +991,7 @@
           "unit": "",
           "required": true,
           "source": "IPFIX `sourceIPv4Address` (8) or `sourceIPv6Address` (27)",
-          "notes": ""
+          "notes": "The end that opened the connection. An exporter that says otherwise in `biflowDirection` (239) has the record turned round."
         },
         {
           "name": "src_port",
@@ -1039,7 +1039,7 @@
           "unit": "bytes",
           "required": true,
           "source": "IPFIX `octetDeltaCount` (1) in the initiator's direction",
-          "notes": "An exporter that reports both directions gives both; one that reports a direction per record needs the reverse record paired."
+          "notes": "An exporter that reports both directions gives both in one record; one that reports a direction per record gives two, which `TC3StitchStage` pairs."
         },
         {
           "name": "bytes_in",
@@ -1047,7 +1047,7 @@
           "unit": "bytes",
           "required": true,
           "source": "IPFIX reverse `octetDeltaCount`",
-          "notes": ""
+          "notes": "Null in a record that describes one direction only, and never zero: a zero says the other end was heard from and sent nothing."
         },
         {
           "name": "bgp_as_dst",
@@ -1063,7 +1063,39 @@
           "unit": "",
           "required": true,
           "source": "The exporter's address and IPFIX `observationDomainId`",
-          "notes": "Two domains on one router are two exporters."
+          "notes": "Two domains on one router are two exporters. `TC3StitchStage` tells one flow reported by two of them from two flows by it."
+        },
+        {
+          "name": "nat_src_ip",
+          "type": "string",
+          "unit": "",
+          "required": false,
+          "source": "IPFIX `postNATSourceIPv4Address` (225) or `postNATSourceIPv6Address` (281)",
+          "notes": "The source address as it left the device that translated it. Null, or absent, where nothing did."
+        },
+        {
+          "name": "nat_src_port",
+          "type": "integer",
+          "unit": "",
+          "required": false,
+          "source": "IPFIX `postNAPTSourceTransportPort` (227)",
+          "notes": "With the three beside it, what `community_id_translated` is computed from."
+        },
+        {
+          "name": "nat_dst_ip",
+          "type": "string",
+          "unit": "",
+          "required": false,
+          "source": "IPFIX `postNATDestinationIPv4Address` (226) or `postNATDestinationIPv6Address` (282)",
+          "notes": ""
+        },
+        {
+          "name": "nat_dst_port",
+          "type": "integer",
+          "unit": "",
+          "required": false,
+          "source": "IPFIX `postNAPTDestinationTransportPort` (228)",
+          "notes": ""
         }
       ]
     },

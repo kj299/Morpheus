@@ -124,36 +124,26 @@ def test_the_runner_writes_what_the_composition_renders(segment: str, tmp_path):
     assert sum(written.values()) > 0
     assert on_disk == _by_file(_expected(segment))
 
-    # Every segment that seals writes its health; the context segment seals nothing. No segment's module names hops
-    # yet, so none writes an edge file: the test below turns the branch on for one and holds it to the harness.
+    # Every segment that seals writes its health; the context segment seals nothing. The four segments that resolve an
+    # address to a machine write the hops they took as edges.
     assert ("morpheus_health" in on_disk) == (segment != "context"), sorted(on_disk)
-    assert "morpheus_edge" not in on_disk, sorted(on_disk)
+    assert ("morpheus_edge" in on_disk) == (segment in RESOLVING_SEGMENTS), sorted(on_disk)
 
 
-NETWORK_HOPS = {
-    "hop_method_columns": [host_identity.LEASE_METHOD_COLUMN, host_identity.INVENTORY_METHOD_COLUMN],
-    "hop_uid_columns": [host_identity.LEASE_UID_COLUMN, host_identity.INVENTORY_UID_COLUMN],
-    "hop_layers": [3, 7],
-}
-"""The network segment's resolution hops, were its module to name them: a flow's source address through the DHCP
-lease at layer 3 and through the EDR inventory at layer 7."""
+RESOLVING_SEGMENTS = {"network", "transport", "presentation", "application"}
+"""The segments whose composition resolves an address through the DHCP lease at layer 3 and the inventory at layer 7."""
 
 
 @pytest.mark.cpu_mode
-def test_a_segment_naming_its_hops_writes_the_edges_the_harness_emits(tmp_path, monkeypatch):
+def test_a_segment_naming_its_hops_writes_the_edges_the_harness_emits(tmp_path):
     import network_pipeline  # pylint: disable=import-outside-toplevel
 
-    from morpheus.compositions import network  # pylint: disable=import-outside-toplevel
-
-    # The runner reads the composition in the package; the harness reads it through the corpus's namespace.
-    monkeypatch.setattr(network, "EDGE_HOPS", NETWORK_HOPS, raising=False)
-    monkeypatch.setattr(network_pipeline, "EDGE_HOPS", NETWORK_HOPS, raising=False)
     written = segment_runner.run("network", EXAMPLE / "samples" / "network", output_dir=tmp_path / "out")
     on_disk = sorted((tmp_path / "out" / "morpheus_edge.jsonlines").read_text(encoding="utf-8").splitlines())
 
     config = network_pipeline.build_pipeline_config()
     result = network_pipeline.run_pipeline(config, network_pipeline.build_corpus())
-    edges = edge_stream.emit(config, result, **NETWORK_HOPS)
+    edges = edge_stream.emit(config, result, **host_identity.EDGE_HOPS)
 
     assert written[segment_runner.EDGE_SOURCETYPE] == len(edges) > 0
     assert on_disk == sorted(_wire(segment_runner.EDGE_SOURCETYPE, edges))

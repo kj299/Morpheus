@@ -120,6 +120,8 @@ SETTINGS = {"period_seconds": PERIOD_SECONDS, "lateness_seconds": LATENESS_SECON
 """The settings that decide this corpus's output, digested into `config_hash` by `stamping.envelope_for`."""
 RULES = ("R-B-L7-001", "R-B-L7-003", "R-D-L7-005", "R-B-L7-007", "R-B-L7-008", "R-B-L4-004", "R-P-L7-009", "R-P-L7-010")
 """The shipped rules that read this corpus's columns; their thresholds are folded into `pipeline_fingerprint`."""
+EDGE_HOPS = host_identity.EDGE_HOPS
+"""The resolution hops a deployment writes to `morpheus:edge`: each record's address to its interface and its machine."""
 SUBDOMAIN_THRESHOLD = 100
 PATH_THRESHOLD = 200
 

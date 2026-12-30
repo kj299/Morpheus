@@ -42,12 +42,15 @@ from morpheus.stages.telemetry.tc1_device_stage import RebootCounter
 from morpheus.utils.arrival_regularity import ArrivalRegularityTracker
 from morpheus.utils.binding_closer import BindingCloser
 from morpheus.utils.bucket_peak import BucketPeakTracker
+from morpheus.utils.connection_join import ConnectionJoinTracker
+from morpheus.utils.connection_join import Sighting
 from morpheus.utils.counter_delta import CounterTracker
 from morpheus.utils.cyclic_histogram import CyclicHistogramTracker
 from morpheus.utils.distinct_window import DistinctWindowTracker
 from morpheus.utils.drift_trajectory import DriftTrajectoryTracker
 from morpheus.utils.established_value import ValueHistoryTracker
 from morpheus.utils.event_clock import EventClock
+from morpheus.utils.flow_stitch import FlowStitchTracker
 from morpheus.utils.geo_velocity import GeoVelocityTracker
 from morpheus.utils.identity_anchor import AnchoredNames
 from morpheus.utils.identity_anchor import PortIdentity
@@ -236,6 +239,27 @@ def _ttl(tracker, key, now, draw):
     return tracker.observe(key, now, [64, 63, 128, 255][int(draw * 4)])
 
 
+def _stitch(tracker, key, now, draw):
+    # Both directions of a connection, from either of two exporters, one-directional or not.
+    ends = ("client", "server") if draw < 0.6 else ("server", "client")
+    ports = (40000, 53) if draw < 0.6 else (53, 40000)
+
+    return tracker.observe(key,
+                           *ends,
+                           now,
+                           exporter=f"router-{int(draw * 2)}",
+                           src_port=ports[0],
+                           dst_port=ports[1],
+                           one_way=draw > 0.3)
+
+
+def _join(tracker, key, now, draw):
+    # Every layer, an upper one before the lower it waits for, and now and then a translated name.
+    sighting = Sighting(uid=f"{key}-{now}", layer=[3, 4, 6][int(draw * 3)], key=key)
+
+    return tracker.observe(sighting, now, alias=f"{key}-outside" if draw < 0.05 else None)
+
+
 def _anchored(tracker, key, now, draw):
     # A refused row (learn=False) is in the history too, so its leaving the map untouched survives the round trip.
     return tracker.resolve(("hq", ), f"if-{int(draw * 5)}", f"{key}-{now % 3}", learn=draw > 0.1)
@@ -278,6 +302,9 @@ CASES = {
     "ratio_window": (lambda: RatioWindowTracker(min_denominator=2, max_entities=3), _keyed_by(_ratio)),
     "reboot_counter": (lambda: RebootCounter(bucket_ns=6 * HOUR_NS, max_devices=3), _keyed_by(_reboots)),
     "session_timer": (lambda: SessionTimer(timeout_ns=2 * HOUR_NS, max_pending=3), _session_timer_ops),
+    "connection_join": (lambda: ConnectionJoinTracker(idle_ns=HOUR_NS, max_connections=3, max_waiting=2),
+                        _keyed_by(_join)),
+    "flow_stitch": (lambda: FlowStitchTracker(max_connections=3, max_unanswered=2), _keyed_by(_stitch)),
     # A cap of four, so the run reaches saturation and the restored tracker has to carry it.
     "sum_window": (lambda: SumWindowTracker(window_ns=6 * HOUR_NS, max_samples=4, max_entities=3), _keyed_by(_amount)),
     "transfer_envelope": (lambda: TransferEnvelopeTracker(min_samples=3, max_entities=3), _keyed_by(_transfer)),
