@@ -312,6 +312,10 @@ def main() -> int:
     except RuntimeError as error:
         return fail(str(error), arguments.artifact)
 
+    # MRC before Torch: outside the container, which sees to it, Torch would load the system's C++ runtime, and on
+    # Ubuntu 22.04 that is older than MRC can import with.
+    import mrc  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+
     try:
         import torch  # pylint: disable=import-outside-toplevel
     except ImportError as error:

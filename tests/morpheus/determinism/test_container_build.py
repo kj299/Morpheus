@@ -29,6 +29,7 @@ What they do not check is that the image builds. `ci/conda/recipes/run_conda_bui
 
 import importlib.util
 import os
+import pathlib
 import re
 import subprocess
 
@@ -41,6 +42,7 @@ RECIPE = os.path.join(RECIPE_DIR, "meta.yaml")
 SMOKE_TEST = os.path.join(RECIPE_DIR, "morpheus_core_test.sh")
 CONDA_BUILD = os.path.join("ci", "conda", "recipes", "run_conda_build.sh")
 DOCKERFILE = os.path.join("docker", "Dockerfile")
+ACTIVATE_SCRIPT = os.path.join("docker", "activate_libstdcxx.sh")
 BUILD_SCRIPT = os.path.join("docker", "build_container.sh")
 VERSION_SCRIPT = os.path.join("ci", "scripts", "project_version.sh")
 """The files an image build reads, relative to the repository's root."""
@@ -273,6 +275,38 @@ def test_the_runtime_image_ships_the_models_the_stages_score_with():
     assert set(fetched) <= set(datasets)
     assert datasets["inventory"] == "models/inventory/**"
     assert os.path.isfile(os.path.join(REPO_ROOT, "models", "inventory", "inventory.json"))
+
+
+@pytest.mark.parametrize("stage", ["runtime", "development"])
+def test_each_image_loads_the_environment_s_cxx_runtime_first(stage: str):
+    # Torch before Morpheus otherwise loads Ubuntu 22.04's, and MRC and cuDF then fail to import.
+    text = _text(DOCKERFILE)
+    body = text[text.index(f"# ============ Stage: {stage} ============"):].split("\n# ============ Stage: ")[0]
+
+    assert re.search(r"^COPY .*docker/activate_libstdcxx\.sh\"? /opt/conda/envs/morpheus/etc/conda/activate\.d/$",
+                     body,
+                     re.MULTILINE)
+
+
+def test_the_cxx_runtime_is_put_first_once_and_only_where_there_is_one(tmp_path: pathlib.Path):
+    script = os.path.join(REPO_ROOT, ACTIVATE_SCRIPT)
+    library = tmp_path / "lib" / "libstdc++.so.6"
+
+    def activated(preload: str, times: int) -> str:
+        # `set -u` and printf are the shell's own, so nothing here is started under the preload.
+        commands = f'LD_PRELOAD="{preload}"; ' + f'. "{script}"; ' * times + 'printf "%s" "$LD_PRELOAD"'
+        environment = {"PATH": os.environ["PATH"], "CONDA_PREFIX": str(tmp_path)}
+
+        return subprocess.run(["bash", "-uc", commands], env=environment, check=True, capture_output=True,
+                              text=True).stdout
+
+    assert activated("", 1) == ""
+
+    library.parent.mkdir()
+    library.touch()
+
+    assert activated("", 2) == str(library)
+    assert activated("/other.so", 2) == f"{library}:/other.so"
 
 
 @pytest.mark.parametrize("name", ["dev", "runtime"])

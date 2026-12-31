@@ -358,6 +358,9 @@ RUN /opt/conda/bin/conda clean -afy && \
     mkdir -p /opt/conda/conda-bld && \
     /opt/conda/bin/conda index /opt/conda/conda-bld
 
+# Load the environment's C++ runtime before the system's, which is older than MRC and cuDF need
+COPY --from=git_clone "/tmp/morpheus_repo/docker/activate_libstdcxx.sh" /opt/conda/envs/morpheus/etc/conda/activate.d/
+
 # The compositions read the Splunk app's saved searches, the model inventory and the committed layer 5 models from
 # the repository. The package is installed outside it here, so say where those files are.
 ENV MORPHEUS_REPOSITORY=${MORPHEUS_ROOT}
@@ -369,6 +372,7 @@ CMD [ "morpheus" ]
 # Install and configure development only packages
 FROM --platform=$TARGETPLATFORM conda_env_dev AS development
 
+ARG MORPHEUS_ROOT_HOST
 ARG CUDA_MAJOR_VER
 ARG CUDA_MINOR_VER
 
@@ -391,3 +395,6 @@ RUN --mount=type=cache,id=apt,target=/var/cache/apt \
 # greater. See https://marc.info/?l=git&m=164989570902912&w=2. Only enable for
 # development
 RUN git config --global --add safe.directory "*"
+
+# Load the environment's C++ runtime before the system's, which is older than MRC and cuDF need
+COPY ${MORPHEUS_ROOT_HOST}/docker/activate_libstdcxx.sh /opt/conda/envs/morpheus/etc/conda/activate.d/
