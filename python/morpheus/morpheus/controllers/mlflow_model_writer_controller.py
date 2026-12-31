@@ -140,7 +140,7 @@ class MLFlowModelWriterController:
 
         kwargs = {
             "user_id": self._create_safe_user_id(user_id),
-            "user_md5": hashlib.md5(user_id.encode('utf-8'), usedforsecurity=False).hexdigest(),
+            "user_md5": hashlib.md5(user_id.encode('utf-8')).hexdigest(),
         }
 
         return self._model_name_formatter.format(**kwargs)
@@ -164,7 +164,7 @@ class MLFlowModelWriterController:
 
         kwargs = {
             "user_id": safe_user_id,
-            "user_md5": hashlib.md5(safe_user_id.encode('utf-8'), usedforsecurity=False).hexdigest(),
+            "user_md5": hashlib.md5(safe_user_id.encode('utf-8')).hexdigest(),
             "reg_model_name": self.user_id_to_model(user_id=user_id)
         }
 
@@ -205,7 +205,8 @@ class MLFlowModelWriterController:
             patch_registered_model_permissions_body = {
                 "access_control_list": [{
                     "group_name": group, "permission_level": permission
-                } for group, permission in self._databricks_permissions.items()]
+                } for group,
+                                        permission in self._databricks_permissions.items()]
             }
 
             requests.patch(url=patch_registered_model_permissions_url,
