@@ -118,7 +118,7 @@ outputs:
         - numba=0.60 # Pin version to avoid https://github.com/nv-morpheus/Morpheus/issues/2166
         - numpydoc =1.5.*
         - onnxruntime # the SID model, scored on the CPU from models/inventory
-        - pluggy =1.3.*
+        - pluggy >=1.6,<2
         - pydantic
         - python
         - python-confluent-kafka =2.6.1
@@ -126,7 +126,7 @@ outputs:
         - rapids-dask-dependency {{ rapids_version }} # provides dask and distributed
         - requests>=2.32.3,<3
         - requests-cache =1.1.*
-        - scikit-learn =1.3.2.*
+        - scikit-learn =1.5.*
         - sqlalchemy <2.0 # 2.0 is incompatible with pandas=1.3
         - tqdm =4.*
         - typing_utils =0.1.*

@@ -46,7 +46,7 @@ import typing
 
 OUTCOMES = ("PASSED", "FAILED", "ERROR", "SKIPPED", "XFAIL", "XPASS")
 
-SUMMARY_TOTALS = re.compile(r"^=+ (?P<body>(?:\d+ \w+(?:, )?)+)(?: in [\d.]+s.*)?=*$")
+SUMMARY_TOTALS = re.compile(r"^=+ (?P<body>\d+ \w+(?:, \d+ \w+)*)(?: in [\d.]+s.*|=*)$")
 """pytest's own final tally, which is the authority whenever the run got far enough to write one.
 
 Reading the streamed lines and adding them up is what a run that *died* needs, and it is what this did

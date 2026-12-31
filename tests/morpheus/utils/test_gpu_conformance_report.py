@@ -29,6 +29,7 @@ pass.
 
 import importlib.util
 import os
+import time
 
 import pytest
 
@@ -214,6 +215,14 @@ def test_pytests_own_tally_is_preferred_to_adding_up_the_lines(report):
     assert summary["unaccounted"] == 0
     # And no names, because a name-level mismatch under a reconciled tally is this parser's noise, not a gap.
     assert "unaccounted_names" not in summary
+
+
+def test_a_line_that_is_almost_a_tally_is_read_in_no_time(report):
+    started = time.monotonic()
+
+    assert report.SUMMARY_TOTALS.match("= 0 " + "000 " * 2000 + "!") is None
+    assert report.SUMMARY_TOTALS.match("= 1 passed" + ", 1 passed" * 2000 + "!") is None
+    assert time.monotonic() - started < 5
 
 
 def test_deselected_tests_are_not_counted_as_run(report):

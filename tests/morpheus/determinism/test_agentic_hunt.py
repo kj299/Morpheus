@@ -1164,8 +1164,7 @@ def test_allowed_hosts_are_added_to_the_default_list_unless_told_to_replace_it()
     added = service.context(allow_hosts=["Artifacts.Example.com"])
     replaced = service.context(allow_hosts=[".example.com"], replace_allowlist=True)
 
-    assert set(hunts.DEFAULT_ALLOWLIST) < set(added.egress_allowlist) and "artifacts.example.com" in \
-        added.egress_allowlist
+    assert set(added.egress_allowlist) == {*hunts.DEFAULT_ALLOWLIST, "artifacts.example.com"}
     assert replaced.egress_allowlist == (".example.com", )
 
     with pytest.raises(ValueError, match="window_seconds"):
