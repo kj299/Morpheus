@@ -225,16 +225,20 @@ One record per flow as an exporter reports it. Read by the TC-3 stages, which me
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
-| `src_ip` | string | -- | yes | IPFIX `sourceIPv4Address` (8) or `sourceIPv6Address` (27) | -- |
+| `src_ip` | string | -- | yes | IPFIX `sourceIPv4Address` (8) or `sourceIPv6Address` (27) | The end that opened the connection. An exporter that says otherwise in `biflowDirection` (239) has the record turned round. |
 | `src_port` | integer | -- | yes | IPFIX `sourceTransportPort` (7) | -- |
 | `dst_ip` | string | -- | yes | IPFIX `destinationIPv4Address` (12) or `destinationIPv6Address` (28) | -- |
 | `dst_port` | integer | -- | yes | IPFIX `destinationTransportPort` (11) | -- |
 | `protocol` | string | -- | yes | IPFIX `protocolIdentifier` (4), named | `tcp`, `udp` or `icmp`. |
 | `ip_ttl` | integer | `hops` | yes | IPFIX `minimumTTL` (52) | `TC3TtlStage` compares it with the source's established value. |
-| `bytes_out` | integer | `bytes` | yes | IPFIX `octetDeltaCount` (1) in the initiator's direction | An exporter that reports both directions gives both; one that reports a direction per record needs the reverse record paired. |
-| `bytes_in` | integer | `bytes` | yes | IPFIX reverse `octetDeltaCount` | -- |
+| `bytes_out` | integer | `bytes` | yes | IPFIX `octetDeltaCount` (1) in the initiator's direction | An exporter that reports both directions gives both in one record; one that reports a direction per record gives two, which `TC3StitchStage` pairs. |
+| `bytes_in` | integer | `bytes` | yes | IPFIX reverse `octetDeltaCount` | Null in a record that describes one direction only, and never zero: a zero says the other end was heard from and sent nothing. |
 | `bgp_as_dst` | string | -- | yes | IPFIX `bgpDestinationAsNumber` (17) | Null where the exporter has no BGP view. |
-| `exporter_id` | string | -- | yes | The exporter's address and IPFIX `observationDomainId` | Two domains on one router are two exporters. |
+| `exporter_id` | string | -- | yes | The exporter's address and IPFIX `observationDomainId` | Two domains on one router are two exporters. `TC3StitchStage` tells one flow reported by two of them from two flows by it. |
+| `nat_src_ip` | string | -- | no | IPFIX `postNATSourceIPv4Address` (225) or `postNATSourceIPv6Address` (281) | The source address as it left the device that translated it. Null, or absent, where nothing did. |
+| `nat_src_port` | integer | -- | no | IPFIX `postNAPTSourceTransportPort` (227) | With the three beside it, what `community_id_translated` is computed from. |
+| `nat_dst_ip` | string | -- | no | IPFIX `postNATDestinationIPv4Address` (226) or `postNATDestinationIPv6Address` (282) | -- |
+| `nat_dst_port` | integer | -- | no | IPFIX `postNAPTDestinationTransportPort` (228) | -- |
 
 ## DHCP acknowledgement (TC-3)
 

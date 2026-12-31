@@ -95,7 +95,9 @@ from morpheus.stages.telemetry.tc2_cardinality_stage import TC2CardinalityStage
 from morpheus.stages.telemetry.tc3_baseline_stage import TC3BaselineStage
 from morpheus.stages.telemetry.tc3_beacon_stage import TC3BeaconStage
 from morpheus.stages.telemetry.tc3_cardinality_stage import TC3CardinalityStage
+from morpheus.stages.telemetry.tc3_direction_stage import TC3DirectionStage
 from morpheus.stages.telemetry.tc3_reach_stage import TC3ReachStage
+from morpheus.stages.telemetry.tc3_stitch_stage import TC3StitchStage
 from morpheus.stages.telemetry.tc3_ttl_stage import TC3TtlStage
 from morpheus.stages.telemetry.tc4_abp_score_stage import TC4AbpScoreStage
 from morpheus.stages.telemetry.tc4_envelope_stage import TC4EnvelopeStage
@@ -1171,6 +1173,70 @@ def sealed_hour() -> dict:
 def sequences() -> dict:
     """Two collectors; the first skips two numbers."""
     return {"collector_id": ["poller-1", "poller-1", "poller-1", "poller-2"], "collector_seq": [1, 2, 5, 1]}
+
+
+def stitched_flows() -> dict:
+    """
+    A conversation reported by two exporters and answered in a record of its own, one connection inside it, and four
+    answers from a port the stage takes for a service's, whose questions nobody reported.
+    """
+    base = 10**18
+    seconds = [0, 0.02, 1, 3, 10, 100, 200, 300]
+    answers = 4
+
+    return {
+        "community_id": ["1:a", "1:a", "1:b", "1:a"] + [f"1:{name}" for name in "cdef"],
+        "tenant": ["x", "y", "x", "x"] + ["x"] * answers,
+        "src_ip": ["10.0.0.1", "10.0.0.1", "10.0.0.2", "10.0.0.9"] + ["10.0.0.9"] * answers,
+        "dst_ip": ["10.0.0.9", "10.0.0.9", "10.0.0.9", "10.0.0.1"] + ["10.0.0.3"] * answers,
+        "src_port": [40000, 40000, 40001, 9999] + [8443] * answers,
+        "dst_port": [9999, 9999, 9999, 40000] + [40002 + index for index in range(answers)],
+        "exporter_id": ["r1", "r2", "r1", "r1"] + ["r1"] * answers,
+        "bytes_in": [None] * (4 + answers),
+        "event_time": [base + int(second * SECOND) for second in seconds],
+    }
+
+
+def directed_flows() -> dict:
+    """An internal flow, one that leaves the estate, the reply to one that came in, and one through a forwarded port."""
+    return {
+        "src_ip": ["10.0.0.1", "10.0.0.1", "10.0.0.1", "93.184.216.36"],
+        "dst_ip": ["10.0.1.9", "93.184.216.34", "93.184.216.35", "93.184.216.40"],
+        "dst_port": [443, 443, 40000, 13389],
+        "nat_dst_ip": [None, None, None, "10.0.0.1"],
+        "nat_dst_port": [None, None, None, 3389],
+        "flow_role": ["initiator", "initiator", "responder", "initiator"],
+    }
+
+
+def _marked(frame: typing.Callable, **columns) -> typing.Callable:
+    """`frame` with columns added, each a function of the row's position."""
+
+    def marked() -> dict:
+        data = frame()
+        rows = len(next(iter(data.values())))
+
+        return {**data, **{name: [value(row) for row in range(rows)] for (name, value) in columns.items()}}
+
+    return marked
+
+
+def translated_rows() -> dict:
+    """`joined_rows` where the first flow is also known by the name the second handshake was seen under."""
+    rows = joined_rows()
+
+    return {**rows, "outside_id": ["1:z", None, None, None], "community_id": ["1:a", "1:b", "1:z", "1:b"]}
+
+
+def translated_flows() -> dict:
+    """`flows` with the first one's source translated."""
+    return {
+        **flows(),
+        "outside_src_ip": ["198.18.40.1", None, None],
+        "outside_src_port": [61000, None, None],
+        "outside_dst_ip": [None] * 3,
+        "outside_dst_port": [None] * 3,
+    }
 
 
 def joined_rows() -> dict:
@@ -2540,6 +2606,16 @@ REGISTRY: dict = {
                 Knob("community_column", DIFFERS, benign="community_id", extreme="lineage_id"),
                 # The two connections interleave, so remembering one value forgets the first before its packet.
                 Knob("max_keys", DIFFERS, benign=1000000, extreme=1),
+                Knob("max_idle_seconds", DIFFERS, benign=3600, extreme=1),
+                Knob("scope_columns", DIFFERS, benign=None, extreme=["lineage_id"]),
+                Knob("alias_column", DIFFERS, benign=None, extreme="outside_id", frame=translated_rows),
+                # The packet beyond the translation is two seconds after the flow that reports it.
+                Knob("max_translation_seconds",
+                     DIFFERS,
+                     benign=30,
+                     extreme=1,
+                     frame=translated_rows,
+                     also={"alias_column": "outside_id"}),
             ),
         ),
     "TotalOrderStage":
@@ -2575,8 +2651,61 @@ REGISTRY: dict = {
                 Knob("use_base64", DIFFERS, benign=True, extreme=False),
                 Knob("output_column", DIFFERS, benign="community_id", extreme="flow_id"),
                 Knob("raise_on_failure", RAISES, benign=False, extreme=True),
+                Knob("translated_prefix", DIFFERS, benign=None, extreme="outside_", frame=translated_flows),
+                Knob("translated_output_column",
+                     DIFFERS,
+                     benign="community_id_translated",
+                     extreme="outside_flow_id",
+                     frame=translated_flows,
+                     also={"translated_prefix": "outside_"}),
             ),
         ),
+    "TC3StitchStage":
+        Scenario(
+            stage=TC3StitchStage,
+            frame=stitched_flows,
+            base={"max_unanswered": 1},
+            knobs=(
+                Knob("connection_column", INPUT_COLUMN, benign="community_id"),
+                Knob("scope_columns", DIFFERS, benign=None, extreme=["tenant"]),
+                Knob("src_column", INPUT_COLUMN, benign="src_ip"),
+                Knob("dst_column", INPUT_COLUMN, benign="dst_ip"),
+                Knob("src_port_column", INPUT_COLUMN, benign="src_port"),
+                Knob("dst_port_column", INPUT_COLUMN, benign="dst_port"),
+                Knob("exporter_column", INPUT_COLUMN, benign="exporter_id"),
+                # The first flow leaves its gateway under the name the third is seen by.
+                Knob("translated_column",
+                     DIFFERS,
+                     benign=None,
+                     extreme="outside_id",
+                     frame=_marked(stitched_flows, outside_id=lambda row: "1:b" if row == 0 else None)),
+                Knob("reply_column", INPUT_COLUMN, benign="bytes_in"),
+                Knob("time_column", INPUT_COLUMN, benign="event_time"),
+                Knob("time_unit", DIFFERS, benign="ns", extreme="s"),
+                Knob("idle_seconds", DIFFERS, benign=3600, extreme=1),
+                Knob("tolerance_seconds", DIFFERS, benign=2, extreme=0),
+                Knob("grace_seconds", DIFFERS, benign=60, extreme=3600),
+                Knob("max_unanswered", DIFFERS, benign=1, extreme=100),
+                Knob("service_ports", DIFFERS, benign=[8443], extreme=[3389]),
+                # The conversation and the connection inside it interleave, so remembering one forgets the other.
+                Knob("max_connections", DIFFERS, benign=1000000, extreme=1),
+                Knob("max_clock_skew_seconds", DIFFERS, benign=7 * 24 * 3600, extreme=1),
+            )),
+    "TC3DirectionStage":
+        Scenario(stage=TC3DirectionStage,
+                 frame=directed_flows,
+                 base={},
+                 knobs=(
+                     Knob("estate_networks", DIFFERS, benign=None, extreme=[{
+                         "cidr": "10.0.0.0/24", "zone": "desks"
+                     }]),
+                     Knob("src_column", INPUT_COLUMN, benign="src_ip"),
+                     Knob("dst_column", INPUT_COLUMN, benign="dst_ip"),
+                     Knob("role_column", DIFFERS, benign="flow_role", extreme="absent"),
+                     Knob("dst_port_column", DIFFERS, benign="dst_port", extreme="absent"),
+                     Knob("translated_dst_column", DIFFERS, benign="nat_dst_ip", extreme="absent"),
+                     Knob("translated_dst_port_column", DIFFERS, benign="nat_dst_port", extreme="absent"),
+                 )),
     "TC3CardinalityStage":
         Scenario(stage=TC3CardinalityStage,
                  frame=flow_records,
@@ -2590,6 +2719,11 @@ REGISTRY: dict = {
                      Knob("window_seconds", DIFFERS, benign=3600, extreme=60),
                      Knob("max_samples", DIFFERS, benign=4096, extreme=2),
                      Knob("max_clock_skew_seconds", DIFFERS, benign=7 * 24 * 3600, extreme=1),
+                     Knob("counted_column",
+                          DIFFERS,
+                          benign=None,
+                          extreme="counted",
+                          frame=_marked(flow_records, counted=lambda row: row % 2 == 0)),
                  )),
     "TC3BaselineStage":
         Scenario(stage=TC3BaselineStage,
@@ -2631,6 +2765,22 @@ REGISTRY: dict = {
                 # Four of the flows reach the management network; with no list, none is classified.
                 Knob("management_prefixes", DIFFERS, benign=None, extreme=["10.0.0.8/30"]),
                 Knob("max_clock_skew_seconds", DIFFERS, benign=7 * 24 * 3600, extreme=1),
+                Knob("counted_column",
+                     DIFFERS,
+                     benign=None,
+                     extreme="counted",
+                     frame=_marked(flow_records, counted=lambda row: row % 2 == 0)),
+                Knob("internal_column",
+                     DIFFERS,
+                     benign=None,
+                     extreme="ours",
+                     frame=_marked(flow_records, ours=lambda row: row % 2 == 0)),
+                Knob("role_column",
+                     DIFFERS,
+                     benign=None,
+                     extreme="role",
+                     frame=_marked(flow_records, role=lambda row: "responder" if row == 2 else "initiator")),
+                Knob("service_columns", DIFFERS, benign=None, extreme=["dst_port"]),
             )),
     "TC3BeaconStage":
         Scenario(stage=TC3BeaconStage,
@@ -2647,6 +2797,11 @@ REGISTRY: dict = {
                      Knob("max_samples", DIFFERS, benign=4096, extreme=3),
                      Knob("max_entities", DIFFERS, benign=500000, extreme=1),
                      Knob("max_clock_skew_seconds", DIFFERS, benign=7 * 24 * 3600, extreme=1),
+                     Knob("counted_column",
+                          DIFFERS,
+                          benign=None,
+                          extreme="counted",
+                          frame=_marked(paired_flows, counted=lambda row: row % 2 == 0)),
                  )),
     "TC3TtlStage":
         Scenario(

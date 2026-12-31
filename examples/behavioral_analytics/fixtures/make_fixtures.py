@@ -51,7 +51,13 @@ from morpheus.utils.collector_schemas import CollectorProfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLES = os.path.join(os.path.dirname(HERE), "samples")
 
-EXPORTERS = {"192.0.2.11": "rtr-access-1", "192.0.2.12": "rtr-dc-1", "192.0.2.13": "rtr-edge-1"}
+EXPORTERS = {
+    "192.0.2.11": "rtr-access-1",
+    "192.0.2.12": "rtr-dc-1",
+    "192.0.2.13": "rtr-edge-1",
+    "192.0.2.14": "rtr-dc-2",
+    "192.0.2.15": "fw-edge-1",
+}
 """Exporter address to name: the inventory a deployment gives `FlowRecordNormalizeStage`."""
 
 COLLECTOR_ADDRESS = "192.0.2.100"
@@ -120,6 +126,11 @@ FLOW_FIELDS = ("flowStartMilliseconds",
                "octetDeltaCount",
                "reverseOctetDeltaCount",
                "bgpDestinationAsNumber")
+TRANSLATED_FIELDS = ("postNATSourceIPv4Address",
+                     "postNAPTSourceTransportPort",
+                     "postNATDestinationIPv4Address",
+                     "postNAPTDestinationTransportPort")
+"""What a device that translates addresses exports beside the rest: each end as it left it, changed or not."""
 PROTOCOL_NUMBERS = {"icmp": 1, "tcp": 6, "udp": 17}
 QTYPES = {"A": 1, "AAAA": 28, "CNAME": 5, "MX": 15, "TXT": 16}
 RCODES = {"NOERROR": 0, "SERVFAIL": 2, "NXDOMAIN": 3, "REFUSED": 5}
@@ -186,22 +197,40 @@ def _zeek_log(path: str, name: str, fields: list[tuple[str, str]], rows: list[li
         handle.write("#close\t1970-01-01-00-00-00\n")
 
 
+def _flow_template(row: dict) -> tuple:
+    """
+    The elements an exporter's template carries for a record like this one.
+
+    Three things vary by exporter: the address family, whether a record describes both directions, and whether the
+    device translates. Each combination is a template of its own, as it is on a router.
+    """
+    fields = [
+        name.replace("IPv4", "IPv6") if ":" in row["src_ip"] else name for name in FLOW_FIELDS
+        if name != "reverseOctetDeltaCount" or row["bytes_in"] is not None
+    ]
+
+    translates = row["nat_src_ip"] is not None or row["nat_dst_ip"] is not None
+
+    return tuple(fields) + (TRANSLATED_FIELDS if translates else ())
+
+
 def write_flows(directory: str):
-    """`tc3.pcap`: one IPFIX message per flow, each exporter announcing its template first."""
+    """`tc3.pcap`: one IPFIX message per flow, each exporter announcing each of its templates before it uses one."""
     names = {name: address for (address, name) in EXPORTERS.items()}
-    fields = ipfix.template_for(FLOW_FIELDS)
-    announced = set()
+    announced: dict = {}
     sequences: dict = {}
     datagrams = []
 
     for row in sample("network", "tc3"):
         (name, domain) = row["exporter_id"].rsplit(":", 1)
         (address, domain) = (names[name], int(domain))
+        fields = _flow_template(row)
+        family = "IPv6" if ":" in row["src_ip"] else "IPv4"
         record = {
             "flowStartMilliseconds": row["event_time"] // 1_000_000,
-            "sourceIPv4Address": row["src_ip"],
+            f"source{family}Address": row["src_ip"],
             "sourceTransportPort": row["src_port"],
-            "destinationIPv4Address": row["dst_ip"],
+            f"destination{family}Address": row["dst_ip"],
             "destinationTransportPort": row["dst_port"],
             "protocolIdentifier": PROTOCOL_NUMBERS[row["protocol"]],
             "minimumTTL": row["ip_ttl"],
@@ -209,19 +238,26 @@ def write_flows(directory: str):
             "reverseOctetDeltaCount": row["bytes_in"],
             # An exporter with no BGP route to the destination reports AS 0 (RFC 7607).
             "bgpDestinationAsNumber": 0 if row["bgp_as_dst"] is None else int(row["bgp_as_dst"]),
+            # An end the device did not change is reported as it was.
+            "postNATSourceIPv4Address": row["nat_src_ip"] or row["src_ip"],
+            "postNAPTSourceTransportPort": row["nat_src_port"] or row["src_port"],
+            "postNATDestinationIPv4Address": row["nat_dst_ip"] or row["dst_ip"],
+            "postNAPTDestinationTransportPort": row["nat_dst_port"] or row["dst_port"],
         }
 
         if (row["event_time"] % 1_000_000 != 0):
             raise ValueError("flowStartMilliseconds cannot carry a sub-millisecond start")
 
         key = (address, domain)
+        templates = announced.setdefault(key, {})
+        announce = fields not in templates
+        template_id = templates.setdefault(fields, 256 + len(templates))
         message = ipfix.encode_message(domain,
                                        row["event_time"] // 1_000_000_000,
                                        sequences.get(key, 0),
-                                       256,
-                                       fields, [record],
-                                       announce=key not in announced)
-        announced.add(key)
+                                       template_id,
+                                       ipfix.template_for(fields), [record],
+                                       announce=announce)
         sequences[key] = sequences.get(key, 0) + 1
         datagrams.append((row["observed_time"], address, COLLECTOR_ADDRESS, message))
 

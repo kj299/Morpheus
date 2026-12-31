@@ -26,8 +26,9 @@ the tests hold to a golden file over its corpus in `corpora/`. This adds the two
                                                                             per sourcetype
 
 and the two branches a deployment runs beside the scored stream: `PipelineHealthStage` over the sealed rows, one
-record per window, collector, class and tenant, on `morpheus:health`; and, for a segment whose corpus module names
-its resolution hops in `EDGE_HOPS`, `EdgeEmitStage` over the same rows, on `morpheus:edge`. Both are run exactly as
+record per window, collector, class and tenant, on `morpheus:health`; and, for a segment whose module names its
+resolution hops in `EDGE_HOPS`, `EdgeEmitStage` over the same rows, on `morpheus:edge`, which
+`join_connections.py` completes with the joins no one segment can see. Both are run exactly as
 `envelope.health` and `edge_stream.emit` run them for the corpus harnesses, so what a runner writes is what the
 harnesses assert.
 

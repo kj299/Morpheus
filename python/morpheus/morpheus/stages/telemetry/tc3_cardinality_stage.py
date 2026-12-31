@@ -31,6 +31,10 @@ aggregation layer; a deployment that cannot supply one should read the ratios fr
 {py:class}`~morpheus.stages.telemetry.tc3_reach_stage.TC3ReachStage` instead, which survive sampling, and should
 not run R-B-L3-001 at all.
 
+**One connection is one observation.** A flow that several exporters report, or whose reply arrives as a flow of its
+own, would be counted more than once, and the reply as something the server did. `counted_column` names the column in
+which {py:class}`~morpheus.stages.telemetry.tc3_stitch_stage.TC3StitchStage` says which records to count.
+
 Each count carries `<name>_first_in_window`, saying this value was absent from the window before this flow, and
 `<name>_saturated`, saying the per-entity sample cap is binding so the count is a floor. Saturation is not a
 footnote at this layer: a scan is both the thing the feature exists to see and the thing that would exhaust the
@@ -97,6 +101,10 @@ class TC3CardinalityStage(CheckpointMixin, TelemetryStage):
     max_samples : int, default = 4096
         Observations retained per entity regardless of the window. When this binds the count is a lower bound and
         the row is marked saturated.
+    counted_column : str, optional
+        Column saying whether each record is to be counted, `flow_counted` as `TC3StitchStage` writes it. A record it
+        marks false, which repeats another exporter's or is the other end's reply, carries no count and enters no
+        window. Omitted, every record is counted.
     max_clock_skew_seconds : int, default = 604800
         How far ahead of the stream's own progress a row's event time may be before it is refused. The windows expire
         sightings on event time, so one flow from an exporter whose clock is wrong by years would empty every
@@ -115,6 +123,7 @@ class TC3CardinalityStage(CheckpointMixin, TelemetryStage):
                  time_unit: str = "ns",
                  window_seconds: int = DEFAULT_WINDOW_SECONDS,
                  max_samples: int = 4096,
+                 counted_column: str = None,
                  max_clock_skew_seconds: int = DEFAULT_MAX_SKEW_SECONDS):
         super().__init__(c, max_clock_skew_seconds=max_clock_skew_seconds)
 
@@ -126,6 +135,7 @@ class TC3CardinalityStage(CheckpointMixin, TelemetryStage):
         self._dst_port_column = dst_port_column
         self._time_column = time_column
         self._time_unit = time_unit
+        self._counted_column = counted_column
 
         self._trackers = {
             name: DistinctWindowTracker(window_ns=window_seconds * NS_PER_SECOND, max_samples=max_samples)
@@ -164,7 +174,7 @@ class TC3CardinalityStage(CheckpointMixin, TelemetryStage):
         dst_ports = to_host_list(df, self._dst_port_column)
         # Guarded once, before any window is shown a time: a refused time becomes `None`, which the rows below
         # already treat as a flow with nothing to count.
-        (times, refused) = self._guarded_times(df, self._time_column, self._time_unit)
+        (times, refused, skipped) = self._counted_times(df, self._time_column, self._time_unit, self._counted_column)
 
         counts: dict[str, list] = {name: [] for name in COUNTS}
         first: dict[str, list] = {name: [] for name in COUNTS}
@@ -191,7 +201,7 @@ class TC3CardinalityStage(CheckpointMixin, TelemetryStage):
             missing_here = event_time_ns is None or any(part is None for pair in pairs.values() for part in pair)
 
             if (missing_here):
-                keyless += int(not refused[position])
+                keyless += int(not refused[position] and not skipped[position])
 
             out_of_order = False
 

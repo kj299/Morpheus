@@ -270,7 +270,7 @@ def test_the_app_readme_counts_and_names_each_layer_s_detections():
 
     assert total is not None and from_words(total.group(1)) == len(rules)
 
-    for (layer, wanted) in ((1, "ten"), (2, "eight"), (3, "nine"), (4, "four"), (6, "six"), (7, "eleven")):
+    for (layer, wanted) in ((1, "ten"), (2, "eight"), (3, "eleven"), (4, "four"), (6, "six"), (7, "eleven")):
         shipped = {rule for rule in rules if f"-L{layer}-" in rule}
         stated = re.search(
             rf"the ([\w-]+) layer {layer} detections (.*?)(?=, the [\w-]+ (?:deterministic )?layer \d|, the device)",

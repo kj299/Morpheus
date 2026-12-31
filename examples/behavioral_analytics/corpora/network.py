@@ -20,6 +20,7 @@ package and left the data here, where the tests, the sample and fixture generato
 composition module's docstring describes what this corpus plants and why.
 """
 
+import itertools
 import random
 import typing
 
@@ -51,10 +52,29 @@ HISTORY_SECONDS = HISTORY_DAYS * DAY_SECONDS + SCORED_START_HOUR * PERIOD_SECOND
 COLLECTOR = "netflow-01"
 SCHEMA_VERSION = "tc3.v1"
 EXPORTERS = (("10.0.0.", "rtr-access-1:256"), ("10.0.2.", "rtr-access-2:768"), ("10.0.1.", "rtr-dc-1:512"),
-             ("10.0.9.", "rtr-access-1:256"))
+             ("10.0.9.", "rtr-access-1:256"), ("2001:db8:41:", "rtr-access-1:256"))
 """The router that exports a source's flows, and its IPFIX observation domain, by the source's subnet."""
 EDGE_EXPORTER = "rtr-edge-1:1024"
 """Every source outside the estate's subnets is seen first at the edge."""
+DATACENTRE_EXPORTER = "rtr-dc-1:512"
+"""Traffic into the server zone is routed twice, and this router reports it as well as the access router does."""
+FIREWALL_EXPORTER = "fw-edge-1:2048"
+"""The device that gives outbound flows the estate's public address, and the only one that sees both."""
+SECOND_REPORT_NS = 20_000_000
+"""How much later the second exporter on a path puts the start of a flow."""
+ESTATE_NETWORKS = [{
+    "cidr": "10.0.0.0/16", "zone": "workstations"
+}, {
+    "cidr": "10.0.1.0/24", "zone": "servers"
+}, {
+    "cidr": "198.18.40.0/24", "zone": "edge"
+}, {
+    "cidr": "2001:db8:40::/48", "zone": "servers"
+}, {
+    "cidr": "2001:db8:41::/48", "zone": "workstations"
+}]
+"""The estate's networks and what each is: the client subnets, the server subnet carved out of them, the public range
+the firewall translates to, and the IPv6 ranges of both."""
 BROWSER = "10.0.0.60"
 BEACONER = "10.0.0.70"
 WORKER = "10.0.0.80"
@@ -87,6 +107,53 @@ REACHED_WORKSTATION = "10.0.2.15"
 """A finance workstation, which in the scored hours is reached by fourteen internal sources where its fortnight held
 one: its owner's jump host. R-B-L3-006's case."""
 
+MOVER = "10.0.0.150"
+"""A workstation that has only ever used the server zone's web and file services, and opens remote desktop to it."""
+MOVER_TARGETS = ("10.0.1.31", "10.0.1.32", "10.0.1.33")
+ADMINISTRATOR = "10.0.0.160"
+"""A workstation whose user administers a server by remote desktop every working day. The mover's control."""
+ADMINISTERED_SERVER = "10.0.1.34"
+NEW_LAPTOP = "10.0.0.165"
+"""A host with no history: everything it does is new, and none of it is a finding."""
+INTERNAL_BEACONER = "10.0.0.170"
+INTERNAL_RELAY = "10.0.1.171"
+"""A beacon that never leaves the estate: a host checking in with another it can reach, which is how one with no way
+out is controlled. Both routers on its path report it."""
+TRANSLATED = "10.0.0.180"
+TRANSLATED_SERVER = "93.184.216.100"
+PUBLIC_ADDRESS = "198.18.40.1"
+PUBLIC_PORT = 61000
+EXPOSED_WORKSTATION = "10.0.0.190"
+"""A workstation somebody opened a firewall rule to."""
+UNANSWERED_WORKSTATION = "10.0.0.191"
+"""A workstation the same outside address tried and got nothing from."""
+OUTSIDE_CALLER = "93.184.216.120"
+FORWARDED_ADDRESS = "198.18.41.1"
+"""A public address the provider assigned later and nobody put on the estate's list. The firewall forwards one of its
+ports to a workstation and publishes a server behind another, and its records are the only ones of either."""
+FORWARDED_WORKSTATION = "10.0.0.192"
+FORWARDED_PORT = 13389
+FORWARDED_CALLER = "93.184.216.121"
+PUBLISHED_CLIENTS_ORDINARY = 1
+PUBLISHED_CLIENTS_TODAY = 14
+"""Outside clients of the server published behind that address, in an ordinary hour and in the scored one. They step,
+and the address the forwarded workstation shares with the server is the address they are counted at."""
+INTERNET_SCANNER = "93.184.216.122"
+"""A host on the internet that knocks on three of the estate's public addresses every morning, and one morning tries
+sixty of them and thirty ports of one. The estate's public range is the estate, and this is not a host inside it."""
+KNOCKED_PER_HOUR = 3
+KNOCKED_TODAY = 60
+KNOCKED_PORTS = 30
+ONE_WAY_RESOLVER = "10.0.1.54"
+"""A DNS server behind a router that exports each direction as a record of its own."""
+ONE_WAY_EXPORTER = "rtr-dc-2:512"
+ONE_WAY_CLIENTS_ORDINARY = 3
+ONE_WAY_CLIENTS_TODAY = 60
+"""Clients it answers in an ordinary hour and in the scored one: enough that its replies, counted as places it went,
+would be a fan-out above the literal R-B-L3-001 reads and above anything in its fortnight."""
+V6_CLIENT = "2001:db8:41::25"
+V6_SERVER = "2001:db8:40::25"
+
 DEVICE_ROLES = {
     DHCP_SERVER: "server",
     DNS_SERVER: "server",
@@ -96,6 +163,11 @@ DEVICE_ROLES = {
     REACHED_WORKSTATION: "workstation",
     SCANNER: "workstation",
     UPLOADER: "workstation",
+    MOVER: "workstation",
+    ADMINISTRATOR: "workstation",
+    EXPOSED_WORKSTATION: "workstation",
+    UNANSWERED_WORKSTATION: "workstation",
+    FORWARDED_WORKSTATION: "workstation",
 }
 """What the asset inventory says each address is. R-B-L3-006 reads the destination's role."""
 
@@ -202,17 +274,20 @@ def _flow(source: str,
           dst_port: int = 443,
           ttl: int = DEFAULT_TTL,
           bytes_out: int = 1200,
-          bytes_in: int = 4800,
+          bytes_in: typing.Optional[int] = 4800,
           asn: str = INTERNAL_ASN,
           protocol: str = "tcp",
-          src_port: typing.Optional[int] = None) -> dict:
+          src_port: typing.Optional[int] = None,
+          exporter: typing.Optional[str] = None,
+          translated: typing.Optional[tuple] = None,
+          forwarded: typing.Optional[tuple] = None) -> dict:
     """One flow record, with the envelope every record in this fork carries."""
     return {
         "collector_id": COLLECTOR,
         "schema_version": SCHEMA_VERSION,
         "origin_hash": f"{source}->{destination}",
         "collector_seq": seq,
-        "exporter_id": exporter_for(source),
+        "exporter_id": exporter_for(source) if exporter is None else exporter,
         "event_time": event_time_ns,
         "src_ip": source,
         "src_port": 49152 + seq % 16384 if src_port is None else src_port,
@@ -222,8 +297,191 @@ def _flow(source: str,
         "ip_ttl": ttl,
         "bytes_out": bytes_out,
         "bytes_in": bytes_in,
-        "bgp_as_dst": asn,
+        "bgp_as_dst": asn,  # Each end as it left the device that translated it, and null where nothing did.
+        "nat_src_ip": None if translated is None else translated[0],
+        "nat_src_port": None if translated is None else translated[1],
+        "nat_dst_ip": None if forwarded is None else forwarded[0],
+        "nat_dst_port": None if forwarded is None else forwarded[1],
     }
+
+
+def _twice(add, event_time_ns: int, second_exporter: str, *, src_port: int, translated: tuple = None, **flow) -> None:
+    """One flow, reported by the access router and again by the next device on its path."""
+    add(event_time_ns=event_time_ns, src_port=src_port, **flow)
+    add(event_time_ns=event_time_ns + SECOND_REPORT_NS,
+        src_port=src_port,
+        exporter=second_exporter,
+        translated=translated,
+        **flow)
+
+
+def _one_way_queries(add, clients: int, start_ns: int) -> None:
+    """
+    Queries to the resolver whose router exports each direction separately, as it exports them: two records, neither of
+    which says what came back, and both starting in one millisecond. Every other reply is listed first.
+    """
+    for index in range(clients):
+        client = {"address": f"10.0.13.{index + 1}", "port": 40000 + index}
+        when = start_ns + index * 50 * NS_PER_SECOND
+        records = [
+            {
+                "source": client["address"],
+                "destination": ONE_WAY_RESOLVER,
+                "src_port": client["port"],
+                "dst_port": 53,
+                "bytes_out": 74
+            },
+            {
+                "source": ONE_WAY_RESOLVER,
+                "destination": client["address"],
+                "src_port": 53,
+                "dst_port": client["port"],
+                "bytes_out": 180
+            },
+        ]
+
+        for record in records if index % 2 == 0 else records[::-1]:
+            add(event_time_ns=when, protocol="udp", bytes_in=None, exporter=ONE_WAY_EXPORTER, **record)
+
+
+def _published_clients(add, clients: int, start_ns: int) -> None:
+    """Clients of the server the firewall publishes, which only the firewall reports."""
+    for index in range(clients):
+        add(source=f"93.184.216.{index + 130}",
+            destination=FORWARDED_ADDRESS,
+            event_time_ns=start_ns + index * 13 * NS_PER_SECOND,
+            exporter=FIREWALL_EXPORTER,
+            forwarded=(APP_SERVER, None))
+
+
+def _knock(add, start_ns: int, addresses: int, ports: int, gaps: typing.Iterator[int]) -> None:
+    """
+    The internet scanner's probes of the estate's public range, none of them answered: one port on each address, then
+    the ports of one address. Inside one of the summary's five-minute bins, for the reason `_direction_history` gives,
+    and half a minute from either end of it, which is as far as the clock-skew experiment moves the firewall that
+    reports them.
+    """
+    probes = [(f"198.18.40.{index + 10}", 443) for index in range(addresses)]
+    probes += [("198.18.40.10", 1000 + index * 41) for index in range(ports)]
+    when = start_ns
+
+    for (address, port) in probes:
+        when += next(gaps) * NS_PER_SECOND // 10
+        add(source=INTERNET_SCANNER,
+            destination=address,
+            event_time_ns=when,
+            dst_port=port,
+            exporter=FIREWALL_EXPORTER,
+            bytes_out=60,
+            bytes_in=0)
+
+
+def _direction_history(add) -> None:
+    """
+    The fortnight of the hosts whose traffic's direction the scored hours are about.
+
+    Each of the two uses its servers together, inside one of the summary's five-minute bins: servers taken up one bin
+    after another would be a rising fan-out every morning, and R-P-L3-005's to report rather than this corpus's to
+    plant.
+    """
+    for day in range(HISTORY_DAYS):
+        for hour in (9, 10):
+            for (host, offset) in ((MOVER, 0), (ADMINISTRATOR, 60)):
+                for (index, (server, port)) in enumerate(((FILE_SERVER, 445), (APP_SERVER, 443))):
+                    add(source=host,
+                        destination=server,
+                        event_time_ns=history_at(day, hour, 1900 + offset + index * 50),
+                        dst_port=port)
+
+            add(source=ADMINISTRATOR,
+                destination=ADMINISTERED_SERVER,
+                event_time_ns=history_at(day, hour, 2060),
+                dst_port=3389)
+            _one_way_queries(add, ONE_WAY_CLIENTS_ORDINARY, history_at(day, hour, 3000))
+            _published_clients(add, PUBLISHED_CLIENTS_ORDINARY, history_at(day, hour, 2400))
+            _knock(add, history_at(day, hour, 3330), KNOCKED_PER_HOUR, 0, itertools.repeat(100))
+
+
+def _direction_scored(add, rng: random.Random) -> None:
+    """The scored cases about which way traffic runs, and each one's control."""
+    # The lateral move: remote desktop into the server zone, from a host that never used it, seen by both routers.
+    for (index, target) in enumerate(MOVER_TARGETS):
+        _twice(add,
+               at(2, 1000 + index * 700),
+               DATACENTRE_EXPORTER,
+               source=MOVER,
+               destination=target,
+               src_port=52000 + index,
+               dst_port=3389,
+               bytes_out=rng.randint(20000, 60000),
+               bytes_in=rng.randint(200000, 900000))
+
+    # The same host's first use of a port nobody administers a server through, an hour earlier.
+    add(source=MOVER, destination=APP_SERVER, event_time_ns=at(1, 1000), dst_port=8443)
+    # And its first remote desktop session to a neighbour, which stays inside its own zone.
+    add(source=MOVER, destination="10.0.0.151", event_time_ns=at(1, 2000), dst_port=3389)
+
+    # The administrator, doing what the administrator does.
+    for hour in range(CORPUS_HOURS):
+        add(source=ADMINISTRATOR, destination=ADMINISTERED_SERVER, event_time_ns=at(hour, 2700), dst_port=3389)
+
+    # A laptop on its first morning: everything is new to it, remote desktop included.
+    add(source=NEW_LAPTOP, destination=APP_SERVER, event_time_ns=at(0, 1000), dst_port=443)
+    add(source=NEW_LAPTOP, destination=ADMINISTERED_SERVER, event_time_ns=at(0, 1300), dst_port=3389)
+
+    # The beacon inside the estate, every five minutes, reported twice each time.
+    for index in range(CORPUS_SECONDS // BEACON_PERIOD_SECONDS):
+        _twice(add,
+               at(0, 40 + index * BEACON_PERIOD_SECONDS),
+               DATACENTRE_EXPORTER,
+               source=INTERNAL_BEACONER,
+               destination=INTERNAL_RELAY,
+               src_port=53000 + index,
+               dst_port=8080,
+               bytes_out=BEACON_BYTES,
+               bytes_in=96)
+
+    # The translated flow: the firewall's record carries the tuple a sensor outside it would see.
+    _twice(add,
+           at(1, 1500),
+           FIREWALL_EXPORTER,
+           source=TRANSLATED,
+           destination=TRANSLATED_SERVER,
+           src_port=54000,
+           translated=(PUBLIC_ADDRESS, PUBLIC_PORT),
+           asn=EXTERNAL_ASNS[2])
+
+    # From outside: a workstation that answers, one that does not, and a server that is there to.
+    for (index, (target, port, answered)) in enumerate(
+        ((EXPOSED_WORKSTATION, 3389, 48000), (UNANSWERED_WORKSTATION, 3389, 0), (APP_SERVER, 443, 9000))):
+        add(source=OUTSIDE_CALLER,
+            destination=target,
+            event_time_ns=at(3, 500 + index * 40),
+            dst_port=port,
+            bytes_out=5200,
+            bytes_in=answered)
+
+    # Through a public address the estate's list does not have, which the firewall forwards and is the only device to
+    # report: the clients of a server that is there to be reached, and then a workstation that answers, on a port that
+    # is not the one the address was published on.
+    _published_clients(add, PUBLISHED_CLIENTS_TODAY, at(3, 100))
+    add(source=FORWARDED_CALLER,
+        destination=FORWARDED_ADDRESS,
+        event_time_ns=at(3, 700),
+        dst_port=FORWARDED_PORT,
+        exporter=FIREWALL_EXPORTER,
+        bytes_out=6100,
+        bytes_in=52000,
+        forwarded=(FORWARDED_WORKSTATION, 3389))
+
+    _knock(add, at(3, 3335), KNOCKED_TODAY, KNOCKED_PORTS, iter(lambda: rng.randint(1, 45), None))
+
+    # A resolver answering sixty clients, each answer a record of its own.
+    _one_way_queries(add, ONE_WAY_CLIENTS_TODAY, at(3, 60))
+
+    # A conversation over IPv6, both ends of which are the estate's.
+    for index in range(3):
+        add(source=V6_CLIENT, destination=V6_SERVER, event_time_ns=at(0, 700 + index * 1100), dst_port=443)
 
 
 def _history(add) -> None:
@@ -452,6 +710,14 @@ def _scored(add, rng: random.Random) -> None:
     add(source=STRAY, destination=RESERVED_DESTINATION, event_time_ns=at(1, 1800), dst_port=53, asn=None)
 
 
+def _as_contract(frame: pd.DataFrame) -> pd.DataFrame:
+    """Integer columns with gaps held as nullable integers, as the collector contract says they arrive."""
+    for column in ("bytes_in", "nat_src_port", "nat_dst_port"):
+        frame[column] = frame[column].astype("Int64")
+
+    return frame
+
+
 def build_corpus() -> dict[str, pd.DataFrame]:
     """The seeded flow corpus, one frame for the single TC-3 class."""
     rng = random.Random(CORPUS_SEED)
@@ -462,22 +728,26 @@ def build_corpus() -> dict[str, pd.DataFrame]:
 
     _history(add)
     _scored(add, rng)
+    _direction_history(add)
+    _direction_scored(add, rng)
 
     frame = pd.DataFrame(rows).sort_values("event_time", kind="mergesort").reset_index(drop=True)
     frame["collector_seq"] = range(len(frame))
+    _as_contract(frame)
 
     # The late flow: the quiet host's half-hour connection in the second scored hour, exported from the access
     # router's cache at the end of the fourth. Its event time is when the flow began, its observed time when the
     # exporter let it go, and it is the collector's last record because it was the last to arrive.
     late = _flow(source=QUIET, destination=QUIET_SERVER, event_time_ns=at(1, 1800), seq=len(frame))
     late["observed_time"] = at(CORPUS_HOURS - 1, 3000)
+    late = _as_contract(pd.DataFrame([late]))
 
     # Which machine each client address was: the DHCP server's leases and the EDR agent's inventory, over the span.
     hosts = host_identity.build(frame["src_ip"], int(frame["event_time"].min()), int(frame["event_time"].max()))
 
-    return envelope.attach_all({TELEMETRY_CLASS: frame, LATE_DELIVERY_CLASS: pd.DataFrame([late]), **hosts})
+    return envelope.attach_all({TELEMETRY_CLASS: frame, LATE_DELIVERY_CLASS: late, **hosts})
 
 
 def context() -> EstateContext:
-    """The estate's context this corpus is run under: the asset inventory's word on each address."""
-    return EstateContext(asset=build_store())
+    """The estate's context this corpus is run under: the asset inventory's word on each address, and its networks."""
+    return EstateContext(asset=build_store(), extras={"estate_networks": ESTATE_NETWORKS})

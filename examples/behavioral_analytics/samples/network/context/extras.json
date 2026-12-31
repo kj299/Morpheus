@@ -1,0 +1,24 @@
+{
+  "estate_networks": [
+    {
+      "cidr": "10.0.0.0/16",
+      "zone": "workstations"
+    },
+    {
+      "cidr": "10.0.1.0/24",
+      "zone": "servers"
+    },
+    {
+      "cidr": "198.18.40.0/24",
+      "zone": "edge"
+    },
+    {
+      "cidr": "2001:db8:40::/48",
+      "zone": "servers"
+    },
+    {
+      "cidr": "2001:db8:41::/48",
+      "zone": "workstations"
+    }
+  ]
+}

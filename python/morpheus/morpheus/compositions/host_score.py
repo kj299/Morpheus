@@ -64,6 +64,7 @@ import typing
 import pandas as pd
 
 from morpheus.compositions import envelope
+from morpheus.compositions import flow_records
 from morpheus.compositions import host_identity
 from morpheus.compositions import stamping
 from morpheus.compositions.corpus_pipeline import _collect
@@ -164,8 +165,9 @@ MODELS_PATH = repository_path("examples", "layer5_model", "models", "host_models
 """The committed per-peer-group models, trained on the fortnight by `train_models.py --hosts`."""
 
 
-def class_stages(config: Config, telemetry_class: str, leases, inventory, asset: BitemporalStore) -> list:
-    """Each class's own layer stages, resolved to the machine and enriched from the inventory, `asset`."""
+def class_stages(config: Config, telemetry_class: str, leases, inventory, *, context: EstateContext = None) -> list:
+    """Each class's own layer stages, resolved to the machine and enriched from the inventory in `context`."""
+    (asset, ) = (context or EstateContext()).require("the host score composition", "asset")
 
     def enrich() -> TC0EnrichStage:
         return TC0EnrichStage(config, store=asset, entity_column="host_key", entity_normalization="hostname")
@@ -173,10 +175,14 @@ def class_stages(config: Config, telemetry_class: str, leases, inventory, asset:
     if (telemetry_class == FLOW_CLASS):
         return [
             *host_identity.resolver_stages(config, leases, inventory),
-            TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS),
+            *flow_records.stages(config, "the host score composition", context=context),
+            TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
             # A workstation reaches three to six servers in an hour; the default floor of ten would leave its ratio
             # unpublished in every ordinary hour, and a feature that is only there when something is wrong is not one.
-            TC3ReachStage(config, window_seconds=PERIOD_SECONDS, min_denominator=REACH_MIN_DENOMINATOR),
+            TC3ReachStage(config,
+                          window_seconds=PERIOD_SECONDS,
+                          min_denominator=REACH_MIN_DENOMINATOR,
+                          **flow_records.REACH),
             TC3BaselineStage(config, bucket_seconds=PERIOD_SECONDS),
             enrich(),
         ]
@@ -204,7 +210,6 @@ def run_class(config: Config,
               *,
               context: EstateContext = None) -> pd.DataFrame:
     """Source, stamp, total order, sequence, the class's stages, sink: what the host segment reads from one class."""
-    (asset, ) = (context or EstateContext()).require("the host score composition", "asset")
     pipe = ResumableLinearPipeline(config)
     pipe.set_source(InMemorySourceStage(config, dataframes=dataframes))
     pipe.add_stage(LineageStampStage(config, id_columns=ID_COLUMNS))
@@ -214,7 +219,7 @@ def run_class(config: Config,
 
     pipe.add_stage(CollectorSequenceStage(config))
 
-    for stage in class_stages(config, telemetry_class, leases, inventory, asset):
+    for stage in class_stages(config, telemetry_class, leases, inventory, context=context):
         pipe.add_stage(stage)
 
     sink = pipe.add_stage(InMemorySinkStage(config))

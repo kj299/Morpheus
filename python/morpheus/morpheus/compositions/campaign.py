@@ -105,6 +105,7 @@ import pandas as pd
 
 from morpheus.compositions import edge_stream
 from morpheus.compositions import envelope
+from morpheus.compositions import flow_records
 from morpheus.compositions import host_identity
 from morpheus.compositions import presentation as presentation_pipeline
 from morpheus.compositions import saas as saas_pipeline
@@ -121,7 +122,6 @@ from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
 from morpheus.stages.lineage.binding_resolver_stage import BindingResolverStage
 from morpheus.stages.lineage.chain_anchor_stage import DEFAULT_ANCHOR_COLUMN
 from morpheus.stages.lineage.collector_sequence_stage import CollectorSequenceStage
-from morpheus.stages.lineage.community_id_stage import CommunityIdStage
 from morpheus.stages.lineage.determinism_stamp_stage import DeterminismStampStage
 from morpheus.stages.lineage.envelope_stamp_stage import EnvelopeStampStage
 from morpheus.stages.lineage.lineage_stamp_stage import LineageStampStage
@@ -144,6 +144,7 @@ from morpheus.utils.binding_table import BindingTable
 from morpheus.utils.column_assign import truthy
 from morpheus.utils.determinism import DEFAULT_ORDER_COLUMNS
 from morpheus.utils.determinism import canonicalize
+from morpheus.utils.flow_stitch import INITIATOR
 
 PERIOD_SECONDS = 3600
 LATENESS_SECONDS = 900
@@ -285,21 +286,22 @@ def _stages(config: Config,
 
         return (
             [
-                CommunityIdStage(config, dst_ip_column="dst_ip", dst_port_column="dst_port"),
-                TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS),
+                *flow_records.stages(config, "the campaign composition", context=context),
+                TC3CardinalityStage(config, window_seconds=PERIOD_SECONDS, **flow_records.COUNTED),
                 TC3ReachStage(config,
                               window_seconds=PERIOD_SECONDS,
                               management_prefixes=list(
-                                  context.require_extra("the campaign composition", "management_prefixes")[0])),
+                                  context.require_extra("the campaign composition", "management_prefixes")[0]),
+                              **flow_records.REACH),
                 TC3BaselineStage(config, bucket_seconds=PERIOD_SECONDS),
-                TC3BeaconStage(config, window_seconds=2 * PERIOD_SECONDS),
-                TC3TtlStage(config, window_seconds=2 * PERIOD_SECONDS),
+                TC3BeaconStage(config, window_seconds=2 * PERIOD_SECONDS, **flow_records.COUNTED),
+                TC3TtlStage(config, key_columns=flow_records.TTL_KEY, window_seconds=2 * PERIOD_SECONDS),
                 # The same layer 3 composition as the network corpus, so the flows meet the sourcetype's one contract.
                 # There is no fortnight of history here, so every baseline is immature and none of the host-baseline
                 # rules can fire on this corpus; the destination's context comes from the address inventory.
                 TC0EnrichStage(config,
                                store=context.require_extra("the campaign composition", "handshake_asset")[0],
-                               entity_column="dst_ip",
+                               entity_column=flow_records.DESTINATION,
                                prefix="dst_ctx_"),
                 *resolvers,
             ],
@@ -546,7 +548,7 @@ def build_edges(config: Config, result: pd.DataFrame) -> pd.DataFrame:
     The campaign's `morpheus:edge` records: one per hop a record was resolved through, and one per layer a
     connection was seen at above the first, joined on the Community ID every layer stamped.
     """
-    return edge_stream.emit(config, result, join_column="community_id", **EDGE_HOPS)
+    return edge_stream.emit(config, result, **edge_stream.CONNECTION, **EDGE_HOPS)
 
 
 def fanout_rises(result: pd.DataFrame) -> pd.DataFrame:
@@ -795,7 +797,8 @@ def c2_chains(result: pd.DataFrame,
     `tls_before_beaconing`, with how each pair's fingerprint was joined to the flows: the two times and the method.
 
     A fingerprint whose connection the flow exporter also recorded -- one Community ID at layers 3 and 6 -- takes its
-    host and destination from that flow record, `hard:community_id`. One whose connection no flow record carries is
+    host and destination from the opener's record of that flow, `hard:community_id`, and not from a record of the
+    reply, whose source is the server. One whose connection no flow record carries is
     joined on its own addresses, `value:src_ip,dst_ip`, as the rule always did.
     """
     tolerance_ns = tolerance_seconds * NS_PER_SECOND
@@ -806,22 +809,25 @@ def c2_chains(result: pd.DataFrame,
 
     flows = result[(result["telemetry_class"] == FLOW_CLASS) & result["flow_regularity_mature"].map(truthy)]
     flows = flows[(flows["flow_interval_cv"].astype(float) < 0.15) & (flows["flow_size_cv"].astype(float) < 0.15)]
-    beacons = flows.groupby(["src_ip", "dst_ip"])["event_time"].min().astype("int64")
-    carried = result[(result["telemetry_class"] == FLOW_CLASS) & result["community_id"].notna()]
-    carried = carried.drop_duplicates("community_id").set_index("community_id")[["src_ip", "dst_ip"]]
+    beacons = flows.groupby(["tenant_id", "src_ip", "dst_ip"])["event_time"].min().astype("int64")
+    carried = result[(result["telemetry_class"] == FLOW_CLASS) & result["community_id"].notna()
+                     & (result["flow_role"] == INITIATOR).fillna(False)]
+    carried = carried.drop_duplicates(["tenant_id", "community_id"])
+    carried = {(row.tenant_id, row.community_id): (row.src_ip, row.dst_ip) for row in carried.itertuples()}
     fired: dict = {}
 
     for (_, fingerprint) in fingerprints.iterrows():
         t1 = int(fingerprint["event_time"])
-        connection = _key(fingerprint, "community_id")
+        tenant = fingerprint["tenant_id"]
+        connection = (tenant, _key(fingerprint, "community_id"))
 
-        if (connection is not None and connection in carried.index):
-            (host, reached, method) = (*carried.loc[connection], HARD_CONNECTION)
+        if (connection in carried):
+            (host, reached, method) = (*carried[connection], HARD_CONNECTION)
         else:
             (host, reached, method) = (fingerprint["src_ip"], fingerprint["dst_ip"], VALUE_PAIR)
 
-        for ((source, destination), t2) in beacons.items():
-            if (source != host) or (same_destination and destination != reached):
+        for ((scope, source, destination), t2) in beacons.items():
+            if (scope != tenant) or (source != host) or (same_destination and destination != reached):
                 continue
 
             if (ordered and t2 < t1 - tolerance_ns):

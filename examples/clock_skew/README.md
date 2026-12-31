@@ -49,7 +49,7 @@ for row.
 
 ## The result
 
-All sixty-two shipped detections are swept, each over the pipeline that feeds it, through
+All sixty-four shipped detections are swept, each over the pipeline that feeds it, through
 [`rules.py`](./rules.py), which reduces every rule to what it accuses and reads every threshold, join tolerance
 and window from `savedsearches.conf`. The ladder is one millisecond, ten, a hundred, one second, ten, thirty and
 sixty; the chained rules continue to two minutes, four, ten, thirty, an hour, two and three, because their join
@@ -147,17 +147,33 @@ measured beside R-B-L7-004 against clocks that disagree, thirty-six rules now: t
 are the same to a minute of spread across the seven hosts. With quarantine on, ten seconds holds every application
 record, and R-P-L7-010 loses its four days with the other application rules, as R-P-L7-009 does.
 
-What a sweep can say depends on the clocks in the corpus, and the sixty-two fall into three groups that must
+It was run again on 2026-12-30 after the network corpus gained a direction for every flow, two more routers and two
+rules, R-B-L3-010 and R-D-L3-011. Both are unchanged to a minute on router clocks, thirty-eight rules measured against
+clocks that disagree now. One rule that held no longer does, and it is the new traffic that shows it: a beacon inside
+the estate that two routers report is one beacon only while their two reports of a flow can be told to be one. Past
+two seconds between the two routers -- eight seconds of spread across the five -- each flow is counted twice, the
+intervals alternate, and R-B-L3-002 loses that pair. It gains nothing, and keeps every beacon one router reports.
+`TC3StitchStage`'s `tolerance_seconds` is that bound; two seconds is far more than disciplined clocks differ by, and an
+estate whose routers are worse should raise it or fix them. Five clocks also put the scanner's router nearer the
+middle of the spread than three did, so R-P-L3-005 loses its one rise at sixty seconds where it was thirty.
+
+It was run again on 2026-12-31 after a review of those changes. R-D-L3-011 now reports the machine a connection reached
+behind a firewall's translation, R-B-L3-001 and R-D-L3-008 only a source inside the estate, R-B-L3-006 only a connection
+to the address its sources are counted at, and R-C-002 takes its pair from the record of the connection's opener, within
+the tenant. The network corpus gained the traffic those conditions are asserted on. Every rule breaks at the spread it
+broke at before, and every chain at the same second, gaining and losing what it did.
+
+What a sweep can say depends on the clocks in the corpus, and the sixty-four fall into three groups that must
 not be added together:
 
 | Group | Rules | What the sweep measured |
 | --- | --- | --- |
-| Inputs on clocks that disagree | 36 | A tolerance, or the spread at which the rule changes |
+| Inputs on clocks that disagree | 38 | A tolerance, or the spread at which the rule changes |
 | Inputs on one clock, in a corpus with several | 24 | Boundary sensitivity under a uniform shift, not a tolerance |
 | Corpus with one clock | 2 | Nothing; reported as not measured |
 
 **Measured against clocks that disagree** -- the estate's six collectors and three switches for layers 1 and 2,
-the campaign's eleven collectors for the chains, the network corpus's three routers, each of which stamps its own
+the campaign's eleven collectors for the chains, the network corpus's five routers, each of which stamps its own
 flows, the endpoint corpus's seven hosts, each of whose agents stamps its own process starts, the presentation
 corpus's inspection point, DHCP server and inventory feed, whose disagreement R-B-L6-001 reads through the machine
 it gates on, as R-B-L4-004 reads the transport corpus's through the machine it joins on, and the host score corpus's
@@ -170,9 +186,10 @@ flow exporter, inspection point and EDR, whose records meet in one row of the ho
 | **R-D-L2-004, MAC in two places** | unchanged to 60s on collectors; **changes at 60s on switches** |
 | R-B-L7-004, process ancestry novelty, and R-P-L7-011, process breadth trajectory | unchanged to 60s on host clocks |
 | R-P-L3-009, host drift trajectory | unchanged to 60s on the five collector clocks that feed and resolve the host frame |
-| R-B-L3-001, 002, 004, 006 and 007, R-D-L3-003 and 008 | unchanged to 60s on router clocks |
+| R-B-L3-001, 004, 006, 007 and 010, R-D-L3-003, 008 and 011 | unchanged to 60s on router clocks |
+| **R-B-L3-002, beaconing** | **changes at 8s on router clocks**, two seconds between the two that both report one beacon, losing that pair |
 | R-B-L6-001, new TLS client fingerprint, and R-B-L4-004, stack fingerprint mismatch | unchanged to 60s on collector clocks |
-| **R-P-L3-005, fan-out trajectory** | **changes at 30s on router clocks**, losing one of the scanner's twenty rises |
+| **R-P-L3-005, fan-out trajectory** | **changes at 60s on router clocks**, losing one of the scanner's rises |
 | **R-C-001, lateral movement chain** | **800s**, gaining a control |
 | **R-C-002, TLS anomaly precedes beaconing** | **1400s**, gaining a control |
 | **R-C-004, staged exfiltration** | **4000s**, gaining a control |
@@ -303,7 +320,7 @@ more than one collector:
 | --- | --- | --- |
 | Estate, layers 1 and 2 | No rule changes to 60s | No change to 1s; at 10s four of the six collectors are held whole -- 2350 records, all but the MAC table's and the RADIUS server's -- and the eleven rules reading them lose all sixteen accusations; at 30s all six are held and all eighteen rules lose all thirty-one |
 | Session, layer 5 | No rule changes to 60s, on the hour marks or off | No change to 1s; at 10s the identity provider and the RADIUS accounting feed are held and all nine rules lose all twenty-two accusations |
-| Network, layer 3 | No rule changes to 60s | No change to 1s; at 10s the flow collector and the DHCP server are held -- 1335 records, all but the inventory feed's at the middle of the spread -- and all eight rules lose all twenty-seven accusations |
+| Network, layer 3 | No rule changes to 60s | No change to 1s; at 10s the flow collector and the DHCP server are held -- 1956 records, all but the inventory feed's at the middle of the spread -- and all ten rules lose all thirty accusations |
 | Transport, layer 4 | No rule changes to 60s | No change to 1s; at 10s the packet sensor and the DHCP server are held, 483 records, and all four rules lose all five accusations |
 | Presentation, layer 6 | No rule changes to 60s | No change to 1s; at 10s the inspection point and the DHCP server are held, 525 records, and all six rules lose all twelve accusations, the client stack trajectory's three days among them |
 | Application | No rule changes to 60s | No change to 1s; at 10s every collector but the load balancer, at the middle of the spread, is held -- 5721 records -- and the six rules reading the resolver and the proxy lose all fifteen accusations, the subdomain and path count trajectories' four days each among them, while R-B-L7-007 keeps its one |

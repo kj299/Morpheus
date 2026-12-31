@@ -44,6 +44,7 @@ import presentation_pipeline
 import pytest
 import transport_pipeline
 
+from morpheus.compositions import flow_records
 from morpheus.config import Config
 from morpheus.pipeline import LinearPipeline
 from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
@@ -121,6 +122,7 @@ def _flow(rows: list, source: str, destination: str, when: int) -> None:
          "tc3.v1",
          f"{source}->{destination}",
          when,
+         tenant_id="corp",
          exporter_id="rtr-access-1:256",
          src_ip=source,
          src_port=50000 + len(rows),
@@ -257,7 +259,11 @@ def _layer_stages(config: Config, name: str, leases, inventory) -> list:
         return [TC7EndpointStage(config), ChainAnchorStage(config, candidates=[host_identity.HOST_KEY_COLUMN])]
 
     if (name == network_pipeline.TELEMETRY_CLASS):
-        own = network_pipeline.build_stages(config)
+        # The connection, its repeats and its direction first, as the composition does: the counts read them.
+        own = [
+            *flow_records.stages(config, "this harness", context=network_pipeline.context()),
+            *network_pipeline.build_stages(config)
+        ]
     elif (name == transport_pipeline.TELEMETRY_CLASS):
         own = transport_pipeline.build_stages(config)
     elif (name == presentation_pipeline.TELEMETRY_CLASS):

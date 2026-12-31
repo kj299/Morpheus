@@ -305,6 +305,11 @@ def unscored() -> tuple[_Unscored, ModelManifest]:
                           scores_from_ns=at(CORPUS_DAYS + 1, 0)))
 
 
+ESTATE_NETWORKS = [{"cidr": "10.0.0.0/24", "zone": "servers"}, {"cidr": "10.0.0.0/16", "zone": "workstations"}]
+"""The estate's networks: the server subnet, and the client pools around it."""
+
+
 def context() -> EstateContext:
-    """The estate's context this corpus is run under: the asset inventory of every workstation, with its peer group."""
-    return EstateContext(asset=build_store())
+    """The estate's context this corpus is run under: the asset inventory of every workstation, with its peer group,
+    and its networks."""
+    return EstateContext(asset=build_store(), extras={"estate_networks": ESTATE_NETWORKS})

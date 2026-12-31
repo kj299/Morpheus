@@ -34,14 +34,14 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   sealing period as the history's bucket. It is `envelope.health` as the corpus harnesses run it, so the file is
   what they assert. The context segment seals nothing and writes none.
 - `morpheus_edge.jsonlines`, sourcetype `morpheus:edge`: `EdgeEmitStage` over the same rows, for a segment whose
-  composition names its resolution hops in an `EDGE_HOPS` constant, as `morpheus.compositions.estate` does for the
-  estate.
-  A segment that names none writes no edge file; no segment's module names them yet.
+  composition names its resolution hops in an `EDGE_HOPS` constant, as the network, transport, presentation and
+  application segments do: each row to the address lease and the machine it resolved to.
+  A segment that names none writes no edge file.
 
 - **`--context DIR`** is the estate's context: the `context:identity`, `context:asset` and `context:application`
   records the context segment produces, one `context_<kind>.jsonlines` file each, and an `extras.json` for the
   estate's other inputs (the routers' shared VRRP addresses for the telemetry segment, the VPN egress networks for
-  the session segment). It defaults to the input directory's `context/`, which every enriching segment's sample
+  the session segment, the estate's own networks for the network and host segments). It defaults to the input directory's `context/`, which every enriching segment's sample
   has. A composition reads only the context it is given -- the package holds no estate -- and a segment run
   without what it reads stops before it delivers a record, naming the files it needed.
 - **`--state DIR`** restores every stage that remembers from the latest checkpoint in `DIR` before the first row.
@@ -56,6 +56,38 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   `cpu`, which is what every golden file is an artifact of. The class files are read on the host in both modes.
   `tests/morpheus/determinism/test_gpu_parity.py` holds every segment's GPU output to its CPU output, and runs
   only where there is a card.
+
+## Saying what is inside the estate
+
+`context/extras.json` for the network and host segments holds `estate_networks`, the list every east/west and
+north/south answer comes from:
+
+```json
+{"estate_networks": [{"cidr": "10.0.0.0/16", "zone": "workstations"},
+                     {"cidr": "10.0.1.0/24", "zone": "servers"},
+                     {"cidr": "2001:db8:40::/48", "zone": "servers"}]}
+```
+
+List every range the estate owns, public ranges and IPv6 included; the longest matching prefix names the zone. The
+key is required. `null` accepts the private ranges in its place, in which case nothing has a zone, R-B-L3-010 cannot
+fire, the estate's public and IPv6 ranges read as the outside, and every row says so in `direction_basis`.
+
+## Joining a connection across segments
+
+The handshake the inspection point saw and the flow the router reported are in two segments' outputs, so neither
+runner can write the edge between them. `join_connections.py` reads the layer 3, 4 and 6 records the runners delivered
+and writes those edges as `morpheus_edge.jsonlines`:
+
+```bash
+python examples/behavioral_analytics/join_connections.py out/network out/transport out/presentation \
+    --output out/connections --state state/connections
+```
+
+With `--state` it remembers how far it read each file and which records still wait for a lower layer, so it can run
+after each batch. It reads `morpheus_late.jsonlines` too, since a long connection's flow is the record most likely to be
+late. A run that dies part way leaves the next to read the same records again, from the same memory and before anything
+newer, so it writes the same edges: one can be there twice, with the same `link_uid`, and none is lost. A file that was replaced since the last run is read from its start, with a warning, so
+rotate the files after a run and not before one. Run one instance: two would each see half of a connection.
 
 `tests/morpheus/determinism/test_segment_runners.py` holds every runner to its composition: the files it writes
 from the committed samples are, line for line, the in-memory result rendered through the same wire. For the
@@ -304,9 +336,9 @@ stamps `_time` by applying the shipped `props.conf`'s own `TIME_PREFIX` and `TIM
 applies R-D-L2-004's predicate to the parsed JSON rather than to a frame.
 
 R-D-L2-004 is the rule this can be done for. It needs one collector and nothing else -- no `port_designations`
-lookup, no exclusion list, no TC-0 context store. Several of the sixty-two shipped detections need something an
+lookup, no exclusion list, no TC-0 context store. Several of the sixty-four shipped detections need something an
 estate has to supply first, a designation list, an exclusion list or the TC-0 context store, and the rest have not
-been run this way yet, so proving one rule end to end is worth more than gesturing at sixty-two.
+been run this way yet, so proving one rule end to end is worth more than gesturing at sixty-four.
 
 ## What the sample contains
 

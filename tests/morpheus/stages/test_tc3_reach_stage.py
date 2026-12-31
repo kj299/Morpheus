@@ -280,3 +280,53 @@ def test_a_stop_and_restore_round_trip_keeps_the_clock(config: Config):
     resumed.restore_state(stopped.checkpoint_state())
 
     assert [bool(value) for value in drive(config, resumed, after)["clock_refused"]] == [True, False]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_host_that_has_only_talked_the_other_way_has_a_history(config: Config):
+    # REGRESSION: a flow to the outside names no service and a flow inside names no network, and neither was recorded.
+    # A laptop's first remote desktop session after weeks of browsing, and a server's first upload after weeks of
+    # answering its own estate, were each the first sample of a history, which has no answer to "is this new".
+    browsing = {
+        **flows(["198.51.100.7", "198.51.100.8", "10.0.1.9", "10.0.1.9"], asns=["64500", "64500", None, None]),
+        "dst_is_estate": [False, False, True, True],
+        "dst_zone": [None, None, "server", "server"],
+        "dst_port": [443, 443, 3389, 3389],
+    }
+    options = {"internal_column": "dst_is_estate", "service_columns": ["dst_zone", "dst_port"]}
+    services = list(run(config, browsing, **options)["dst_service_first_seen"].astype("object"))
+
+    assert [None if pd.isna(value) else bool(value) for value in services] == [None, None, True, False]
+
+    serving = {
+        **flows(["10.0.0.9", "10.0.0.8", "198.51.100.7", "198.51.100.8"], asns=[None, None, "64500", "64500"]),
+        "dst_is_estate": [True, True, False, False],
+    }
+    networks = list(run(config, serving, internal_column="dst_is_estate")["dst_asn_first_seen"].astype("object"))
+
+    assert [None if pd.isna(value) else bool(value) for value in networks] == [None, None, True, False]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_host_that_has_only_reached_networks_with_no_zone_has_a_history(config: Config):
+    # REGRESSION: only a flow out of the estate was remembered as using no service, so a host that had talked to the
+    # estate's unzoned networks for weeks started its history with its first session into a named zone.
+    payload = {
+        **flows(["10.0.9.1", "10.0.9.2", "10.0.1.9", "10.0.1.9"]),
+        "dst_is_estate": [True, True, True, True],
+        "dst_zone": [None, None, "server", "server"],
+        "dst_port": [443, 443, 3389, 3389],
+    }
+    services = list(
+        run(config, payload, internal_column="dst_is_estate",
+            service_columns=["dst_zone", "dst_port"])["dst_service_first_seen"].astype("object"))
+
+    assert [None if pd.isna(value) else bool(value) for value in services] == [None, None, True, False]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_collector_that_starts_naming_networks_does_not_make_them_new(config: Config):
+    # An outside flow with no network is a gap in the record, and not a flow that went nowhere.
+    payload = {**flows(["198.51.100.7", "198.51.100.7"], asns=[None, "64500"]), "dst_is_estate": [False, False]}
+
+    assert run(config, payload, internal_column="dst_is_estate")["dst_asn_first_seen"].isna().all()

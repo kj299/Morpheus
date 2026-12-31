@@ -246,6 +246,11 @@ PUBLIC_ISSUER = "CN=Public Web CA, O=Example Trust"
 C2_PORT = 47000
 """The attacker's new stack's connection: the handshake that showed the new fingerprint, and the beacon's first flow
 record, which the flow exporter writes when that connection ends. One connection at two layers, one Community ID."""
+EDGE_EXPORTER = "rtr-edge-1:1280"
+EDGE_REPORT_NS = 20_000_000
+"""The site's edge router, which writes each direction of a connection as a record of its own, and how much later it
+sees one than the campus router does. Its records of the attacker's new connection are the corpus's only ones: the first
+repeats a flow already counted, and the second is the server's reply, whose source is the server."""
 
 
 def _ephemeral_port(rows: list) -> int:
@@ -261,8 +266,9 @@ def _flow(rows: list,
           src_port: typing.Optional[int] = None,
           dst_port: int = 445,
           bytes_out: int = 900,
-          bytes_in: int = 1400,
-          asn: str = "64512"):
+          bytes_in: typing.Optional[int] = 1400,
+          asn: str = "64512",
+          exporter: typing.Optional[str] = None):
     record = _envelope(rows, "netflow-01", "tc3.v1", f"{source}->{destination}", when)
     record.update({
         "src_ip": source,
@@ -274,6 +280,7 @@ def _flow(rows: list,
         "bytes_out": bytes_out,
         "bytes_in": bytes_in,
         "bgp_as_dst": asn,
+        "exporter_id": exporter,
     })
     rows.append(record)
 
@@ -490,6 +497,21 @@ def _build_command_and_control(flows: list, handshakes: list):
             })
             flows.append(record)
 
+            if (shared and count == 0):
+                for (source, destination, size) in ((record["src_ip"], record["dst_ip"], BEACON_BYTES),
+                                                    (record["dst_ip"], record["src_ip"], record["bytes_in"])):
+                    opened = source == actor.host
+                    _flow(flows,
+                          source,
+                          destination,
+                          when + EDGE_REPORT_NS,
+                          src_port=C2_PORT if opened else 443,
+                          dst_port=443 if opened else C2_PORT,
+                          bytes_out=size,
+                          bytes_in=None,
+                          asn="64500",
+                          exporter=EDGE_EXPORTER)
+
 
 REPLAY_SEVERITY = 90
 REPLAY_HOUR = 14
@@ -563,6 +585,17 @@ SITE_LOCATIONS = {HQ: (51.5074, -0.1278), EDINBURGH: (55.9533, -3.1883)}
 """The estate's own record of where its sites are, which a deployment supplies as it supplies the directory."""
 
 MANAGEMENT_PREFIXES = ("10.99.0.0/24", )
+ESTATE_NETWORKS = [{
+    "cidr": "10.20.0.0/16", "zone": "campus"
+}, {
+    "cidr": "10.30.0.0/16", "zone": "desks"
+}, {
+    "cidr": "10.99.0.0/24", "zone": "management"
+}, {
+    "cidr": "10.0.0.0/8"
+}]
+"""The estate's networks: the campus and the desks of its two sites, the management network, and the servers' ranges,
+which this corpus gives no names."""
 """The estate's management network, where its switches', routers' and controllers' own interfaces live. A
 deployment supplies it as it supplies the directory, and records it against VLAN 99 in `vlan_designations`."""
 
@@ -944,7 +977,11 @@ def build_corpus() -> dict[str, pd.DataFrame]:
 
     # Every flow names the router that metered it, which is what stamped its times.
     flow_frame = frame(flows)
-    flow_frame["exporter_id"] = [_flow_exporter(source) for source in flow_frame["src_ip"]]
+    flow_frame["exporter_id"] = [
+        given if isinstance(given, str) else _flow_exporter(source)
+        for (given, source) in zip(flow_frame["exporter_id"], flow_frame["src_ip"])
+    ]
+    flow_frame["bytes_in"] = flow_frame["bytes_in"].astype("Int64")
 
     return envelope.attach_all({
         FLOW_CLASS: flow_frame,
@@ -971,5 +1008,6 @@ def context() -> EstateContext:
                              "saas_asset": saas_pipeline.build_stores()[1],
                              "site_locations": SITE_LOCATIONS,
                              "management_prefixes": MANAGEMENT_PREFIXES,
+                             "estate_networks": ESTATE_NETWORKS,
                              "session_end_ns": at(LAST_DAY + 1),
                          })

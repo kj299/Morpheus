@@ -48,6 +48,8 @@ from morpheus.messages import MessageMeta
 from morpheus.pipeline.execution_mode_mixins import GpuAndCpuMixin
 from morpheus.pipeline.pass_thru_type_mixin import PassThruTypeMixin
 from morpheus.pipeline.single_port_stage import SinglePortStage
+from morpheus.utils.column_assign import to_host_list
+from morpheus.utils.entity_key import normalize_text
 from morpheus.utils.event_clock import CLOCK_REFUSED_COLUMN
 from morpheus.utils.event_clock import clock_for_skew_seconds
 from morpheus.utils.event_clock import event_times_ns
@@ -150,6 +152,48 @@ class TelemetryStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
             The times, and one boolean per row saying which were refused, for `_refuse`.
         """
         return guard_times(self._clock, event_times_ns(df, time_column, time_unit))
+
+    def _counted_times(self,
+                       df,
+                       time_column: str,
+                       time_unit: str = "ns",
+                       counted_column: typing.Optional[str] = None) -> tuple[list, list, list]:
+        """
+        `_guarded_times`, with the time of every row `counted_column` marks false replaced by `None` as well.
+
+        A count of what a source did must leave out a record that repeats another exporter's and one that is the
+        other end's reply; `TC3StitchStage` says which those are. Such a row still passes the clock, so it moves the
+        stream's progress like any other, and reaches the stage's arithmetic as a row with nothing to measure.
+
+        Returns
+        -------
+        tuple of (list, list, list)
+            The times, which were refused, and which rows are not to be counted. Without a `counted_column` every
+            row is.
+
+        Raises
+        ------
+        KeyError
+            If `counted_column` is given and absent. A pipeline that asked for repeats to be left out and has no
+            stage saying which they are would count every one of them.
+        """
+        (times, refused) = self._guarded_times(df, time_column, time_unit)
+
+        skipped = self._not_counted(df, counted_column)
+
+        return ([None if skip else time for (time, skip) in zip(times, skipped)], refused, skipped)
+
+    def _not_counted(self, df, counted_column: typing.Optional[str]) -> list[bool]:
+        """Which rows `counted_column` leaves out; raises as `_counted_times` does."""
+        if (counted_column is None):
+            return [False] * len(df)
+
+        if (counted_column not in df.columns):
+            raise KeyError(f"{type(self).__name__} leaves out rows by {counted_column!r}, which is not present in the "
+                           "DataFrame. Place TC3StitchStage before it.")
+
+        # A null says nothing against the row, and only an explicit false leaves it out.
+        return [normalize_text(value) in ("False", "false", "0") for value in to_host_list(df, counted_column)]
 
     def _refuse(self, df, refused: typing.Sequence[bool], *, logger: logging.Logger, what: str, outcome: str) -> int:
         """Mark this stage's refusals in `clock_refused` and log them; see `morpheus.utils.event_clock.refuse_rows`."""

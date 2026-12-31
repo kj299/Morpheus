@@ -62,6 +62,13 @@ SESSION_KEY_COLUMN = "session_key"
 SESSION_METHOD_COLUMN = "session_resolution"
 SESSION_UID_COLUMN = "session_binding_uid"
 ID_COLUMNS = ["collector_id", "schema_version", "origin_hash", "collector_seq"]
+EDGE_HOPS = {
+    "hop_method_columns": [LEASE_METHOD_COLUMN, INVENTORY_METHOD_COLUMN],
+    "hop_uid_columns": [LEASE_UID_COLUMN, INVENTORY_UID_COLUMN],
+    "hop_layers": [3, 7],
+}
+"""The two hops `resolver_stages` makes, as `EdgeEmitStage` takes them: an address through the DHCP server's leases, and
+an interface through the EDR agent's inventory. A composition that resolves its hosts with it names them as its own."""
 
 
 def _close(config: Config, dataframes: list, stage: TC2BindingStage, impose_order: bool) -> pd.DataFrame:

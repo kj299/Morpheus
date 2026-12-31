@@ -47,6 +47,7 @@ TEN_YEARS_NS = 3650 * 24 * 3600 * 10**9
 NS_PER_UNIT = {"ns": 1, "us": 10**3, "ms": 10**6, "s": 10**9}
 
 KEEPS_NO_EVENT_TIME_STATE = {
+    "TC3DirectionStage": "it looks each record's two addresses up in the estate's list and holds no history",
     "TC5DriftStage": "its history is a sequence of windows keyed by window_id, and it reads no event time",
     "TC5ScoreStage": "it scores each row against the model its window's manifest names, and holds no history",
     "TC4AbpScoreStage": "it scores each flow on that flow's own features and holds no history",

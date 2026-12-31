@@ -68,6 +68,11 @@ NOT_STATE = {
         "_store": "the store sorts a fact's versions on first read and caches that; the store itself is a "
                   "constructor argument, rebuilt from the same context source on restart",
     },
+    "TC3DirectionStage": {
+        "_networks":
+            "the estate's networks cache the addresses they have placed; the list itself is a constructor "
+            "argument, given again on restart, and an address is placed the same way with or without the cache",
+    },
 }
 """Attributes that change under a frame and are deliberately not memory, with why."""
 

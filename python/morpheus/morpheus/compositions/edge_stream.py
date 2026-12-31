@@ -33,6 +33,14 @@ from morpheus.stages.lineage.edge_emit_stage import EdgeEmitStage
 from morpheus.stages.output.in_memory_sink_stage import InMemorySinkStage
 from morpheus.utils.determinism import DEFAULT_ORDER_COLUMNS
 
+CONNECTION = {
+    "join_column": "community_id",
+    "alias_column": "community_id_translated",
+    "scope_columns": ["tenant_id"],
+}
+"""How `EdgeEmitStage` recognizes one connection across layers: its Community ID, or the one it has beyond an address
+translation, within one tenant."""
+
 
 def emit(config: Config, rows: pd.DataFrame, **stage_kwargs) -> pd.DataFrame:
     """

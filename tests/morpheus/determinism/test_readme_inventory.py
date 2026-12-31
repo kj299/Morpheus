@@ -42,6 +42,7 @@ this whole file exists because nobody has.
 """
 
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -430,6 +431,16 @@ def readme_text() -> str:
         return handle.read()
 
 
+def latest_search_head_path() -> str:
+    """The recorded search-head run beside the validation notes, or the newest archived one when none is current."""
+    if (os.path.exists(SEARCH_HEAD_RESULTS)):
+        return SEARCH_HEAD_RESULTS
+
+    archive = os.path.join(os.path.dirname(SEARCH_HEAD_RESULTS), "search_head_runs")
+
+    return os.path.join(archive, sorted(os.listdir(archive))[-1])
+
+
 def shipped_rules_at(layers: str) -> list:
     """The rule stanzas whose identifier names one of the given layer digits."""
     (shipped, _) = shipped_rules()
@@ -464,11 +475,18 @@ def test_the_boundary_bullet_counts_the_layer_3_4_6_7_stages_and_searches():
     assert from_words(match.group(2)) == len(rules), (f"the README says {match.group(2)} detection searches ship for "
                                                       f"layers 3, 4, 6 and 7; {len(rules)} stanzas do: {rules}")
 
-    # "all twenty-four have run on a search head" repeats the figure in the next sentence.
-    repeated = re.search(r"and all\s+([\w-]+) have run on a search head", readme_text())
+    # How many of them have run on a search head is the latest recorded run's to say, and not every rule need have.
+    with open(latest_search_head_path(), encoding="utf-8") as handle:
+        results = json.load(handle)
 
-    assert repeated is not None, "the bullet no longer says all of those searches have run on a search head"
-    assert from_words(repeated.group(1)) == len(rules), f"the README says all {repeated.group(1)} have run"
+    ran = {name.split(" - ")[0] for name in results["searches"]} & {rule.split(" - ")[0] for rule in rules}
+    repeated = re.search(r"\b([\w-]+) have run on a search head over the sample events", readme_text())
+
+    assert repeated is not None, "the bullet no longer says how many of those searches have run on a search head"
+    assert from_words(repeated.group(1)) == len(ran), f"the README says {repeated.group(1)} have run; {len(ran)} have"
+
+    for rule in {rule.split(" - ")[0] for rule in rules} - ran:
+        assert rule in readme_text(), f"{rule} has not run on a search head and the README does not name it"
 
 
 def test_the_siem_row_states_the_latest_search_head_run():
@@ -478,8 +496,6 @@ def test_the_siem_row_states_the_latest_search_head_run():
     # is `search_head_results.json` while the expectations it matched are the ones written; once a change to the
     # corpus or the stanzas supersedes it, the run is kept under `search_head_runs/`, the row says what was *then*
     # written and that no run has returned the new expectation yet, and this reads the newest archived run instead.
-    import json  # pylint: disable=import-outside-toplevel
-
     runs = re.findall(r"returned what (is|was then) written for all ([\w-]+)(?: the app now ships)?, with (\d+)",
                       readme_text())
 
@@ -496,14 +512,11 @@ def test_the_siem_row_states_the_latest_search_head_run():
 
     if (os.path.exists(SEARCH_HEAD_RESULTS)):
         assert tense == "is", "a recorded run is committed, so the row's last run is the one the expectations match"
-        results_path = SEARCH_HEAD_RESULTS
     else:
         assert tense == "was then", "no recorded run is committed, so the row's last run matched an earlier expectation"
         assert "no run has returned" in readme_text(), "the row must say the current expectation awaits a run"
-        results_path = os.path.join(
-            os.path.dirname(SEARCH_HEAD_RESULTS),
-            "search_head_runs",
-            sorted(os.listdir(os.path.join(os.path.dirname(SEARCH_HEAD_RESULTS), "search_head_runs")))[-1])
+
+    results_path = latest_search_head_path()
 
     with open(results_path, encoding="utf-8") as handle:
         results = json.load(handle)
@@ -511,9 +524,18 @@ def test_the_siem_row_states_the_latest_search_head_run():
     assert stated_searches == len(results["searches"]), (f"the README says all {spelled} searches ran; "
                                                          f"{os.path.basename(results_path)} holds "
                                                          f"{len(results['searches'])}")
-    assert stated_searches == len(expected["searches"]), (f"the README says all {spelled}; "
-                                                          f"expected_results.json expects {len(expected['searches'])}")
-    assert stated_searches == stanzas, f"the README says all {spelled}; savedsearches.conf holds {stanzas} stanzas"
+
+    if (tense == "is"):
+        assert stated_searches == len(
+            expected["searches"]), (f"the README says all {spelled}; "
+                                    f"expected_results.json expects {len(expected['searches'])}")
+        assert stated_searches == stanzas, f"the README says all {spelled}; savedsearches.conf holds {stanzas} stanzas"
+    else:
+        # The run is of the searches there were. How many there are now is what the row says awaits one.
+        awaiting = re.search(r"no run has returned what is written for the ([\w-]+) the app now ships", readme_text())
+
+        assert awaiting is not None, "the row must say how many searches the current expectation covers"
+        assert from_words(awaiting.group(1)) == len(expected["searches"]) == stanzas
 
     # VALIDATION.md narrates each run as "for all <N> over <events> indexed events, and the detections wrote <R>
     # risk records"; the last such sentence is the latest run. If that phrasing ever goes, this half of the check

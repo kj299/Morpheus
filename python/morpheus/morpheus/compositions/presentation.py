@@ -125,6 +125,9 @@ SETTINGS = {
 """The settings that decide this corpus's output, digested into `config_hash` by `stamping.envelope_for`."""
 RULES = ("R-B-L6-001", "R-D-L6-002", "R-D-L6-003", "R-B-L6-004", "R-D-L6-005", "R-P-L6-006")
 """The shipped rules that read this corpus's columns; their thresholds are folded into `pipeline_fingerprint`."""
+EDGE_HOPS = host_identity.EDGE_HOPS
+"""The resolution hops a deployment writes to `morpheus:edge`: each record's address to its interface and its
+machine."""
 
 
 def build_stages(config: Config, hosts: typing.Optional[tuple] = None, *, context: EstateContext = None) -> list:

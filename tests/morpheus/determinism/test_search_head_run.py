@@ -113,7 +113,7 @@ def test_every_search_is_dispatched_once_in_the_prescribed_order(runner):
     order = [name for (name, _) in runner.ordered(names)]
     phases = dict(runner.ordered(names))
 
-    assert sorted(order) == sorted(names) and len(order) == len(set(order)) == 87
+    assert sorted(order) == sorted(names) and len(order) == len(set(order)) == 89
 
     position = {name: index for (index, name) in enumerate(order)}
     refreshes = [name for name in names if phases[name] == "refresh"]
@@ -130,7 +130,7 @@ def test_every_search_is_dispatched_once_in_the_prescribed_order(runner):
     # the trajectory rule reads it.
     writers = [name for name in names if runner.writes_risk(name)]
 
-    assert len(writers) == 62
+    assert len(writers) == 64
     assert max(position[name] for name in writers) < position[runner.CHAIN]
     assert position[runner.SUMMARY] < position[runner.TRAJECTORY] < position[runner.CHAIN]
     assert min(position[name] for name in expiries) > max(position[name] for name in names if name not in expiries)
@@ -324,6 +324,24 @@ added are absent from the earlier runs and are not compared. R-B-L7-004 returns 
 the watchlist's boost, which a row count does not see. Each older step's summary figure overrides this one's.
 """
 
+BEFORE_THE_DIRECTIONS = {
+    "R-B-L3-002 - Beaconing": 6,
+    "Behavior summary - per-layer scores": 9036,
+}
+"""What every run so far found where the network corpus's direction cases changed the answer.
+
+The corpus gained a beacon inside the estate that two routers report, which the beacon rule returns, and the flows of
+the hosts R-B-L3-010 and R-D-L3-011 are asserted on, of a public address a firewall forwards and of an internet scanner,
+which the summary groups. Each older step's summary figure overrides
+this one's.
+"""
+
+ADDED_WITH_THE_DIRECTIONS = {
+    "R-B-L3-010 - First administration across zones",
+    "R-D-L3-011 - Answered inbound connection to a workstation",
+}
+"""The two searches that arrived with them, which no search head has run."""
+
 
 def _present(changes: dict, run: dict) -> dict:
     """The changes a later step made, restricted to the searches this run dispatched."""
@@ -367,6 +385,7 @@ def test_the_first_run_differed_from_what_was_written_in_exactly_the_two_ways_it
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run), **_present(BEFORE_THE_TRAJECTORIES, run),
         **devices,
         **_present(BEFORE_THE_SERVICES, run),
@@ -406,6 +425,7 @@ def test_the_second_run_differed_from_what_is_written_only_where_the_trajectory_
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -469,6 +489,7 @@ def test_the_fourth_run_differs_from_what_is_written_only_where_the_learned_mode
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -500,6 +521,7 @@ def test_the_fifth_run_differs_from_what_is_written_only_where_the_host_baseline
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -531,6 +553,7 @@ def test_the_sixth_run_differs_from_what_is_written_only_where_the_network_objec
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -571,6 +594,7 @@ def test_the_seventh_run_differs_from_what_is_written_only_where_the_platform_ar
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -603,6 +627,7 @@ def test_the_eighth_run_differs_from_what_is_written_only_where_the_leases_arriv
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -634,6 +659,7 @@ def test_the_ninth_run_differs_from_what_is_written_only_where_the_services_arri
     }
 
     assert differing == {
+        **_present(BEFORE_THE_DIRECTIONS, run),
         **_present(BEFORE_THE_DESK_SPOOF, run),
         **_present(BEFORE_THE_TRAJECTORIES, run),
         **_present(BEFORE_THE_DEVICES, run),
@@ -664,7 +690,10 @@ def test_the_tenth_run_differs_from_what_is_written_only_where_the_devices_arriv
     }
 
     assert differing == {
-        **_present(BEFORE_THE_DESK_SPOOF, run), **_present(BEFORE_THE_TRAJECTORIES, run), **BEFORE_THE_DEVICES
+        **_present(BEFORE_THE_DIRECTIONS, run),
+        **_present(BEFORE_THE_DESK_SPOOF, run),
+        **_present(BEFORE_THE_TRAJECTORIES, run),
+        **BEFORE_THE_DEVICES
     }
     assert len(run["searches"]) == 75 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 213
@@ -704,7 +733,7 @@ def test_the_eleventh_run_differs_from_what_is_written_only_where_the_host_segme
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == {**BEFORE_THE_DESK_SPOOF, **BEFORE_THE_HOSTS}
+    assert differing == {**BEFORE_THE_DIRECTIONS, **BEFORE_THE_DESK_SPOOF, **BEFORE_THE_HOSTS}
     assert len(run["searches"]) == 78 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 221
 
@@ -730,7 +759,12 @@ def test_the_twelfth_run_differs_from_what_is_written_only_where_the_trajectory_
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == {**BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES, **BEFORE_THE_DESK_SPOOF, **BEFORE_THE_TRAJECTORIES}
+    assert differing == {
+        **BEFORE_THE_DIRECTIONS,
+        **BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES,
+        **BEFORE_THE_DESK_SPOOF,
+        **BEFORE_THE_TRAJECTORIES
+    }
     assert len(run["searches"]) == 80 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 224
     assert {row["rule_id"] for row in run["checks"]["host_watchlist"]} == {"R-P-L3-009"}
@@ -757,7 +791,7 @@ def test_the_thirteenth_run_differs_from_what_is_written_only_where_the_desk_spo
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == {**BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES, **BEFORE_THE_DESK_SPOOF}
+    assert differing == {**BEFORE_THE_DIRECTIONS, **BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES, **BEFORE_THE_DESK_SPOOF}
     assert len(run["searches"]) == 82 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 233
     assert {
@@ -788,9 +822,9 @@ def test_the_fourteenth_run_differs_from_what_is_written_only_where_the_http_and
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES
+    assert differing == {**BEFORE_THE_DIRECTIONS, **BEFORE_THE_HTTP_AND_PROCESS_TRAJECTORIES}
     assert len(run["searches"]) == 83 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
-    assert set(expected) - set(run["searches"]) == {
+    assert set(expected) - set(run["searches"]) - ADDED_WITH_THE_DIRECTIONS == {
         "R-P-L7-010 - Path count trajectory",
         "R-P-L7-011 - Process breadth trajectory",
         "Pipeline health - stage counts",
@@ -829,9 +863,9 @@ def test_the_fifteenth_run_differs_from_what_is_written_only_by_the_stage_counts
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == BEFORE_THE_REQUEST_BODIES
+    assert differing == {**BEFORE_THE_DIRECTIONS, **BEFORE_THE_REQUEST_BODIES}
     assert len(run["searches"]) == 85 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
-    assert set(expected) - set(run["searches"]) == {
+    assert set(expected) - set(run["searches"]) - ADDED_WITH_THE_DIRECTIONS == {
         "Pipeline health - stage counts", "R-B-L7-003 - Sensitive data in transit"
     }
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 242
@@ -856,7 +890,33 @@ def test_the_sixteenth_run_differs_from_what_is_written_only_where_the_request_b
         for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
     }
 
-    assert differing == BEFORE_THE_REQUEST_BODIES
+    assert differing == {**BEFORE_THE_DIRECTIONS, **BEFORE_THE_REQUEST_BODIES}
     assert len(run["searches"]) == 86 and len(expected) == len(splunk_conf.stanzas(APP_SAVED_SEARCHES))
-    assert set(expected) - set(run["searches"]) == {"R-B-L7-003 - Sensitive data in transit"}
+    assert set(expected) - set(run["searches"]) - ADDED_WITH_THE_DIRECTIONS == {
+        "R-B-L7-003 - Sensitive data in transit"
+    }
     assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 242
+
+
+TWENTIETH_RUN = os.path.join(VALIDATE, "search_head_runs", "2026-11-08T1654Z.json")
+"""The run over the events plan section 4.7c regenerated, the latest there is."""
+
+
+def test_the_twentieth_run_differs_from_what_is_written_only_where_the_directions_arrived():
+    # Made on 2026-11-08: all eighty-seven then matched, with 245 risk records. Against the events the direction cases
+    # added it differs in the beacon rule and the summary, and has neither of the two new searches.
+    with open(TWENTIETH_RUN, encoding="utf-8") as handle:
+        run = json.load(handle)
+
+    with open(EXPECTED, encoding="utf-8") as handle:
+        expected = json.load(handle)["searches"]
+
+    differing = {
+        name: entry["rows"]
+        for (name, entry) in run["searches"].items() if entry["rows"] != expected[name]["expected_rows"]
+    }
+
+    assert differing == BEFORE_THE_DIRECTIONS
+    assert len(run["searches"]) == 87
+    assert set(expected) - set(run["searches"]) == ADDED_WITH_THE_DIRECTIONS
+    assert run["checks"]["risk_records"]["written"] == run["checks"]["risk_records"]["indexed"] == 245

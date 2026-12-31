@@ -115,7 +115,7 @@
       "expected_rows": 1,
       "expected_empty": false,
       "contributing_rows": 30,
-      "why": "One notable, for the scanner, and now against the host's own fortnight rather than a literal. 10.0.0.50 reached its three servers in every working hour of fourteen days and then 5, 20, 45 and 80 internal destinations in successive scored hours: every scored hour is a step above that history, and the last clears the floor of fifty the rule keeps from the literal it shipped with, so 30 flows contribute. The DHCP server is the control the step answers: its Monday-morning conflict checks reach sixty internal addresses, which the literal fired on every Monday, and its own Mondays reach sixty-four, so this one is no step. 10.0.0.60 reaches thirty addresses on the public internet every hour and fails the internal proportion. The scanner_allowlist lookup ships header-only, so nothing is excluded here.",
+      "why": "One notable, for the scanner, and now against the host's own fortnight rather than a literal. 10.0.0.50 reached its three servers in every working hour of fourteen days and then 5, 20, 45 and 80 internal destinations in successive scored hours: every scored hour is a step above that history, and the last clears the floor of fifty the rule keeps from the literal it shipped with, so 30 flows contribute. The DHCP server is the control the step answers: its Monday-morning conflict checks reach sixty internal addresses, which the literal fired on every Monday, and its own Mondays reach sixty-four, so this one is no step. 10.0.0.60 reaches thirty addresses on the public internet every hour and fails the internal proportion. 93.184.216.122 is on the internet and knocks on three of the estate's public addresses in each of two hours every day, then on sixty of them in the last scored hour: it steps, it clears the floor and every address is the estate's, and it is the source being outside that keeps it out. The scanner_allowlist lookup ships header-only, so nothing is excluded here.",
       "key_values": [
         [
           "10.0.0.50"
@@ -123,11 +123,12 @@
       ]
     },
     "R-B-L3-002 - Beaconing": {
-      "expected_rows": 6,
+      "expected_rows": 7,
       "expected_empty": false,
-      "contributing_rows": 76,
-      "why": "One notable, for the pair 10.0.0.70:93.184.216.34, which exchanges a 512-byte message every five minutes for four hours. The negative control is 10.0.0.80, which makes plenty of flows to one file server at the ragged intervals a person produces and whose coefficient of variation is above 1.0 -- an order of magnitude above the 0.15 threshold. Grouped by flow_pair_key rather than by src_ip, because a host that beacons to one address and browses to five hundred others would have the beacon averaged away by a search keyed on the host. Five more pairs come from the campaign corpus, R-C-002's five hosts each sending a 512-byte message every sixty seconds; the rule reports all five on their regularity alone, and 40 more mature rows contribute.",
+      "contributing_rows": 112,
+      "why": "Two notables from the network corpus. One is the pair 10.0.0.70:93.184.216.34, which exchanges a 512-byte message every five minutes for four hours. The other is 10.0.0.170:10.0.1.171, the same rhythm between two of the estate's own hosts, which two routers each report twenty milliseconds apart: counted twice its intervals alternate between nothing and five minutes, at a coefficient of variation near one, and TC3StitchStage counts it once. The negative control is 10.0.0.80, which makes plenty of flows to one file server at the ragged intervals a person produces and whose coefficient of variation is above 1.0 -- an order of magnitude above the 0.15 threshold. Grouped by flow_pair_key rather than by src_ip, because a host that beacons to one address and browses to five hundred others would have the beacon averaged away by a search keyed on the host. Five more pairs come from the campaign corpus, R-C-002's five hosts each sending a 512-byte message every sixty seconds; the rule reports all five on their regularity alone, and 40 of the 112 contributing rows are theirs.",
       "key_values": [
+        "10.0.0.170:10.0.1.171",
         "10.0.0.70:93.184.216.34",
         "10.20.2.5:203.0.113.100",
         "10.20.2.6:203.0.113.101",
@@ -139,7 +140,7 @@
     "R-D-L3-003 - Reserved-range egress": {
       "expected_rows": 1,
       "expected_empty": false,
-      "why": "One flow, to 240.0.0.1. Low volume and high signal by nature, which is only true if the classification is right about everything else -- so what this number really asserts is that the other 1536 flows are correctly classified as ordinary. The classification is parsers/ip.py's, through TC3ReachStage, so the search holds no copy of the reserved ranges.",
+      "why": "One flow, to 240.0.0.1. Low volume and high signal by nature, which is only true if the classification is right about everything else -- so what this number really asserts is that the other 2301 flows are correctly classified as ordinary. The classification is parsers/ip.py's, through TC3ReachStage, so the search holds no copy of the reserved ranges.",
       "key_values": [
         {
           "src_ip": "10.0.0.90",
@@ -185,7 +186,7 @@
       "expected_rows": 1,
       "expected_empty": false,
       "contributing_rows": 5,
-      "why": "One notable, for 10.0.2.15, a finance workstation the inventory records as one. Its fortnight held one visitor an hour, its owner's jump host; in the third scored hour fourteen internal sources reach it, and the five flows that take the count from ten to fourteen contribute. Two controls: the DNS server, reached by eighteen clients this morning and by twenty on its own Mondays, never steps; the application server steps to fifteen clients when a new service is pointed at it, and is a server. Flows from the campaign carry no baseline and no destination role, so they reach no row.",
+      "why": "One notable, for 10.0.2.15, a finance workstation the inventory records as one. Its fortnight held one visitor an hour, its owner's jump host; in the third scored hour fourteen internal sources reach it, and the five flows that take the count from ten to fourteen contribute. Three controls: the DNS server, reached by eighteen clients this morning and by twenty on its own Mondays, never steps; the application server steps to fifteen clients when a new service is pointed at it, and is a server; and 198.18.41.1, a public address the firewall forwards, steps to fifteen sources, fourteen of them clients of the server published behind it, and the one flow to the workstation behind another of its ports carries that count and that workstation's role, which is why the search asks that the role be the counted address's own. Flows from the campaign carry no baseline and no destination role, so they reach no row.",
       "key_values": [
         [
           "10.0.2.15"
@@ -208,10 +209,40 @@
       "expected_rows": 1,
       "expected_empty": false,
       "contributing_rows": 16,
-      "why": "One notable, for 10.0.0.130, which tries forty ports on one internal server and is answered on each: the sixteen flows from the twenty-fifth port on contribute. The conferencing client 10.0.0.140 reaches thirty ports on its media relay, which is outside the estate, and the horizontal scanner reaches eighty addresses on one port; neither is this rule's shape.",
+      "why": "One notable, for 10.0.0.130, which tries forty ports on one internal server and is answered on each: the sixteen flows from the twenty-fifth port on contribute. The conferencing client 10.0.0.140 reaches thirty ports on its media relay, which is outside the estate, and the horizontal scanner reaches eighty addresses on one port; neither is this rule's shape. 93.184.216.122 tries thirty ports of one of the estate's public addresses and more than twenty-five are the estate's, and it is on the internet, which does that all day.",
       "key_values": [
         [
           "10.0.0.130"
+        ]
+      ]
+    },
+    "R-B-L3-010 - First administration across zones": {
+      "expected_rows": 1,
+      "expected_empty": false,
+      "contributing_rows": 1,
+      "why": "One notable, for 10.0.0.150, a workstation whose fortnight reached the server zone's web and file services and nothing else, and which opens remote desktop to three servers in it in the third scored hour. The service is new to it once, so the first of the three is the row and the other two are the host's next flows. Each control differs from it in one condition: the same host's first use of port 8443, which administers nothing; its first remote desktop session to a neighbour, inside its own zone; 10.0.0.160, which administers a server this way every working day; and 10.0.0.165, on its first morning, to which everything is new. The campaign's flows cross zones too and none has a fortnight behind it.",
+      "key_values": [
+        [
+          "10.0.0.150",
+          "servers",
+          "tcp",
+          3389
+        ]
+      ]
+    },
+    "R-D-L3-011 - Answered inbound connection to a workstation": {
+      "expected_rows": 2,
+      "expected_empty": false,
+      "contributing_rows": 2,
+      "why": "Two notables. 10.0.0.190 answers an outside address on 3389. The same address tries 10.0.0.191 forty seconds later and gets nothing back, which is the background every address on the internet sees; and it reaches the application server on 443, which is a server and is there to be reached. 10.0.0.192 is reached through port 13389 of 198.18.41.1, which the firewall forwards to its 3389. The firewall's record is the only one of that connection and the address is on nobody's list, so the workstation is known only from the record's translated destination, and the notable is about it. The server published on that address's port 443 answers fourteen clients and is there to.",
+      "key_values": [
+        [
+          "10.0.0.190",
+          3389
+        ],
+        [
+          "10.0.0.192",
+          3389
         ]
       ]
     },
@@ -635,7 +666,7 @@
     "R-C-002 - TLS anomaly precedes beaconing": {
       "expected_rows": 1,
       "expected_empty": false,
-      "why": "One chain, and the first time this rule has returned a row: it used to read the two detections' notables, which only exist once those detections have run, and now reads the scored events. 10.20.2.5, settled on one TLS stack across twenty-four handshakes, presented a new one to 203.0.113.100, and fourteen minutes later its beacon to that address matured. Four others do both halves with one condition broken and are quiet: 10.20.2.6 was already beaconing an hour before its new stack; 10.20.2.7's beacon went to a different address than its new stack; 10.20.2.8's beacon matured sixty-seven minutes later; 10.20.2.9 had five handshakes behind it, so its new stack is only new because the host is. Every one of the five beacons is an R-B-L3-002 notable, and four of the five new stacks are R-B-L6-001 notables, on their own. The new stack's connection is the one the beacon's first flow record closes, so the two share a Community ID and the pair comes from the flow record: join_method is hard:community_id. No control's fingerprint shares a connection with a flow, and each would be joined on its addresses.",
+      "why": "One chain, and the first time this rule has returned a row: it used to read the two detections' notables, which only exist once those detections have run, and now reads the scored events. 10.20.2.5, settled on one TLS stack across twenty-four handshakes, presented a new one to 203.0.113.100, and fourteen minutes later its beacon to that address matured. Four others do both halves with one condition broken and are quiet: 10.20.2.6 was already beaconing an hour before its new stack; 10.20.2.7's beacon went to a different address than its new stack; 10.20.2.8's beacon matured sixty-seven minutes later; 10.20.2.9 had five handshakes behind it, so its new stack is only new because the host is. Every one of the five beacons is an R-B-L3-002 notable, and four of the five new stacks are R-B-L6-001 notables, on their own. The new stack's connection is the one the beacon's first flow record closes, so the two share a Community ID and the pair comes from the flow record: join_method is hard:community_id. The site's edge router reports the same connection as two records, one for each direction, and the reply's names the server as its source: the pair is read from the opener's records only. No control's fingerprint shares a connection with a flow, and each would be joined on its addresses.",
       "key_values": [
         {
           "src_ip": "10.20.2.5",
@@ -645,19 +676,19 @@
       ]
     },
     "Behavior summary - per-layer scores": {
-      "expected_rows": 9036,
+      "expected_rows": 9412,
       "expected_empty": false,
-      "contributing_rows": 18672,
-      "why": "One summary row per (five-minute bin, osi_layer, entity_key, lineage_id) over the 18672 scored events on `morpheus:score:l1` through `l7` and `morpheus:score:host`. It was 320 before the estate pipeline rendered these events: the same layers 1 and 2, plus the desk authentications made in that hour, which add their own groups. `peak_z` is null on every row but layer 5's scored week and the host segment's, because only TC5ScoreStage produces `max_abs_z`, and it leaves each corpus's training fortnight unscored; a null aggregate does not drop a row, so the count is a statement about the grouping, not about scoring coverage. The figures grew twice more as layers landed: layer 3 contributes 411 scored flows keyed on source addresses, layer 4 contributes 432 scored packets keyed on flows, layer 6 contributes 105 scored handshakes keyed on hosts, and layer 7 contributes 1780 DNS queries and HTTP requests keyed on the clients that made them, 1333 SaaS operations keyed on the principals who performed them and 1403 process starts keyed on the hosts that ran them, none of which shares an entity with the estate's ports and principals or with each other. The campaign corpus the chained rules are asserted on adds 308 flows, 82 host logins, 108 session records, 555 packets, 165 handshakes, 241 process starts and 555 SaaS operations on the layer 3 to 7 sourcetypes, sharing entities with one another and with no other corpus. The layer 1 figure grew by 61 rows and 13 groups when a sixth port joined the estate: the one whose optic is swapped with the link dropping, which is R-D-L1-001's control. The layer 5 figure grew by 280 events when the session corpus gained the fortnight its models are trained on, with two more principals -- the one whose account is taken over and the joiner -- so its rows reach the search head with null scores and no model version, as they leave the pipeline. The figures grew again when step 9 gave layer 3 a fortnight of ordinary history before its scored hours: the network corpus now contributes 1184 flows where it contributed 411, and the presentation corpus 130 handshakes with a personal device among them; the campaign gained a principal who reaches a workstation and the flows of its exfiltrators' breach connections. And again when step 10 gave the port, the link, the VLAN and the 802.1X exchange behaviour of their own: the layer 1 stream grew from 305 polls of five ports to 793 of thirteen, the MAC table by 45 rows with a camera VLAN, a printer and a guest, and the 802.1X stream by 122 events from two lab benches reauthenticating every two minutes, 655 events in all. And when step 11 gave the SaaS corpus a second tenant whose sync service exports twice a day, 212 operations, and gave the layer 3 corpus one late flow, which goes to morpheus:late, where neither a detection nor the summary reads it. And when step 13 gave the application corpus a week of per-client history before its event day, so each client's DNS and HTTP rows are measured against its own busiest day: DNS queries grew from 440 to 1984 and HTTP requests from 740 to 2515, and the service class adds 303 connections keyed on the services they reached. Layer 4 gained 24 packets from the hosts whose stacks R-B-L4-004 compares with their browsers' claims, and layer 6 17 handshakes from the address that fronts two names. And when step 15 gave the estate's switches and router a poll of their own and put the campaign's headquarters desk ports in front of the rules: the device class adds 305 polls keyed on the devices, the campaign 292 port polls and 1125 MAC table walks on layers 1 and 2, which it had not sent before, and 12 flows from its four intruders. And when step 8's host segment arrived with a sourcetype of its own: 1568 rows, one per workstation per hour over three weeks, each its own group because the frame's event time is the hour's start and the entity is the machine, 536 of them scored and carrying a `peak_z`, which no row of any other layer but 5 does. And when the daily drift reached the TLS and DNS columns: the presentation corpus gained a week of 336 handshakes from the two hosts R-P-L6-006 is asserted on, and the application corpus 248 queries from the client paced under R-B-L7-001's floor, each keyed on the host or client that made it."
+      "contributing_rows": 19437,
+      "why": "One summary row per (five-minute bin, osi_layer, entity_key, lineage_id) over the 19437 scored events on `morpheus:score:l1` through `l7` and `morpheus:score:host`. It was 320 before the estate pipeline rendered these events: the same layers 1 and 2, plus the desk authentications made in that hour, which add their own groups. `peak_z` is null on every row but layer 5's scored week and the host segment's, because only TC5ScoreStage produces `max_abs_z`, and it leaves each corpus's training fortnight unscored; a null aggregate does not drop a row, so the count is a statement about the grouping, not about scoring coverage. The figures grew twice more as layers landed: layer 3 contributes 411 scored flows keyed on source addresses, layer 4 contributes 432 scored packets keyed on flows, layer 6 contributes 105 scored handshakes keyed on hosts, and layer 7 contributes 1780 DNS queries and HTTP requests keyed on the clients that made them, 1333 SaaS operations keyed on the principals who performed them and 1403 process starts keyed on the hosts that ran them, none of which shares an entity with the estate's ports and principals or with each other. The campaign corpus the chained rules are asserted on adds 308 flows, 82 host logins, 108 session records, 555 packets, 165 handshakes, 241 process starts and 555 SaaS operations on the layer 3 to 7 sourcetypes, sharing entities with one another and with no other corpus. The layer 1 figure grew by 61 rows and 13 groups when a sixth port joined the estate: the one whose optic is swapped with the link dropping, which is R-D-L1-001's control. The layer 5 figure grew by 280 events when the session corpus gained the fortnight its models are trained on, with two more principals -- the one whose account is taken over and the joiner -- so its rows reach the search head with null scores and no model version, as they leave the pipeline. The figures grew again when step 9 gave layer 3 a fortnight of ordinary history before its scored hours: the network corpus now contributes 1184 flows where it contributed 411, and the presentation corpus 130 handshakes with a personal device among them; the campaign gained a principal who reaches a workstation and the flows of its exfiltrators' breach connections. And again when step 10 gave the port, the link, the VLAN and the 802.1X exchange behaviour of their own: the layer 1 stream grew from 305 polls of five ports to 793 of thirteen, the MAC table by 45 rows with a camera VLAN, a printer and a guest, and the 802.1X stream by 122 events from two lab benches reauthenticating every two minutes, 655 events in all. And when step 11 gave the SaaS corpus a second tenant whose sync service exports twice a day, 212 operations, and gave the layer 3 corpus one late flow, which goes to morpheus:late, where neither a detection nor the summary reads it. And when step 13 gave the application corpus a week of per-client history before its event day, so each client's DNS and HTTP rows are measured against its own busiest day: DNS queries grew from 440 to 1984 and HTTP requests from 740 to 2515, and the service class adds 303 connections keyed on the services they reached. Layer 4 gained 24 packets from the hosts whose stacks R-B-L4-004 compares with their browsers' claims, and layer 6 17 handshakes from the address that fronts two names. And when step 15 gave the estate's switches and router a poll of their own and put the campaign's headquarters desk ports in front of the rules: the device class adds 305 polls keyed on the devices, the campaign 292 port polls and 1125 MAC table walks on layers 1 and 2, which it had not sent before, and 12 flows from its four intruders. And when step 8's host segment arrived with a sourcetype of its own: 1568 rows, one per workstation per hour over three weeks, each its own group because the frame's event time is the hour's start and the entity is the machine, 536 of them scored and carrying a `peak_z`, which no row of any other layer but 5 does. And when the daily drift reached the TLS and DNS columns: the presentation corpus gained a week of 336 handshakes from the two hosts R-P-L6-006 is asserted on, and the application corpus 248 queries from the client paced under R-B-L7-001's floor, each keyed on the host or client that made it. And when the network corpus gained the traffic whose direction is asserted, 546 flows: the two hosts whose fortnight says which services they use, a beacon inside the estate that two routers report, and a resolver whose router exports each direction as a record of its own. And by 219 when that traffic gained its edge: 217 flows from the clients and the one caller of a public address the firewall forwards and from an internet scanner of the estate's public range, and two in the campaign, an edge router's records of the connection R-C-002 joins on, one for each direction."
     },
     "Chain assembly - cross-layer risk": {
       "expected_rows": 1,
       "expected_empty": false,
-      "distinct_lineage_ids": 3774,
+      "distinct_lineage_ids": 4090,
       "maximum_layer_span": 3,
       "two_layer_chains": 24,
       "three_layer_chains": 15,
-      "chains_with_a_method": 1487,
+      "chains_with_a_method": 1803,
       "three_layer_chain_methods": [
         "soft:directory",
         "soft:dot1x",

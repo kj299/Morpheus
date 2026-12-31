@@ -459,8 +459,8 @@ tunes a plan against them.
 - **Applications.** No service or application entity, no per-client DNS or HTTP baseline. Step 13 built
   `tc7_service`, the application kind of TC-0 and both baselines.
 - **Platforms.** Nearly every sentence: the envelope fields are produced and validated, the determinism
-  stamp runs in all thirteen pipelines, `morpheus:health` exists, Kafka Connect is configured and all
-  eighty-seven searches have run on a search head.
+  stamp runs in all thirteen pipelines, `morpheus:health` exists, Kafka Connect is configured and
+  eighty-seven of the eighty-nine searches have run on a search head; R-B-L3-010 and R-D-L3-011 have not.
 
 ## The plan
 

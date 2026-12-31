@@ -195,3 +195,36 @@ def test_malformed_row_raises_when_requested(config: Config):
 def test_constructor_validation(config: Config, kwargs: dict):
     with pytest.raises(ValueError):
         CommunityIdStage(config, **kwargs)
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_translated_flow_carries_the_id_the_far_side_computes(config: Config):
+    data = {
+        "src_ip": ["10.0.0.5", "10.0.0.6", "10.0.0.7"],
+        "dst_ip": ["8.8.8.8", "8.8.8.8", "198.18.40.9"],
+        "protocol": ["tcp"] * 3,
+        "src_port": [50000, 50001, 50002],
+        "dst_port": [443] * 3,
+        "nat_src_ip": ["198.18.40.1", None, None],
+        "nat_src_port": [61000, None, None],
+        "nat_dst_ip": [None, None, "10.0.1.9"],
+        "nat_dst_port": [None, None, 8443],
+    }
+    stage = CommunityIdStage(config, dst_ip_column="dst_ip", dst_port_column="dst_port", translated_prefix="nat_")
+    result = stage.on_data(MessageMeta(get_df_class(config.execution_mode)(data)))
+
+    # A source translation keeps the destination, a destination translation keeps the source, and the flow nothing
+    # translated has no second tuple.
+    assert column_values(result, "community_id_translated") == [
+        community_id("198.18.40.1", "8.8.8.8", 6, 61000, 443),
+        None,
+        community_id("10.0.0.7", "10.0.1.9", 6, 50002, 8443)
+    ]
+    assert column_values(result, "community_id")[0] == community_id("10.0.0.5", "8.8.8.8", 6, 50000, 443)
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_no_translated_id_is_written_unless_asked_for(config: Config, flow_df):
+    result = CommunityIdStage(config).on_data(MessageMeta(flow_df)).copy_dataframe()
+
+    assert "community_id_translated" not in result.columns
