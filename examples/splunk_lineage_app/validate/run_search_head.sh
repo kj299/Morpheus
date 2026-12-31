@@ -21,8 +21,8 @@
 #
 #   SPLUNK_PASSWORD='choose-one' examples/splunk_lineage_app/validate/run_search_head.sh
 #
-# The container is left running so a search can be rerun by hand at http://localhost:8000; `docker compose down -v`
-# in this directory removes it and its data.
+# The container is left running so a search can be rerun by hand at http://localhost:8000, on this machine only.
+# `SPLUNK_PASSWORD=any docker compose down -v` in this directory removes it and its data.
 
 set -euo pipefail
 
@@ -93,8 +93,8 @@ if ! CHECK="$(timeout 120 docker exec -u splunk "${CONTAINER}" /opt/splunk/bin/s
     echo "An authenticated search did not succeed. It said:"
     echo "${CHECK:-nothing, and did not return within two minutes}"
     if grep -q "Login failed" <<<"${CHECK}"; then
-        echo "The container keeps the password it was first started with. Remove it with 'docker compose down -v'"
-        echo "in ${HERE} and run this again with the password you want."
+        echo "The container keeps the password it was first started with. Remove it with"
+        echo "'SPLUNK_PASSWORD=any docker compose down -v' in ${HERE} and run this again with the password you want."
     fi
     exit 1
 fi

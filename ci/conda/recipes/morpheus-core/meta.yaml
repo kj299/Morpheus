@@ -130,7 +130,7 @@ outputs:
         - sqlalchemy <2.0 # 2.0 is incompatible with pandas=1.3
         - tqdm =4.*
         - typing_utils =0.1.*
-        - urllib3>=2.3,<3
+        - urllib3>=2.8,<3
         - watchdog =3.0.*
         - websockets
         - xgboost # the abp-pcap-xgb booster, scored on the CPU from models/inventory

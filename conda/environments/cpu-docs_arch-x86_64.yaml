@@ -27,6 +27,7 @@ dependencies:
 - python=3.12
 - sphinx-copybutton>=0.5
 - sphinx>=8.2
+- urllib3>=2.8
 - vale
 - xgboost
 - yapf

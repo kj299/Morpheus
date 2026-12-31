@@ -37,6 +37,7 @@ import typing
 
 import pandas as pd
 import pytest
+import yaml
 
 from _utils.number_words import from_words
 from morpheus.stages.telemetry.tc7_endpoint_stage import normalize_image_path
@@ -2786,3 +2787,13 @@ def test_the_l5_l2_expiry_keeps_exactly_what_is_written(expected: dict):
         "dot1x_identity": identity, "port_key": port_key, "kept_buckets": count
     } for ((identity, port_key),
            count) in sorted(collections.Counter((row["dot1x_identity"], row["auth_port_key"]) for row in kept).items())]
+
+
+def test_the_search_head_has_no_published_password_and_no_port_beyond_this_machine():
+    # REGRESSION: started without a password, the container took one written in this public file, and Docker offered
+    # its web and management ports to the whole network. An admin of Splunk can run commands.
+    with open(os.path.join(VALIDATE, "docker-compose.yml"), encoding="utf-8") as handle:
+        splunk = yaml.safe_load(handle)["services"]["splunk"]
+
+    assert splunk["environment"]["SPLUNK_PASSWORD"].startswith("${SPLUNK_PASSWORD:?")
+    assert splunk["ports"] == ["127.0.0.1:8000:8000", "127.0.0.1:8089:8089"]

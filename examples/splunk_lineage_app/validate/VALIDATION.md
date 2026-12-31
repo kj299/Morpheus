@@ -195,7 +195,8 @@ below, dispatches every search the app ships in the order this document prescrib
 search, how many risk records the detections wrote and the index holds, and the risk on every chain that spans
 three layers. Commit it; `tests/morpheus/determinism/test_search_head_run.py` compares it with
 [`expected_results.json`](./expected_results.json). The container is left
-running for rerunning a search by hand at <http://localhost:8000>; `docker compose down -v` here removes it.
+running for rerunning a search by hand at <http://localhost:8000>, which only this
+machine can reach; `SPLUNK_PASSWORD=any docker compose down -v` here removes it.
 
 Two adjustments make the run faithful, and both are the runner's rather than the reader's:
 

@@ -18,6 +18,7 @@ dependencies:
 - pytest-asyncio
 - pytest-benchmark
 - python=3.12
+- urllib3>=2.8
 - xgboost
 - yapf
 name: cpu-test_arch-x86_64
