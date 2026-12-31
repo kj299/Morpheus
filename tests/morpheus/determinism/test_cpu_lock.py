@@ -200,6 +200,20 @@ def test_every_action_ci_runs_is_pinned_to_a_release_commit():
         assert re.fullmatch(r"uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*", line), line
 
 
+def test_no_job_keeps_the_checkout_s_token_or_runs_a_branch_s_name():
+    # A checkout writes its token into .git/config unless told not to, where every later step and package can read it.
+    # A branch's name put straight into a script is run as part of it; through the environment it is only a value.
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        workflow = yaml.safe_load(handle)
+
+    steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+
+    assert len(checkouts) == len(workflow["jobs"])
+    assert [step["with"].get("persist-credentials") for step in checkouts] == [False] * len(checkouts)
+    assert not [step["run"] for step in steps if "${{" in step.get("run", "")]
+
+
 def test_the_prose_styles_are_committed_and_never_downloaded():
     # `vale sync` fetches the newest release of every style `.vale.ini` lists under Packages. A release could then fail
     # a change that had nothing to do with it, and a failed download did fail a run on main.

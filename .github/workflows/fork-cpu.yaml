@@ -65,6 +65,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # This runner has no GPU. Say so on every run, with how old the GPU verdict is against this code
       # (guide 13, plan item 9); the step only reports, and never fails the run.
@@ -140,6 +141,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
@@ -161,7 +163,10 @@ jobs:
 
       - name: Lint the Python the change adds or modifies
         shell: bash -el {0}
-        run: ci/scripts/fork_lint.sh "origin/${{ github.base_ref || github.ref_name }}"
+        # Through the environment, because a branch's name written into the script would be run as part of it.
+        env:
+          BASE_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: ci/scripts/fork_lint.sh "origin/${BASE_BRANCH}"
 
       - name: Check the prose and build the documentation
         if: success() || failure()
@@ -182,6 +187,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          persist-credentials: false
 
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1

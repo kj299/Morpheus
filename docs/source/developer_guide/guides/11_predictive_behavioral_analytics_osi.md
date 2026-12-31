@@ -4323,7 +4323,7 @@ Pass 4 measures each of these and records which the fork reuses.
   source's prior packets rather than the mean, since a source that is really two hosts behind one address is
   bimodal and a mean describes neither.
   **Two things the corpus caught that the prose had not.** R-B-L3-004 is written as a shift of "more than one
-  hop-equivalent", and read strictly that excludes a shift of one -- which is exactly what a single interposed
+  hop-equivalent," and read strictly that excludes a shift of one -- which is exactly what a single interposed
   device produces, so the threshold is inclusive and a test asserts that raising it would miss the case the rule
   exists for. And the addresses the RFCs reserve for documentation are classified as private, so the first draft
   of the corpus reported a host browsing the public internet as one that never left the estate, which is the
@@ -5011,7 +5011,7 @@ matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mod
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
 thirteen did again on 2026-12-30.
 That is sixty-five stages and fifty-eight supporting
-modules, covered by 3,310 distinct tests, itemized in
+modules, covered by 3,312 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

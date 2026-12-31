@@ -14,13 +14,15 @@ services:
     container_name: morpheus-lineage-validate
     environment:
       SPLUNK_START_ARGS: --accept-license
-      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-changeme-please}
+      # No default: one written here is a published admin password, and an admin of Splunk can run commands.
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:?set it to the admin password the container should start with}
       # Recent images refuse to start without accepting Splunk's General Terms as well as the license.
       SPLUNK_GENERAL_TERMS: --accept-sgt-current-at-splunk-com
       SPLUNK_APPS_URL: ""
     ports:
-      - "8000:8000"   # web
-      - "8089:8089"   # management; run_search_head.py drives the searches with the splunk CLI inside the container
+      # This machine only. Without the address Docker publishes a port to the whole network, past most host firewalls.
+      - "127.0.0.1:8000:8000"   # web
+      - "127.0.0.1:8089:8089"   # management; run_search_head.py drives the searches with the splunk CLI inside the container
     volumes:
       # The app, the validation-only settings, the sample events and the runner, all read-only and all outside
       # /opt/splunk/etc. The image's provisioning changes the owner of everything under /opt/splunk/etc as it

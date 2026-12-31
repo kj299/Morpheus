@@ -208,6 +208,13 @@ viz_frames*
 
 examples/behavioral_analytics/notables.jsonlines
 
+# What a crash leaves behind: a copy of the process's memory, with whatever secrets it held.
+core.[0-9]*
+
+# What a GPU run writes at the root; the verdict that is kept is copied to ci/artifacts under its date.
+/gpu_run*.txt
+/gpu_conformance*.json
+
 # The fork CPU workflow installs its environment from this explicit package list; it is source, not a build product.
 !ci/scripts/cpu_env/linux-64-cpu.lock
 

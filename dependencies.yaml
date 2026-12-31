@@ -390,7 +390,7 @@ dependencies:
           - sqlalchemy<2.0 # 2.0 is incompatible with pandas=1.3
           - tqdm=4
           - typing_utils=0.1
-          - urllib3>=2.3,<3
+          - urllib3>=2.8,<3 # 2.8.0 fixes CVE-2026-97687 and CVE-2026-97689
           - watchdog=3.0
           - websockets
           - xgboost # the abp-pcap-xgb booster, scored on the CPU from models/inventory
@@ -433,13 +433,16 @@ dependencies:
           - morpheus-core=25.06
           - onnxruntime # the SID model, scored on the CPU from models/inventory
           # Arrow as the tiers were verified with it. cudf 25.02 admits newer, and the solver takes 17 once gflags is
-          # pinned; hold it until the tiers have been run and the goldens checked against a newer one on purpose.
+          # pinned; hold it until the tiers have been run and the goldens checked against a newer one on purpose. Arrow 15
+          # and cudf 25.02 also hold protobuf at 4.25, and libxml2 and lxml at releases with published flaws; nothing here
+          # reads XML or protobuf from anyone else, and they move when RAPIDS does.
           - pyarrow=15.0
           - pylint
           - pytest
           - pytest-asyncio
           - pytest-benchmark # pyproject.toml's pytest options pass --benchmark-disable
           - python=3.12
+          - urllib3>=2.8 # as the runtime list has it, so that the tiers run on what an installation gets
           - xgboost # the abp-pcap-xgb booster, scored on the CPU from models/inventory
           - yapf
 
