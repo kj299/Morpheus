@@ -273,6 +273,29 @@ def test_every_place_that_ships_torch_ships_one_release_without_the_known_flaws(
     assert all(tuple(map(int, pin[:3])) >= (2, 13, 0) for pin in stated.values()), stated
 
 
+FLOORS = {
+    "libbrotlicommon": "1.1.1",
+    "libwebp": "1.6",
+    "pillow": "13",
+    "starlette": "1.3.1",
+    "scikit-learn": "1.5",
+}
+"""The first release of each package without the flaws published against it, as far as the RAPIDS release lets it
+move. A ceiling on any of them is how Pillow came to be held at a release with more than fifty."""
+
+
+@pytest.mark.parametrize("name", ["all", "dev", "runtime"])
+def test_no_environment_admits_a_release_with_a_known_flaw(name: str):
+    request = _yaml("conda", "environments", f"{name}_cuda-128_arch-x86_64.yaml")
+    packages = [package for package in request["dependencies"] if isinstance(package, str)]
+
+    for (package, floor) in FLOORS.items():
+        specs = [spec for spec in packages if re.split(r"[=<>! ]", spec)[0] == package]
+        operator = "=" if package == "scikit-learn" else ">="
+
+        assert specs == [f"{package}{operator}{floor}"], (name, package)
+
+
 def test_the_pip_pins_are_everything_pip_installed():
     inspected = json.dumps({
         "installed": [

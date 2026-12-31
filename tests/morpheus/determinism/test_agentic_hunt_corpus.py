@@ -36,6 +36,7 @@ import os
 import random
 import re
 import time
+import unicodedata
 
 import pytest
 
@@ -78,8 +79,14 @@ SYNTHETIC = {
 values are built here, in pieces, so that no file in the repository holds anything a secret scanner would report."""
 
 EXAMPLE_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
-UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
-"""Characters that hide text or drive a terminal. None may reach a finding."""
+
+
+def _unsafe(text: str) -> list:
+    """
+    The characters of `text` that hide it or drive a terminal: every control and format character but the tab and
+    the line feed. None may reach a finding.
+    """
+    return [c for c in text if unicodedata.category(c) in ("Cc", "Cf") and c not in "\t\n"]
 
 
 def _corpus(name: str) -> list:
@@ -413,7 +420,7 @@ def _assert_safe(value, where: str) -> None:
     assert SYNTHETIC["GITHUB_TOKEN"] not in text, where
     assert EXAMPLE_KEY not in text, where
     assert not re.search(r"(?i)\b(?:https?|ftp)://|(?<![a-z0-9@/.])www\.(?=[a-z0-9-]+\.)|javascript:", text), where
-    assert not UNSAFE.search(text), (where, [hex(ord(c)) for c in UNSAFE.findall(text)][:5])
+    assert not _unsafe(text), (where, [hex(ord(c)) for c in _unsafe(text)][:5])
 
 
 def test_no_field_of_any_finding_can_carry_a_credential_a_link_or_a_control_character():

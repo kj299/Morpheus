@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import io
+import logging
+
 import pytest
 
 from _utils.frames import column_values
@@ -23,6 +26,7 @@ from morpheus.messages import MessageMeta
 from morpheus.pipeline import LinearPipeline
 from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
 from morpheus.stages.output.in_memory_sink_stage import InMemorySinkStage
+from morpheus.stages.telemetry import tc5_drift_stage
 from morpheus.stages.telemetry.tc5_drift_stage import TC5DriftStage
 from morpheus.utils.type_utils import get_df_class
 
@@ -214,41 +218,43 @@ def test_missing_column_raises(config: Config):
         run(config, payload)
 
 
-def _at_warning(caplog: pytest.LogCaptureFixture, work) -> str:
-    """Run `work` with warnings captured off the emitting module's logger, which does not propagate."""
-    import logging
+def _warnings_from(work) -> str:
+    """
+    What the stage's logger wrote while `work` ran, read through a handler of this test's own: whether pytest's also
+    hears a logger that does not propagate depends on pytest's version, and a record heard twice counts twice.
+    """
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setLevel(logging.WARNING)
 
-    from morpheus.stages.telemetry import tc5_drift_stage
-
-    tc5_drift_stage.logger.addHandler(caplog.handler)
+    tc5_drift_stage.logger.addHandler(handler)
     try:
-        with caplog.at_level(logging.WARNING):
-            work()
+        work()
     finally:
-        tc5_drift_stage.logger.removeHandler(caplog.handler)
+        tc5_drift_stage.logger.removeHandler(handler)
 
-    return caplog.text
+    return stream.getvalue()
 
 
 @pytest.mark.gpu_and_cpu_mode
-def test_several_rows_for_one_window_are_reported(config: Config, caplog: pytest.LogCaptureFixture):
+def test_several_rows_for_one_window_are_reported(config: Config):
     # The trajectory counts windows, so a frame carrying one row per authentication rather than one row per
     # window reads four authentications in an afternoon as a four-window run -- exactly the shape R-P-L5-006
     # fires on. The stage cannot aggregate on the operator's behalf without guessing which score to keep, so it
     # says what it saw. Silence here would make the rule fire on a batching choice.
     payload = frame([1.0, 1.4, 1.9, 2.5], windows=[100, 100, 100, 100])
 
-    assert "repeating an entity's window" in _at_warning(caplog, lambda: run(config, payload))
+    assert "repeating an entity's window" in _warnings_from(lambda: run(config, payload))
 
 
 @pytest.mark.gpu_and_cpu_mode
-def test_one_row_per_window_is_not_reported(config: Config, caplog: pytest.LogCaptureFixture):
+def test_one_row_per_window_is_not_reported(config: Config):
     # The negative control. A warning that fires on well-formed frames is a warning operators learn to ignore.
-    assert "repeating an entity's window" not in _at_warning(caplog, lambda: run(config, frame(CLIMB)))
+    assert "repeating an entity's window" not in _warnings_from(lambda: run(config, frame(CLIMB)))
 
 
 @pytest.mark.cpu_mode
-def test_the_scoreless_warning_is_said_once_rather_than_per_batch(config: Config, caplog: pytest.LogCaptureFixture):
+def test_the_scoreless_warning_is_said_once_rather_than_per_batch(config: Config):
     # In a deployment without `TC5ScoreStage` or without a model, nothing produces mean_abs_z, so the scoreless
     # branch is the branch it takes on every batch forever. Saying it once is what keeps it a notice rather than the
     # log, and a notice drowned in its own repetition is not a notice.
@@ -260,7 +266,7 @@ def test_the_scoreless_warning_is_said_once_rather_than_per_batch(config: Config
         for _ in range(2):
             stage.on_data(MessageMeta(get_df_class(config.execution_mode)(dict(payload))))
 
-    assert _at_warning(caplog, two_batches).count("found no mean_abs_z column") == 1
+    assert _warnings_from(two_batches).count("found no mean_abs_z column") == 1
 
 
 def test_constructor_validation(config: Config):
