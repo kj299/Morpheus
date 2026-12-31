@@ -4323,7 +4323,7 @@ Pass 4 measures each of these and records which the fork reuses.
   source's prior packets rather than the mean, since a source that is really two hosts behind one address is
   bimodal and a mean describes neither.
   **Two things the corpus caught that the prose had not.** R-B-L3-004 is written as a shift of "more than one
-  hop-equivalent", and read strictly that excludes a shift of one -- which is exactly what a single interposed
+  hop-equivalent," and read strictly that excludes a shift of one -- which is exactly what a single interposed
   device produces, so the threshold is inclusive and a test asserts that raising it would miss the case the rule
   exists for. And the addresses the RFCs reserve for documentation are classified as private, so the first draft
   of the corpus reported a host browsing the public internet as one that never left the estate, which is the
