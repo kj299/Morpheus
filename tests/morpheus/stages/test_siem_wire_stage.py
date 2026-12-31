@@ -23,6 +23,8 @@ which is the whole reason the defect this stage prevents went unnoticed for so l
 """
 
 import datetime
+import io
+import logging
 import os
 import re
 
@@ -35,6 +37,7 @@ from morpheus.messages import ControlMessage
 from morpheus.messages import MessageMeta
 from morpheus.pipeline import LinearPipeline
 from morpheus.stages.input.in_memory_source_stage import InMemorySourceStage
+from morpheus.stages.output import siem_wire_stage
 from morpheus.stages.output.in_memory_sink_stage import InMemorySinkStage
 from morpheus.stages.output.siem_wire_stage import SiemWireStage
 from morpheus.utils import siem_sourcetypes
@@ -301,11 +304,19 @@ def test_a_missing_anchor_column_names_the_consequence(config: Config):
 
 
 @pytest.mark.cpu_mode
-def test_the_requirement_can_be_relaxed_for_exploration(config: Config, capfd: pytest.CaptureFixture):
-    # Read from the file descriptor rather than caplog: Morpheus configures its own handlers and the record does
-    # not propagate to the root logger pytest attaches to.
-    result = run_stage(config, {"event_time": [SAMPLE_NS]}, "morpheus:score:l2", require_columns=False)
-    warned = capfd.readouterr().err
+def test_the_requirement_can_be_relaxed_for_exploration(config: Config):
+    # Read through a handler of this test's own: whether caplog or standard error hears a logger that does not
+    # propagate depends on pytest's version.
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+
+    siem_wire_stage.logger.addHandler(handler)
+    try:
+        result = run_stage(config, {"event_time": [SAMPLE_NS]}, "morpheus:score:l2", require_columns=False)
+    finally:
+        siem_wire_stage.logger.removeHandler(handler)
+
+    warned = stream.getvalue()
 
     assert "auth_unpaired" in warned
     # The anchor is present here, so the sentence about index-time stamping does not belong in this warning.
