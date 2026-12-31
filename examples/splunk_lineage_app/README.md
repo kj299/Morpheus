@@ -469,9 +469,10 @@ sourcetypes and add rules for machine-speed intrusions by AI agents. They are in
 
 They write to `behavior_risk` with the fields "Chain assembly - cross-layer risk" reads from a risk record,
 `lineage_id` among them, so it picks them up beside this app's own rules.
-They are not part of this app, and nothing in this repository tests them. `kj299/siem_fun` says every field they read is
-in this app's contract (`python/morpheus/morpheus/utils/siem_sourcetypes.py`), except `dst_port` on layer 3, and
-gives a field check to run before enabling them.
+They are not part of this app, and nothing in this repository tests them. Every field they read is in this app's
+contract (`python/morpheus/morpheus/utils/siem_sourcetypes.py`). Two of the layer 3 fields, `dst_port` and `flow_role`,
+joined it on 2026-12-31, so `kj299/siem_fun` gives a field check to run before enabling the searches on events from an
+older version.
 
 The four are also in the [behavior list](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment) that `kj299/siem_fun` publishes as CSV and JSON,
 as records of the kind `morpheus_rule`, beside the rules for estates that do not run this pipeline.
