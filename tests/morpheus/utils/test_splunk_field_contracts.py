@@ -49,6 +49,9 @@ PROPS = os.path.join(APP, "props.conf")
 # Splunk's own, plus the ones every search may lean on.
 SPLUNK_INTRINSICS = {"_time", "_key", "_raw", "_indextime", "index", "sourcetype", "source", "host", "count"}
 
+ADDINFO_FIELDS = {"info_min_time", "info_max_time", "info_sid", "info_search_time"}
+"""What `addinfo` puts on every row: the range the search is run over, its identifier and when it ran."""
+
 KNOWN_UNPRODUCED: dict = {}
 """Fields the searches read that nothing in this repository writes, each with the reason it is still referenced.
 
@@ -135,6 +138,9 @@ def created_in(search: str) -> set:
     # `lookup <table> <match fields> OUTPUT a b` defines a and b for the rest of the pipeline.
     for clause in re.findall(r"\bOUTPUT(?:NEW)?\s+([^|]*)", search, flags=re.IGNORECASE):
         created.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", clause))
+
+    if (re.search(r"\|\s*addinfo\b", search)):
+        created.update(ADDINFO_FIELDS)
 
     return created
 
@@ -912,6 +918,17 @@ def test_a_read_outside_the_contract_would_be_caught():
     assert "resolution_method" in reads["morpheus:score:l3"]
     assert "resolution_method" not in contract_columns("morpheus:score:l3")
     assert "total" not in reads["morpheus:score:l3"], "a field the search itself creates is not a read"
+
+
+def test_the_searchs_own_range_is_a_field_only_after_addinfo():
+    # R-C-002 asks how much was read before a fingerprint. Without the command the field is null, the comparison is
+    # never true, and the rule is silent.
+    search = "index=behavior_events sourcetype=morpheus:score:l6 | addinfo | where _time >= info_min_time + 7200"
+    without = search.replace("| addinfo ", "")
+
+    assert "info_min_time" not in reads_by_sourcetype(search)["morpheus:score:l6"]
+    assert "info_min_time" in reads_by_sourcetype(without)["morpheus:score:l6"]
+    assert "info_min_time" in referenced_in(without) - created_in(without) - producible()
 
 
 def test_a_chained_rule_attributes_each_base_search_to_its_own_sourcetype():

@@ -24,13 +24,16 @@ see.
 
 import importlib.util
 import os
+import re
 import sys
 
 import pandas as pd
 import pytest
 
 from morpheus.config import Config
+from morpheus.stages.telemetry.tc3_beacon_stage import DEFAULT_WINDOW_SECONDS
 from morpheus.utils import splunk_conf
+from morpheus.utils.arrival_regularity import DEFAULT_MIN_INTERVALS
 from morpheus.utils.determinism import diff_frames
 from morpheus.utils.determinism import frame_digest
 from morpheus.utils.entity_key import normalize_hostname
@@ -169,7 +172,9 @@ def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFra
 @pytest.mark.gpu_and_cpu_mode
 def test_permutation_within_windows(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     for seed in (1, 2, 3):
-        assert diff_frames(result, cp_.run_pipeline(pipeline_config, golden.permuted(corpus, seed, cp_.PERIOD_SECONDS))) is None, seed
+        shuffled = cp_.run_pipeline(pipeline_config, golden.permuted(corpus, seed, cp_.PERIOD_SECONDS))
+
+        assert diff_frames(result, shuffled) is None, seed
 
 
 @pytest.mark.gpu_and_cpu_mode
@@ -933,6 +938,85 @@ def test_a_connection_of_another_tenant_is_another_connection(result: pd.DataFra
     # The beacon alone moved to the other tenant, so this one has a new stack and nothing that followed it.
     elsewhere = result.assign(tenant_id=result["tenant_id"].where(~flows, "other"))
     assert not cp_.c2_chains(elsewhere) and not clock_skew_rules.chain_decisions(elsewhere)["R-C-002"]
+
+
+def _c2_schedule() -> tuple:
+    """R-C-002's own window, as its stanza states it, in seconds: how far back it reads, how far it trails, how often it
+    runs, and how much it has to have read before a fingerprint to judge it."""
+    with open(SAVEDSEARCHES, encoding="utf-8") as conf:
+        stanza = conf.read().split(f"[{C2_RULE}]", 1)[1].split("\n[", 1)[0]
+
+    (hours, trailing,
+     cadence) = (int(re.search(pattern, stanza, re.MULTILINE).group(1))
+                 for pattern in (r"^dispatch\.earliest_time\s*= -(\d+)h@m$", r"^dispatch\.latest_time\s*= -(\d+)m@m$",
+                                 r"^cron_schedule\s*= \*/(\d+) \* \* \* \*$"))
+    behind = re.search(r"\| addinfo \\\n\| where _time >= info_min_time \+ (\d+) ", stanza)
+
+    return (hours * 3600, trailing * 60, cadence * 60, int(behind.group(1)) if behind else 0)
+
+
+def _c2_as_scheduled(result: pd.DataFrame) -> dict:
+    """R-C-002 at each of its own runs that can see the new stack: the pairs it fires on, and the runs that did."""
+    (reach, trailing, cadence, behind) = _c2_schedule()
+    seconds = result["event_time"].astype("int64") // cp_.NS_PER_SECOND
+    handshakes = result["telemetry_class"] == cp_.HANDSHAKE_CLASS
+    new = seconds[handshakes & (result["src_ip"] == cp_.C2_ATTACKER) & result["ja4_client_first_seen"].map(cp_.truthy)]
+    first_run = int(new.min()) // cadence * cadence
+    fired: dict = {}
+
+    for run in range(first_run, first_run + reach + 3600, cadence):
+        (earliest, latest) = (run - reach, run - trailing)
+        read = (seconds >= earliest) & (seconds < latest) & (~handshakes | (seconds >= earliest + behind))
+
+        for pair in cp_.c2_chains(result[read]):
+            fired.setdefault(pair, []).append(run)
+
+    return fired
+
+
+def test_the_command_and_control_search_reads_far_enough_on_both_sides_of_a_fingerprint():
+    (reach, trailing, cadence, behind) = _c2_schedule()
+
+    # Before it: the slowest beacon the stage can call regular has one beat every day-over-twelve, so a running one
+    # shows itself within that. After it: a beacon that takes the whole window to mature is still read, once it is
+    # old enough to be, by at least one run that judges the fingerprint.
+    assert behind >= DEFAULT_WINDOW_SECONDS // DEFAULT_MIN_INTERVALS
+    assert reach - behind >= cp_.C2_WINDOW_SECONDS + trailing + cadence
+
+
+@pytest.mark.cpu_mode
+def test_the_chain_is_the_attackers_alone_at_every_run_of_the_search(result: pd.DataFrame):
+    # The harness above judges the whole corpus at once; Splunk judges it a window at a time.
+    fired = _c2_as_scheduled(result)
+
+    assert set(fired) == {(cp_.C2_ATTACKER, cp_.BEACONERS[cp_.C2_ATTACKER].beacon_destination)}
+
+
+@pytest.mark.cpu_mode
+@pytest.mark.parametrize("period_minutes", [1, 5, 15, 60, 90, 115])
+def test_a_beacon_already_running_is_not_new_when_the_window_moves_past_its_start(result: pd.DataFrame,
+                                                                                  period_minutes: int):
+    # REGRESSION: the beacon was read over the fingerprint's own window. As the fingerprint reached the old end of it,
+    # nothing before it was read, a beacon that had been running all day looked like one that began there, and the
+    # chain was reported about three hours late. The corpus's own beacon-first control stops before its new stack
+    # appears, so no window ever held its beacon without its beginning. The new stack is on one of the beacon's own
+    # beats, as a library update's is, so the beat before it is a whole period back; 115 minutes is near the slowest
+    # that can mature, at twelve intervals in the stage's day.
+    destination = cp_.BEACONERS[cp_.C2_ATTACKER].beacon_destination
+    mature = result[(result["telemetry_class"] == cp_.FLOW_CLASS) & (result["src_ip"] == cp_.C2_ATTACKER)
+                    & (result["dst_ip"] == destination) & (result["flow_role"] == "initiator")
+                    & result["flow_regularity_mature"].map(cp_.truthy)]
+    new = result[(result["telemetry_class"] == cp_.HANDSHAKE_CLASS) & (result["src_ip"] == cp_.C2_ATTACKER)
+                 & result["ja4_client_first_seen"].map(cp_.truthy)]
+    appeared = int(new["event_time"].astype("int64").min())
+    minute = 60 * cp_.NS_PER_SECOND
+    beats = [
+        appeared + beat * period_minutes * minute for beat in range(-8 * 60 // period_minutes, 5 * 60 // period_minutes)
+    ]
+    running = mature.iloc[[0] * len(beats)].assign(community_id=None)
+    running["event_time"] = pd.array(beats, dtype=result["event_time"].dtype)
+
+    assert not _c2_as_scheduled(pd.concat([result, running], ignore_index=True))
 
 
 @pytest.fixture(name="clock_skew_rules", scope="module")
