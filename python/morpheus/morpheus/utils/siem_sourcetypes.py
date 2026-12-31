@@ -261,8 +261,8 @@ PRODUCED: dict = {
             time_column="event_time",
             time_columns=ENVELOPE_TIME_COLUMNS,
             producer="The TC-3 stages (cardinality, reach, host baselines, beacon, TTL), with CommunityIdStage, "
-            "TC3StitchStage and TC3DirectionStage before them and TC0EnrichStage on the destination after, behind a WindowSealStage sealing hourly, which "
-            "R-C-001's `window_id + 1` depends on; the `tc3` class "
+            "TC3StitchStage and TC3DirectionStage before them and TC0EnrichStage on the destination after, behind a "
+            "WindowSealStage sealing hourly, which R-C-001's `window_id + 1` depends on; the `tc3` class "
             "of `tests/morpheus/determinism/network_pipeline.py`.",
             # The ten layer 3 detections read these off this sourcetype. `flow_pair_key` is here because
             # R-B-L3-002 is about a conversation rather than about a host, and a search grouping by `src_ip`
@@ -274,9 +274,11 @@ PRODUCED: dict = {
             # resolved to through the DHCP leases and the asset inventory, null for a static address neither knows.
             # R-C-003 reads `mac_address` and `dst_is_management` as its last step: the device a new port carried,
             # reaching the estate's management network. The direction, the zones and what they rest on are R-B-L3-010's
-            # and R-D-L3-011's, with the port, the service's novelty and what came back; `flow_duplicate` keeps a
-            # repeat out of R-D-L3-003. The connection evidence report carries the direction to the other two layers and names
-            # the connection beyond an address translation in `community_id_translated`.
+            # and R-D-L3-011's, with the port, the service's novelty and what came back, and `dst_reached_ip` and
+            # `dst_reached_port` are the machine a forwarded port led to. `flow_duplicate` keeps a repeat out of
+            # R-D-L3-003, and `flow_role` keeps the record of a reply from standing for its connection in R-C-002. The
+            # connection evidence report carries the direction to the other two layers and names the connection beyond
+            # an address translation in `community_id_translated`.
             required_columns=("event_uid",
                               "lineage_id",
                               "osi_layer",
@@ -309,7 +311,10 @@ PRODUCED: dict = {
                               "dst_asn_first_seen",
                               "dst_ports_per_src",
                               "dst_ports_per_src_saturated",
+                              "src_is_estate",
                               "dst_is_estate",
+                              "dst_reached_ip",
+                              "dst_reached_port",
                               "dst_port",
                               "protocol",
                               "bytes_in",
@@ -319,6 +324,7 @@ PRODUCED: dict = {
                               "dst_zone",
                               "crosses_zones",
                               "dst_service_first_seen",
+                              "flow_role",
                               "flow_duplicate",
                               "community_id_translated",
                               "flow_intervals",

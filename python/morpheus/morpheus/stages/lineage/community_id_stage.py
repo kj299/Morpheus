@@ -49,9 +49,9 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
     configured but null for a given row, that row is hashed without ports, which is correct for protocols outside of
     TCP, UDP, SCTP, ICMP, and ICMPv6 and an error for those within it.
 
-    A device that translates addresses reports a flow's ends before and after, and `translated_prefix` has the stage hash
-    the second tuple too. A sensor on the far side of the device computes the same value from the packets it sees, so the
-    two columns together connect what each side of the translation recorded.
+    A device that translates addresses reports a flow's ends before and after, and `translated_prefix` has the stage
+    hash the second tuple too. A sensor on the far side of the device computes the same value from the packets it sees,
+    so the two columns together connect what each side of the translation recorded.
 
     Parameters
     ----------
@@ -80,9 +80,9 @@ class CommunityIdStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         When True a row that cannot be hashed raises, failing the batch. When False the row receives a null value and
         the failure count is logged, so a single malformed record does not discard the batch.
     translated_prefix : str, optional
-        Prefix of the columns holding each end as it left a translating device: with `nat_`, `nat_src_ip`, `nat_src_port`,
-        `nat_dst_ip` and `nat_dst_port` for those column names. An end with a null was not translated and keeps its
-        original value. Omitted, no translated Community ID is written.
+        Prefix of the columns holding each end as it left a translating device: with `nat_`, `nat_src_ip`,
+        `nat_src_port`, `nat_dst_ip` and `nat_dst_port` for those column names. An end with a null was not translated
+        and keeps its original value. Omitted, no translated Community ID is written.
     translated_output_column : str, default = "community_id_translated"
         Column to write the translated tuple's Community ID to, null for a flow nothing translated.
     """

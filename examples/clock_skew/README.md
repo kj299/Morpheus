@@ -157,6 +157,12 @@ intervals alternate, and R-B-L3-002 loses that pair. It gains nothing, and keeps
 estate whose routers are worse should raise it or fix them. Five clocks also put the scanner's router nearer the
 middle of the spread than three did, so R-P-L3-005 loses its one rise at sixty seconds where it was thirty.
 
+It was run again on 2026-12-31 after a review of those changes. R-D-L3-011 now reports the machine a connection reached
+behind a firewall's translation, R-B-L3-001 and R-D-L3-008 only a source inside the estate, R-B-L3-006 only a connection
+to the address its sources are counted at, and R-C-002 takes its pair from the record of the connection's opener, within
+the tenant. The network corpus gained the traffic those conditions are asserted on. Every rule breaks at the spread it
+broke at before, and every chain at the same second, gaining and losing what it did.
+
 What a sweep can say depends on the clocks in the corpus, and the sixty-four fall into three groups that must
 not be added together:
 

@@ -580,9 +580,9 @@ def _holds_the_quarantine_row(corpus: str, run: dict):
 def test_a_routers_clock_moves_a_beacon_two_routers_report_and_the_fan_out_trajectory(experiment):
     # The exporter axis: each router stamps its own flows, and the collector's reported offset says nothing about
     # it. Eight of the ten layer 3 rules hold to a minute on five router clocks. R-B-L3-002 loses the beacon that two
-    # routers report once their clocks are more than TC3StitchStage's two seconds apart, a quarter of the spread, because
-    # each flow is then counted twice. R-P-L3-005 -- a rise across three five-minute bins, the narrowest window any
-    # layer 3 rule reads -- loses one of the scanner's rises at a minute. Neither gains anything.
+    # routers report once their clocks are more than TC3StitchStage's two seconds apart, a quarter of the spread,
+    # because each flow is then counted twice. R-P-L3-005 -- a rise across three five-minute bins, the narrowest window
+    # any layer 3 rule reads -- loses one of the scanner's rises at a minute. Neither gains anything.
     import network_pipeline as np_  # pylint: disable=import-outside-toplevel
 
     report = experiment.sweep("network, exporter clocks",

@@ -54,8 +54,9 @@ network, so its first one is new to it and not the start of its history.
 
 **A service is new to a source once.** `dst_service_first_seen` is the same question asked of what `service_columns`
 name: whether this source has ever used this port, by this protocol, in this part of the estate. A workstation's first
-remote desktop session into the server zone is one row in a year of flows, and no count would show it. A flow to the
-outside, where there are no zones, is likewise part of the history without being a service.
+remote desktop session into the server zone is one row in a year of flows, and no count would show it. A flow whose
+service has no name, to the outside or to a network the estate's list gives no zone, is likewise part of the history
+without being a service.
 
 **A repeat can still say something new.** With `role_column`, the network's novelty is read from every record the
 source itself opened, a repeat included. Exporters differ in what they know: an access router that carries no routes
@@ -349,7 +350,8 @@ class TC3ReachStage(CheckpointMixin, TelemetryStage):
             if (source is None or event_time_ns is None or service is None):
                 service_novel.append(None)
 
-                if (len(services) > 0 and inside is False and source is not None and event_time_ns is not None):
+                if (len(services) > 0 and source is not None and event_time_ns is not None):
+                    # It used no service that can be named, which is what makes the first one it does use a new one.
                     self._services.observe(source, event_time_ns, {SERVICE_FIRST_SEEN: _NOWHERE})
             else:
                 seen = self._services.observe(source, event_time_ns, {SERVICE_FIRST_SEEN: service})

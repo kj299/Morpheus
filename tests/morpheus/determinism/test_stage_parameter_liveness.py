@@ -1198,11 +1198,14 @@ def stitched_flows() -> dict:
 
 
 def directed_flows() -> dict:
-    """An internal flow, one that leaves the estate and the reply to one that came in."""
+    """An internal flow, one that leaves the estate, the reply to one that came in, and one through a forwarded port."""
     return {
-        "src_ip": ["10.0.0.1", "10.0.0.1", "10.0.0.1"],
-        "dst_ip": ["10.0.1.9", "93.184.216.34", "93.184.216.35"],
-        "flow_role": ["initiator", "initiator", "responder"],
+        "src_ip": ["10.0.0.1", "10.0.0.1", "10.0.0.1", "93.184.216.36"],
+        "dst_ip": ["10.0.1.9", "93.184.216.34", "93.184.216.35", "93.184.216.40"],
+        "dst_port": [443, 443, 40000, 13389],
+        "nat_dst_ip": [None, None, None, "10.0.0.1"],
+        "nat_dst_port": [None, None, None, 3389],
+        "flow_role": ["initiator", "initiator", "responder", "initiator"],
     }
 
 
@@ -2699,6 +2702,9 @@ REGISTRY: dict = {
                      Knob("src_column", INPUT_COLUMN, benign="src_ip"),
                      Knob("dst_column", INPUT_COLUMN, benign="dst_ip"),
                      Knob("role_column", DIFFERS, benign="flow_role", extreme="absent"),
+                     Knob("dst_port_column", DIFFERS, benign="dst_port", extreme="absent"),
+                     Knob("translated_dst_column", DIFFERS, benign="nat_dst_ip", extreme="absent"),
+                     Knob("translated_dst_port_column", DIFFERS, benign="nat_dst_port", extreme="absent"),
                  )),
     "TC3CardinalityStage":
         Scenario(stage=TC3CardinalityStage,

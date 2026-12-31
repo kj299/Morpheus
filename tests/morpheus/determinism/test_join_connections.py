@@ -181,33 +181,80 @@ def test_a_run_that_dies_before_delivering_loses_no_edge(tmp_path, monkeypatch):
     assert _joins(_edges(tmp_path / "out")) == {("flow", "handshake", 4, "hard:community_id")}
 
 
-@pytest.mark.cpu_mode
-@pytest.mark.parametrize("first_run", [True, False])
-def test_a_run_that_dies_after_delivering_writes_the_same_edge_again(tmp_path, monkeypatch, first_run: bool):
-    # At least once, and both copies say they are the same edge.
-    output = _deliver(tmp_path / "in", _record("flow", 3, 9))
-    options = {"output_dir": tmp_path / "out", "state_dir": tmp_path / "state"}
+def _die_at_the_nth_step(monkeypatch, step: int) -> None:
+    """Every file a run keeps its place in is put there by `os.replace`; the nth one is as far as this run gets."""
+    replace = os.replace
+    taken = []
 
-    if (not first_run):
-        assert join_connections.join([output], **options) == 0
+    def replace_or_die(*args, **kwargs):
+        taken.append(args)
 
-    _deliver(output, _record("handshake", 4, 10))
-    save = join_connections._save  # pylint: disable=protected-access
-
-    def die_on_the_last_step(path, positions):
-        if (len(positions) > 0):
+        if (len(taken) == step):
             raise OSError("no space left")
 
-        save(path, positions)
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace_or_die)
+
+
+@pytest.mark.cpu_mode
+@pytest.mark.parametrize("arrived_since", [False, True], ids=["nothing-new", "a-layer-arrived-since"])
+@pytest.mark.parametrize("first_run", [True, False])
+def test_a_run_that_dies_anywhere_leaves_each_record_one_parent(tmp_path, monkeypatch, first_run, arrived_since):
+    # REGRESSION: the open connections and the place in the files were saved one after the other. A run that died
+    # between them read its records again knowing what came after them, and the handshake that had been joined to the
+    # flow was joined to the packet: another edge, with another link_uid, that no consumer could tell was a repeat.
+    reached = 0
+
+    for step in (1, 2, 3):
+        output = tmp_path / f"in{step}"
+        options = {"output_dir": tmp_path / f"out{step}", "state_dir": tmp_path / f"state{step}"}
+
+        if (not first_run):
+            _deliver(output, _record("before", 3, 0, community="1:before"))
+            assert join_connections.join([output], **options) == 0
+
+        _deliver(output, _record("flow", 3, 1), _record("tls", 6, 2))
+
+        if (not arrived_since):
+            _deliver(output, _record("packet", 4, 3))
+
+        with monkeypatch.context() as patched:
+            _die_at_the_nth_step(patched, step)
+
+            try:
+                join_connections.join([output], **options)
+            except OSError:
+                reached += 1
+
+        if (arrived_since):
+            _deliver(output, _record("packet", 4, 1.5))
+
+        join_connections.join([output], **options)
+        edges = _edges(options["output_dir"])
+
+        assert {edge["child_event_uid"] for edge in edges} == {"tls", "packet"}
+        assert len({edge["link_uid"] for edge in edges}) == 2, (step, sorted(_joins(edges)))
+
+    assert reached >= 2
+
+
+@pytest.mark.cpu_mode
+def test_a_file_replaced_after_a_run_died_is_not_read_as_the_one_it_was_reading(tmp_path, monkeypatch):
+    output = _deliver(tmp_path / "in", _record("flow", 3, 1), _record("tls", 6, 2))
+    options = {"output_dir": tmp_path / "out", "state_dir": tmp_path / "state"}
 
     with monkeypatch.context() as patched:
-        patched.setattr(join_connections, "_save", die_on_the_last_step)
+        _die_at_the_nth_step(patched, 2)
 
         with pytest.raises(OSError, match="no space"):
             join_connections.join([output], **options)
 
-    assert join_connections.join([output], **options) >= 1
-    assert len({edge["link_uid"] for edge in _edges(tmp_path / "out")}) == 1
+    (output / filename_for("morpheus:score:l6")).unlink()
+    _deliver(output, _record("other-tls", 6, 3))
+
+    assert join_connections.join([output], **options) == 1
+    assert [edge["child_event_uid"] for edge in _edges(tmp_path / "out")] == ["tls", "other-tls"]
 
 
 @pytest.mark.cpu_mode

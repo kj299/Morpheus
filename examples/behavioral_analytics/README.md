@@ -85,8 +85,8 @@ python examples/behavioral_analytics/join_connections.py out/network out/transpo
 
 With `--state` it remembers how far it read each file and which records still wait for a lower layer, so it can run
 after each batch. It reads `morpheus_late.jsonlines` too, since a long connection's flow is the record most likely to be
-late. A run that dies part way leaves the next to read the same records again: an edge can be written twice, with the
-same `link_uid`, and none is lost. A file that was replaced since the last run is read from its start, with a warning, so
+late. A run that dies part way leaves the next to read the same records again, from the same memory and before anything
+newer, so it writes the same edges: one can be there twice, with the same `link_uid`, and none is lost. A file that was replaced since the last run is read from its start, with a warning, so
 rotate the files after a run and not before one. Run one instance: two would each see half of a connection.
 
 `tests/morpheus/determinism/test_segment_runners.py` holds every runner to its composition: the files it writes

@@ -120,6 +120,24 @@ def test_a_server_answering_hundreds_keeps_the_presumption():
         assert request(tracker, index, client=client, one_way=True).counted
 
 
+@pytest.mark.parametrize("client_port, server_port", [(800, 2049), (443, 5900), (1000, 20048)],
+                         ids=["nfs", "vnc-from-443", "nfs-mount"])
+def test_a_client_on_a_low_port_opened_its_connection(client_port: int, server_port: int):
+    # REGRESSION: every port below 1024 was a server's, so thirty NFS clients were thirty replies and the file server
+    # had opened thirty connections.
+    tracker = FlowStitchTracker()
+
+    for index in range(30):
+        client = f"10.0.3.{index}"
+        (own, far) = (client_port + (index if client_port != 443 else 0), server_port)
+
+        asked = tracker.observe(f"k{index}", client, SERVER, index, src_port=own, dst_port=far, one_way=True)
+        answered = tracker.observe(f"k{index}", SERVER, client, index, src_port=far, dst_port=own, one_way=True)
+
+        assert asked.counted
+        assert answered.role == RESPONDER
+
+
 def test_a_scan_from_a_service_port_loses_the_presumption():
     # The evasion the presumption invites: send from port 53 and be taken for a server.
     tracker = FlowStitchTracker(max_unanswered=5)
@@ -137,7 +155,9 @@ def test_a_connection_after_a_silence_can_be_opened_by_the_other_end():
 
 @pytest.mark.parametrize("src_port, dst_port, answers",
                          [(53, 50000, True), (50000, 53, False), (53, 53, False), (50000, 50001, False),
-                          (3389, 50000, True), (None, 50000, False), (0, 50000, False), (53, None, False)])
+                          (3389, 50000, True), (None, 50000, False), (0, 50000, False), (53, None, False),
+                          (800, 2049, False), (2049, 800, True), (443, 5900, False), (800, 20048, False),
+                          (20, 50000, False)])
 def test_the_ports_name_a_server_only_when_one_end_is_one(src_port, dst_port, answers: bool):
     assert answers_from(src_port, dst_port) is answers
 
@@ -206,6 +226,34 @@ def test_a_flow_seen_beyond_its_translation_is_a_repeat():
     assert tracker.observe("outside", "198.51.100.1", SERVER, 20, exporter="border", **flow).duplicate
     # The port is another client's an hour later, and that flow is its own.
     assert tracker.observe("outside", "198.51.100.1", SERVER, 3600 * second, exporter="border", **flow).counted
+
+
+def test_a_flow_first_seen_beyond_its_translation_is_counted_once():
+    # REGRESSION: the outside router's clock was five milliseconds ahead of the gateway's, and both records counted.
+    tracker = FlowStitchTracker()
+    flow = {"src_port": 50000, "dst_port": 443, "one_way": True}
+    milli = NS_PER_SECOND // 1000
+
+    # The connection's record is repeated every minute while it lasts, by each router.
+    for start in range(0, 600 * NS_PER_SECOND, 60 * NS_PER_SECOND):
+        assert tracker.observe("outside", "198.51.100.1", SERVER, start, exporter="border", **flow).counted
+        assert tracker.observe("inside", CLIENT, SERVER, start + 5 * milli, exporter="gateway", alias="outside",
+                               **flow).duplicate
+        assert tracker.observe("inside", CLIENT, SERVER, start + 8 * milli, exporter="access", **flow).duplicate
+
+
+def test_two_flows_a_second_apart_are_two_on_either_side_of_a_translation():
+    # The first is counted inside and repeated outside, which does not make the second, inside, a repeat of that.
+    tracker = FlowStitchTracker()
+    flow = {"src_port": 50000, "dst_port": 443, "one_way": True}
+    counted = []
+
+    for start in (0, NS_PER_SECOND):
+        counted.append(
+            tracker.observe("inside", CLIENT, SERVER, start, exporter="gateway", alias="outside", **flow).counted)
+        counted.append(tracker.observe("outside", "198.51.100.1", SERVER, start + 9, exporter="border", **flow).counted)
+
+    assert counted == [True, False, True, False]
 
 
 def test_a_translated_reply_does_not_make_its_request_a_repeat():

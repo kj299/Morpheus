@@ -209,7 +209,9 @@ def _flow_template(row: dict) -> tuple:
         if name != "reverseOctetDeltaCount" or row["bytes_in"] is not None
     ]
 
-    return tuple(fields) + (TRANSLATED_FIELDS if row["nat_src_ip"] is not None else ())
+    translates = row["nat_src_ip"] is not None or row["nat_dst_ip"] is not None
+
+    return tuple(fields) + (TRANSLATED_FIELDS if translates else ())
 
 
 def write_flows(directory: str):

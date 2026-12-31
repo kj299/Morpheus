@@ -376,7 +376,9 @@ requires(FAN_IN, r"srcs_per_dst_baseline_mature=true")
 requires(FAN_IN, r"dst_ctx_device_role=workstation")
 requires(UPLOAD, r"dst_asn_first_seen=true")
 requires(UPLOAD, r"byte_asymmetry_baseline_mature=true")
-requires(SWEEP, r"dst_is_estate=true")
+requires(FANOUT, r"src_is_estate=true")
+requires(FAN_IN, r"where dst_ip=dst_reached_ip")
+requires(SWEEP, r"src_is_estate=true dst_is_estate=true")
 requires(RESERVED, r"flow_duplicate=false")
 requires(TTL, r"BY src_ip exporter_id")
 ADMINISTRATION_PORTS = frozenset(
@@ -392,11 +394,13 @@ for literal in (r"direction_basis=estate_networks",
 for literal in (r"traffic_direction=north_south_in", r"dst_ctx_device_role=workstation", r"bytes_in>0"):
     requires(INBOUND, literal)
 
+requires(INBOUND, r"BY dst_reached_ip dst_reached_port")
+
 
 def layer_3_decisions(result: pd.DataFrame) -> dict:
     """The ten layer 3 rules."""
     flows = rows(result, "tc3")
-    fanning = flows[true(flows, "dsts_per_src_baseline_mature")
+    fanning = flows[true(flows, "src_is_estate") & true(flows, "dsts_per_src_baseline_mature")
                     & (number(flows, "dsts_per_src_step") > FANOUT_STEP)
                     & (number(flows, "dsts_per_src") > FANOUT_DESTINATIONS)
                     & (number(flows, "internal_dst_ratio") > FANOUT_INTERNAL_RATIO)]
@@ -404,11 +408,13 @@ def layer_3_decisions(result: pd.DataFrame) -> dict:
     reached = flows[(flows["dst_ctx_device_role"] == "workstation").fillna(False)
                     & true(flows, "srcs_per_dst_baseline_mature")
                     & (number(flows, "srcs_per_dst_step") > FAN_IN_STEP)
-                    & (number(flows, "srcs_per_dst") >= FAN_IN_SOURCES)]
+                    & (number(flows, "srcs_per_dst") >= FAN_IN_SOURCES)
+                    & (flows["dst_ip"] == flows["dst_reached_ip"]).fillna(False)]
     uploading = flows[true(flows, "dst_asn_first_seen") & true(flows, "byte_asymmetry_baseline_mature")
                       & (number(flows, "byte_asymmetry_step") > UPLOAD_STEP)
                       & (number(flows, "byte_asymmetry") >= UPLOAD_ASYMMETRY)]
-    sweeping = flows[(number(flows, "dst_ports_per_src") >= SWEEP_PORTS) & true(flows, "dst_is_estate")]
+    sweeping = flows[(number(flows, "dst_ports_per_src") >= SWEEP_PORTS) & true(flows, "src_is_estate")
+                     & true(flows, "dst_is_estate")]
     administering = flows[(flows["direction_basis"] == "estate_networks").fillna(False)
                           & (flows["traffic_direction"] == "east_west").fillna(False) & true(flows, "crosses_zones")
                           & true(flows, "dst_service_first_seen") & true(flows, "dsts_per_src_baseline_mature")
@@ -434,7 +440,7 @@ def layer_3_decisions(result: pd.DataFrame) -> dict:
         "R-B-L3-007": keys(uploading, ["src_ip", "bgp_as_dst"]),
         "R-D-L3-008": keys(sweeping, ["src_ip"]),
         "R-B-L3-010": keys(administering, ["src_ip", "dst_zone", "protocol", "dst_port"]),
-        "R-D-L3-011": keys(answered, ["dst_ip", "dst_port"]),
+        "R-D-L3-011": keys(answered, ["dst_reached_ip", "dst_reached_port"]),
     }
 
 
@@ -854,6 +860,11 @@ C2_WINDOW_NS = int(threshold(C2, r"t_beacon - t_tls <= (\d+)")) * NS_PER_SECOND
 C2_MIN_OBSERVATIONS = threshold(C2, r"ja4_client_observations>=(\d+)")
 C2_INTERVAL_CV = threshold(C2, r"flow_interval_cv<([\d.]+)")
 C2_SIZE_CV = threshold(C2, r"flow_size_cv<([\d.]+)")
+requires(
+    C2,
+    r"community_id=\* flow_role=initiator \| stats first\(src_ip\) AS carried_src first\(dst_ip\) AS carried_dst "
+    r"BY tenant_id community_id")
+requires(C2, r"BY tenant_id src_ip dst_ip\]")
 EXFIL_RECORD_RATIO = threshold(EXFIL, r"saas_record_ratio>([\d.]+)")
 EXFIL_BREACH_TOLERANCE_NS = int(threshold(EXFIL, r"t_breach >= t_export - (\d+) AND")) * NS_PER_SECOND
 EXFIL_BREACH_WINDOW_NS = int(threshold(EXFIL, r"t_breach - t_export <= (\d+)")) * NS_PER_SECOND
@@ -927,22 +938,31 @@ def _lateral_movement(result: pd.DataFrame) -> set:
 
 def _tls_before_beaconing(result: pd.DataFrame) -> set:
     """R-C-002: a settled host's new client fingerprint to a destination, then that pair's first beacon within the
-    window, the beacon allowed to precede it by the tolerance. Keyed `(src_ip, dst_ip)`."""
+    window, the beacon allowed to precede it by the tolerance. The pair is the opener's in the flow record of the
+    fingerprint's own connection, where the tenant has one, and the handshake's addresses where it has none. Keyed
+    `(src_ip, dst_ip)`."""
     handshakes = rows(result, "tc6")
     fingerprints = handshakes[true(handshakes, "ja4_client_first_seen")
                               & (number(handshakes, "ja4_client_observations") >= C2_MIN_OBSERVATIONS)]
     flows = rows(result, "tc3")
+    opened = flows[flows["community_id"].notna() & (flows["flow_role"] == "initiator").fillna(False)]
+    opened = opened.drop_duplicates(["tenant_id", "community_id"])
+    carried = {(row.tenant_id, row.community_id): (row.src_ip, row.dst_ip) for row in opened.itertuples()}
     flows = flows[true(flows, "flow_regularity_mature") & (number(flows, "flow_interval_cv") < C2_INTERVAL_CV)
                   & (number(flows, "flow_size_cv") < C2_SIZE_CV)]
-    beacons = flows.groupby(["src_ip", "dst_ip"])["event_time"].min().astype("int64")
+    beacons = flows.groupby(["tenant_id", "src_ip", "dst_ip"])["event_time"].min().astype("int64").to_dict()
     fired = set()
 
     for (_, fingerprint) in fingerprints.iterrows():
+        tenant = fingerprint["tenant_id"]
         pair = (fingerprint["src_ip"], fingerprint["dst_ip"])
 
-        if (pair in beacons.index):
+        if (pd.notna(fingerprint["community_id"])):
+            pair = carried.get((tenant, fingerprint["community_id"]), pair)
+
+        if ((tenant, *pair) in beacons):
             t_tls = int(fingerprint["event_time"])
-            t_beacon = int(beacons[pair])
+            t_beacon = int(beacons[(tenant, *pair)])
 
             if (t_tls - C2_TOLERANCE_NS <= t_beacon <= t_tls + C2_WINDOW_NS):
                 fired.add((str(pair[0]), str(pair[1])))

@@ -30,8 +30,8 @@ and has no role, because nothing can be matched to it.
 **The scope is the caller's.** `scope_columns` keep two tenants' identical private addresses from being taken for one
 connection. A row with a null in one is treated as one without a Community ID.
 
-The stage is stateful and must run single-engine, or sharded by the Community ID, which keeps a connection whole. Sharded
-that way a source's presumed replies are counted per shard, so a source scanning from a service port keeps the
+The stage is stateful and must run single-engine, or sharded by the Community ID, which keeps a connection whole.
+Sharded that way a source's presumed replies are counted per shard, so a source scanning from a service port keeps the
 presumption longer.
 """
 
@@ -116,10 +116,12 @@ class TC3StitchStage(CheckpointMixin, TelemetryStage):
     max_unanswered : int, default = 5
         Unanswered presumed replies after which a source is no longer presumed to be a server.
     service_ports : list of int, optional
-        Ports above 1023 that servers listen on. Defaults to `morpheus.utils.flow_stitch.DEFAULT_SERVICE_PORTS`.
+        The ports that servers listen on, in place of the list this one defaults to. Defaults to
+        `morpheus.utils.flow_stitch.DEFAULT_SERVICE_PORTS`.
     translated_column : str, default = "community_id_translated"
         Column holding the connection's Community ID as it left the device that translated it. A record of that
-        connection from beyond the device repeats the one from inside. Absent, no record is one.
+        connection from beyond the device repeats the one from inside, or the other way round, whichever is read second.
+        Absent, no record is one.
     max_connections : int, default = 1000000
         Connections remembered, least recently seen dropped first.
     max_clock_skew_seconds : int, default = 604800

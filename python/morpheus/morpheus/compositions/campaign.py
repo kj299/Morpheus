@@ -144,6 +144,7 @@ from morpheus.utils.binding_table import BindingTable
 from morpheus.utils.column_assign import truthy
 from morpheus.utils.determinism import DEFAULT_ORDER_COLUMNS
 from morpheus.utils.determinism import canonicalize
+from morpheus.utils.flow_stitch import INITIATOR
 
 PERIOD_SECONDS = 3600
 LATENESS_SECONDS = 900
@@ -300,7 +301,7 @@ def _stages(config: Config,
                 # rules can fire on this corpus; the destination's context comes from the address inventory.
                 TC0EnrichStage(config,
                                store=context.require_extra("the campaign composition", "handshake_asset")[0],
-                               entity_column="dst_ip",
+                               entity_column=flow_records.DESTINATION,
                                prefix="dst_ctx_"),
                 *resolvers,
             ],
@@ -796,7 +797,8 @@ def c2_chains(result: pd.DataFrame,
     `tls_before_beaconing`, with how each pair's fingerprint was joined to the flows: the two times and the method.
 
     A fingerprint whose connection the flow exporter also recorded -- one Community ID at layers 3 and 6 -- takes its
-    host and destination from that flow record, `hard:community_id`. One whose connection no flow record carries is
+    host and destination from the opener's record of that flow, `hard:community_id`, and not from a record of the
+    reply, whose source is the server. One whose connection no flow record carries is
     joined on its own addresses, `value:src_ip,dst_ip`, as the rule always did.
     """
     tolerance_ns = tolerance_seconds * NS_PER_SECOND
@@ -807,22 +809,25 @@ def c2_chains(result: pd.DataFrame,
 
     flows = result[(result["telemetry_class"] == FLOW_CLASS) & result["flow_regularity_mature"].map(truthy)]
     flows = flows[(flows["flow_interval_cv"].astype(float) < 0.15) & (flows["flow_size_cv"].astype(float) < 0.15)]
-    beacons = flows.groupby(["src_ip", "dst_ip"])["event_time"].min().astype("int64")
-    carried = result[(result["telemetry_class"] == FLOW_CLASS) & result["community_id"].notna()]
-    carried = carried.drop_duplicates("community_id").set_index("community_id")[["src_ip", "dst_ip"]]
+    beacons = flows.groupby(["tenant_id", "src_ip", "dst_ip"])["event_time"].min().astype("int64")
+    carried = result[(result["telemetry_class"] == FLOW_CLASS) & result["community_id"].notna()
+                     & (result["flow_role"] == INITIATOR).fillna(False)]
+    carried = carried.drop_duplicates(["tenant_id", "community_id"])
+    carried = {(row.tenant_id, row.community_id): (row.src_ip, row.dst_ip) for row in carried.itertuples()}
     fired: dict = {}
 
     for (_, fingerprint) in fingerprints.iterrows():
         t1 = int(fingerprint["event_time"])
-        connection = _key(fingerprint, "community_id")
+        tenant = fingerprint["tenant_id"]
+        connection = (tenant, _key(fingerprint, "community_id"))
 
-        if (connection is not None and connection in carried.index):
-            (host, reached, method) = (*carried.loc[connection], HARD_CONNECTION)
+        if (connection in carried):
+            (host, reached, method) = (*carried[connection], HARD_CONNECTION)
         else:
             (host, reached, method) = (fingerprint["src_ip"], fingerprint["dst_ip"], VALUE_PAIR)
 
-        for ((source, destination), t2) in beacons.items():
-            if (source != host) or (same_destination and destination != reached):
+        for ((scope, source, destination), t2) in beacons.items():
+            if (scope != tenant) or (source != host) or (same_destination and destination != reached):
                 continue
 
             if (ordered and t2 < t1 - tolerance_ns):

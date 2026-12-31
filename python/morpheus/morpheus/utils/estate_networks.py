@@ -21,8 +21,8 @@ record has to say which it is.
 
 Whether an address is private does not say that. An estate can own public ranges, and its IPv6 addresses are nearly
 always globally routable, so to `is_private` most of a dual-stack estate's internal traffic leaves it. Nor is every
-private address the estate's: a home network behind a VPN and a cloud provider's metadata service are private too. Only the
-estate's own list of its networks answers the question, and this module reads one:
+private address the estate's: a home network behind a VPN and a cloud provider's metadata service are private too. Only
+the estate's own list of its networks answers the question, and this module reads one:
 
     [{"cidr": "10.0.0.0/22", "zone": "workstations"},
      {"cidr": "10.0.1.0/24", "zone": "servers"},
@@ -31,9 +31,9 @@ estate's own list of its networks answers the question, and this module reads on
 The longest matching prefix names an address's zone, so a subnet can be carved out of the range around it. Traffic
 between two zones is the east/west traffic a segmentation policy is about.
 
-**Without a list** the private ranges stand in for it: RFC 1918 and the IPv6 unique local addresses. That is a guess, and
-`basis` says so on every answer, because an estate that runs on the guess is one whose public and IPv6 ranges are read as
-the outside.
+**Without a list** the private ranges stand in for it: RFC 1918 and the IPv6 unique local addresses. That is a guess,
+and `basis` says so on every answer, because an estate that runs on the guess is one whose public and IPv6 ranges are
+read as the outside.
 """
 
 import ipaddress

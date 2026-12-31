@@ -20,6 +20,7 @@ package and left the data here, where the tests, the sample and fixture generato
 composition module's docstring describes what this corpus plants and why.
 """
 
+import itertools
 import random
 import typing
 
@@ -127,13 +128,29 @@ EXPOSED_WORKSTATION = "10.0.0.190"
 UNANSWERED_WORKSTATION = "10.0.0.191"
 """A workstation the same outside address tried and got nothing from."""
 OUTSIDE_CALLER = "93.184.216.120"
+FORWARDED_ADDRESS = "198.18.41.1"
+"""A public address the provider assigned later and nobody put on the estate's list. The firewall forwards one of its
+ports to a workstation and publishes a server behind another, and its records are the only ones of either."""
+FORWARDED_WORKSTATION = "10.0.0.192"
+FORWARDED_PORT = 13389
+FORWARDED_CALLER = "93.184.216.121"
+PUBLISHED_CLIENTS_ORDINARY = 1
+PUBLISHED_CLIENTS_TODAY = 14
+"""Outside clients of the server published behind that address, in an ordinary hour and in the scored one. They step,
+and the address the forwarded workstation shares with the server is the address they are counted at."""
+INTERNET_SCANNER = "93.184.216.122"
+"""A host on the internet that knocks on three of the estate's public addresses every morning, and one morning tries
+sixty of them and thirty ports of one. The estate's public range is the estate, and this is not a host inside it."""
+KNOCKED_PER_HOUR = 3
+KNOCKED_TODAY = 60
+KNOCKED_PORTS = 30
 ONE_WAY_RESOLVER = "10.0.1.54"
 """A DNS server behind a router that exports each direction as a record of its own."""
 ONE_WAY_EXPORTER = "rtr-dc-2:512"
 ONE_WAY_CLIENTS_ORDINARY = 3
 ONE_WAY_CLIENTS_TODAY = 60
-"""Clients it answers in an ordinary hour and in the scored one: enough that its replies, counted as places it went, would
-be a fan-out above the literal R-B-L3-001 reads and above anything in its fortnight."""
+"""Clients it answers in an ordinary hour and in the scored one: enough that its replies, counted as places it went,
+would be a fan-out above the literal R-B-L3-001 reads and above anything in its fortnight."""
 V6_CLIENT = "2001:db8:41::25"
 V6_SERVER = "2001:db8:40::25"
 
@@ -150,6 +167,7 @@ DEVICE_ROLES = {
     ADMINISTRATOR: "workstation",
     EXPOSED_WORKSTATION: "workstation",
     UNANSWERED_WORKSTATION: "workstation",
+    FORWARDED_WORKSTATION: "workstation",
 }
 """What the asset inventory says each address is. R-B-L3-006 reads the destination's role."""
 
@@ -261,7 +279,8 @@ def _flow(source: str,
           protocol: str = "tcp",
           src_port: typing.Optional[int] = None,
           exporter: typing.Optional[str] = None,
-          translated: typing.Optional[tuple] = None) -> dict:
+          translated: typing.Optional[tuple] = None,
+          forwarded: typing.Optional[tuple] = None) -> dict:
     """One flow record, with the envelope every record in this fork carries."""
     return {
         "collector_id": COLLECTOR,
@@ -281,8 +300,8 @@ def _flow(source: str,
         "bgp_as_dst": asn,  # Each end as it left the device that translated it, and null where nothing did.
         "nat_src_ip": None if translated is None else translated[0],
         "nat_src_port": None if translated is None else translated[1],
-        "nat_dst_ip": None,
-        "nat_dst_port": None,
+        "nat_dst_ip": None if forwarded is None else forwarded[0],
+        "nat_dst_port": None if forwarded is None else forwarded[1],
     }
 
 
@@ -325,12 +344,45 @@ def _one_way_queries(add, clients: int, start_ns: int) -> None:
             add(event_time_ns=when, protocol="udp", bytes_in=None, exporter=ONE_WAY_EXPORTER, **record)
 
 
+def _published_clients(add, clients: int, start_ns: int) -> None:
+    """Clients of the server the firewall publishes, which only the firewall reports."""
+    for index in range(clients):
+        add(source=f"93.184.216.{index + 130}",
+            destination=FORWARDED_ADDRESS,
+            event_time_ns=start_ns + index * 13 * NS_PER_SECOND,
+            exporter=FIREWALL_EXPORTER,
+            forwarded=(APP_SERVER, None))
+
+
+def _knock(add, start_ns: int, addresses: int, ports: int, gaps: typing.Iterator[int]) -> None:
+    """
+    The internet scanner's probes of the estate's public range, none of them answered: one port on each address, then
+    the ports of one address. Inside one of the summary's five-minute bins, for the reason `_direction_history` gives,
+    and half a minute from either end of it, which is as far as the clock-skew experiment moves the firewall that
+    reports them.
+    """
+    probes = [(f"198.18.40.{index + 10}", 443) for index in range(addresses)]
+    probes += [("198.18.40.10", 1000 + index * 41) for index in range(ports)]
+    when = start_ns
+
+    for (address, port) in probes:
+        when += next(gaps) * NS_PER_SECOND // 10
+        add(source=INTERNET_SCANNER,
+            destination=address,
+            event_time_ns=when,
+            dst_port=port,
+            exporter=FIREWALL_EXPORTER,
+            bytes_out=60,
+            bytes_in=0)
+
+
 def _direction_history(add) -> None:
     """
     The fortnight of the hosts whose traffic's direction the scored hours are about.
 
     Each of the two uses its servers together, inside one of the summary's five-minute bins: servers taken up one bin
-    after another would be a rising fan-out every morning, and R-P-L3-005's to report rather than this corpus's to plant.
+    after another would be a rising fan-out every morning, and R-P-L3-005's to report rather than this corpus's to
+    plant.
     """
     for day in range(HISTORY_DAYS):
         for hour in (9, 10):
@@ -346,6 +398,8 @@ def _direction_history(add) -> None:
                 event_time_ns=history_at(day, hour, 2060),
                 dst_port=3389)
             _one_way_queries(add, ONE_WAY_CLIENTS_ORDINARY, history_at(day, hour, 3000))
+            _published_clients(add, PUBLISHED_CLIENTS_ORDINARY, history_at(day, hour, 2400))
+            _knock(add, history_at(day, hour, 3330), KNOCKED_PER_HOUR, 0, itertools.repeat(100))
 
 
 def _direction_scored(add, rng: random.Random) -> None:
@@ -406,6 +460,21 @@ def _direction_scored(add, rng: random.Random) -> None:
             dst_port=port,
             bytes_out=5200,
             bytes_in=answered)
+
+    # Through a public address the estate's list does not have, which the firewall forwards and is the only device to
+    # report: the clients of a server that is there to be reached, and then a workstation that answers, on a port that
+    # is not the one the address was published on.
+    _published_clients(add, PUBLISHED_CLIENTS_TODAY, at(3, 100))
+    add(source=FORWARDED_CALLER,
+        destination=FORWARDED_ADDRESS,
+        event_time_ns=at(3, 700),
+        dst_port=FORWARDED_PORT,
+        exporter=FIREWALL_EXPORTER,
+        bytes_out=6100,
+        bytes_in=52000,
+        forwarded=(FORWARDED_WORKSTATION, 3389))
+
+    _knock(add, at(3, 3335), KNOCKED_TODAY, KNOCKED_PORTS, iter(lambda: rng.randint(1, 45), None))
 
     # A resolver answering sixty clients, each answer a record of its own.
     _one_way_queries(add, ONE_WAY_CLIENTS_TODAY, at(3, 60))

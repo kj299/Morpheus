@@ -29,15 +29,19 @@ arrives before the layer beneath it waits for it, within a run and, with `--stat
 case: a router reports a flow after the handshake inside it. A record its segment marked late is read too. It is out of
 the counts, and a long connection's flow is the record most likely to be one.
 
-**An edge is written at least once.** With `--state`, a run delivers its edges, then checkpoints the open connections,
-then records how far it read. One that dies part way leaves the next to read the same records again, which can write an
-edge twice and never loses one. Both copies carry the same `link_uid`, so a consumer that counts edges counts those.
+**An edge is written at least once, and a second copy is the same edge.** With `--state`, a run notes which records it
+is about to read, delivers their edges, then checkpoints the open connections and how far it read, in one file. One that
+dies part way leaves the next to read exactly those records again, from the memory the dead run started with, before it
+reads anything newer. Given the same directories it therefore reaches the same edges: one can be written twice and none
+is lost, and both copies carry the same `link_uid`, so a consumer that counts edges counts those.
 
 In a deployment that delivers to Kafka this is one consumer of the three score topics, and it must be one: the join is
 over every layer's records, and two instances would each see half of a connection unless both are given the same half.
 """
 
 import argparse
+import contextlib
+import copy
 import datetime
 import hashlib
 import json
@@ -69,8 +73,11 @@ COLUMNS = ("event_uid",
            "clock_refused")
 """What the join reads of a record. Nothing else is taken from it."""
 
-POSITIONS = "positions.json"
-"""How far into each segment's files the last run read, in the state directory."""
+EDGES = "edges"
+"""The checkpoints, in the state directory. Each holds the open connections and how far every file had been read."""
+
+READING = "reading.json"
+"""What the run under way, or the one that died, set out to read: from where to where in every file."""
 
 logger = logging.getLogger(__name__)
 
@@ -84,10 +91,17 @@ def event_time_ns(rendered: str) -> int:
     return (moment - datetime.datetime(1970, 1, 1)) // datetime.timedelta(microseconds=1) * 1000
 
 
+def _first_line(handle: typing.BinaryIO) -> typing.Optional[str]:
+    """A digest of the file's first line, which says which file it is, or `None` while that line has no end."""
+    handle.seek(0)
+    line = handle.readline()
+
+    return hashlib.sha256(line).hexdigest() if line.endswith(b"\n") else None
+
+
 def _resume_at(handle: typing.BinaryIO, name: str, positions: dict) -> int:
     """Leave the file where the last run stopped reading it, or at its start if it is not the file that run read."""
-    first_line = handle.readline()
-    digest = hashlib.sha256(first_line).hexdigest() if first_line.endswith(b"\n") else None
+    digest = _first_line(handle)
     size = handle.seek(0, os.SEEK_END)
     known = positions.get(name)
 
@@ -104,7 +118,9 @@ def _resume_at(handle: typing.BinaryIO, name: str, positions: dict) -> int:
     return handle.seek(positions[name]["offset"])
 
 
-def read_sightings(directories: typing.Iterable[pathlib.Path], positions: typing.Optional[dict] = None):
+def read_sightings(directories: typing.Iterable[pathlib.Path],
+                   positions: typing.Optional[dict] = None,
+                   until: typing.Optional[dict] = None):
     """
     Every record in the directories that names a connection, with only the columns the join reads.
 
@@ -117,6 +133,9 @@ def read_sightings(directories: typing.Iterable[pathlib.Path], positions: typing
         its files, so without this a second run would join the first one's records again. A file whose first line has
         changed, or that is shorter than what was read of it, is a new file and is read from its start. Updated in
         place.
+    until : dict, optional
+        Positions to stop at, for reading again what a run that died had set out to read. A file it does not name is
+        left alone.
 
     Returns
     -------
@@ -138,13 +157,20 @@ def read_sightings(directories: typing.Iterable[pathlib.Path], positions: typing
 
             name = str(path.resolve())
 
+            if (until is not None and name not in until):
+                continue
+
             with open(path, "rb") as handle:
+                if (until is not None and until[name]["first_line"] != _first_line(handle)):
+                    # Not the file the dead run was reading, so there is none of that left to read again.
+                    continue
+
                 offset = _resume_at(handle, name, positions)
                 torn = 0
 
                 for line in handle:
                     # A line still being written has no end yet, and is the next run's.
-                    if (not line.endswith(b"\n")):
+                    if (not line.endswith(b"\n") or (until is not None and offset >= until[name]["offset"])):
                         break
 
                     offset += len(line)
@@ -155,7 +181,8 @@ def read_sightings(directories: typing.Iterable[pathlib.Path], positions: typing
                     try:
                         record = json.loads(line)
 
-                        if (not record.get("community_id") or record.get("osi_layer") not in OSI_LAYERS):
+                        if (not record.get("community_id") or not record.get("event_uid")
+                                or record.get("osi_layer") not in OSI_LAYERS):
                             continue
 
                         rows.append({
@@ -210,15 +237,13 @@ def join(directories: typing.Sequence[pathlib.Path],
     FileNotFoundError
         If a directory is not there, or a cold start finds no record in any of them that names a connection.
     """
-    from morpheus.compositions import edge_stream  # pylint: disable=import-outside-toplevel
-
     for directory in directories:
         if (not directory.is_dir()):
             raise FileNotFoundError(f"no segment output at {directory}")
 
-    positions_file = None if state_dir is None else pathlib.Path(state_dir) / POSITIONS
-    resuming = positions_file is not None and positions_file.exists()
-    positions = json.loads(positions_file.read_text(encoding="utf-8")) if resuming else {}
+    checkpoints = None if state_dir is None else pathlib.Path(state_dir) / EDGES
+    reading_file = None if state_dir is None else pathlib.Path(state_dir) / READING
+    resuming = reading_file is not None and reading_file.exists()
 
     if (kafka_bootstrap_servers is None):
         if (output_dir is None):
@@ -230,49 +255,73 @@ def join(directories: typing.Sequence[pathlib.Path],
             raise FileExistsError(f"{output_dir} already holds records and this is a cold start; a resumed run "
                                   "appends, a new one needs an empty directory")
 
-    sightings = read_sightings(directories, positions)
+    config = segment_runner._config(execution_mode)  # pylint: disable=protected-access
+    written = 0
+    sightings_read = 0
 
-    if (len(sightings) == 0 and resuming):
-        return 0
+    def emit_and_deliver(sightings, positions: dict) -> int:
+        from morpheus.compositions import edge_stream  # pylint: disable=import-outside-toplevel
+        from morpheus.compositions import resumable  # pylint: disable=import-outside-toplevel
 
-    if (len(sightings) == 0):
+        # The checkpoint is written when the block ends, so after the edges are out.
+        with (contextlib.nullcontext() if checkpoints is None else resumable.persisted(str(checkpoints),
+                                                                                       carried=positions)):
+            edges = edge_stream.emit(config, sightings, **edge_stream.CONNECTION)
+
+            if (len(edges) == 0):
+                return 0
+
+            return segment_runner.deliver([(segment_runner.EDGE_CLASS, segment_runner.EDGE_SOURCETYPE, edges)],
+                                          output_dir,
+                                          kafka_bootstrap_servers=kafka_bootstrap_servers,
+                                          execution_mode=execution_mode)[segment_runner.EDGE_SOURCETYPE]
+
+    for replaying in ([True, False] if resuming else [False]):
+        start = {} if checkpoints is None else _read_so_far(checkpoints)
+        until = None
+
+        if (replaying):
+            plan = json.loads(reading_file.read_text(encoding="utf-8"))
+
+            if (plan["from"] != start):
+                # The run that wrote it finished: its checkpoint is where this one starts.
+                continue
+
+            until = plan["to"]
+
+        positions = copy.deepcopy(start)
+        sightings = read_sightings(directories, positions, until)
+        sightings_read += len(sightings)
+
+        if (len(sightings) == 0):
+            continue
+
+        if (reading_file is not None and not replaying):
+            # Before anything is written, so that a run that dies is resumed, and repeated, and not refused for what it
+            # wrote.
+            _save(reading_file, {"from": start, "to": positions})
+
+        written += emit_and_deliver(sightings, positions)
+
+    if (sightings_read == 0 and not resuming):
         raise FileNotFoundError(f"no record in {[str(directory) for directory in directories]} names a connection; the "
                                 f"join reads {', '.join(LAYERS)}")
-
-    if (positions_file is not None and not resuming):
-        # Before anything is written, so that a first run that dies is resumed and not refused for what it wrote.
-        _save(positions_file, {})
-
-    config = segment_runner._config(execution_mode)  # pylint: disable=protected-access
-
-    def emit_and_deliver() -> int:
-        edges = edge_stream.emit(config, sightings, **edge_stream.CONNECTION)
-
-        if (len(edges) == 0):
-            return 0
-
-        return segment_runner.deliver([(segment_runner.EDGE_CLASS, segment_runner.EDGE_SOURCETYPE, edges)],
-                                      output_dir,
-                                      kafka_bootstrap_servers=kafka_bootstrap_servers,
-                                      execution_mode=execution_mode)[segment_runner.EDGE_SOURCETYPE]
-
-    # The checkpoint is written when this returns, so after the edges are out, and the positions after that.
-    written = segment_runner._branch(  # pylint: disable=protected-access
-        None if state_dir is None else pathlib.Path(state_dir) / "edges",
-        False,
-        emit_and_deliver)
-
-    if (positions_file is not None):
-        _save(positions_file, positions)
 
     return written
 
 
-def _save(path: pathlib.Path, positions: dict) -> None:
-    """Replace the positions in one step, so a run that dies here leaves the old ones or the new ones."""
+def _read_so_far(checkpoints: pathlib.Path) -> dict:
+    """How far into each file the last run that finished had read."""
+    from morpheus.compositions import resumable  # pylint: disable=import-outside-toplevel
+
+    return (resumable.last_carried(str(checkpoints)) or {}) if checkpoints.is_dir() else {}
+
+
+def _save(path: pathlib.Path, content: dict) -> None:
+    """Replace the file in one step, so a run that dies here leaves the old one or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".partial")
-    partial.write_text(json.dumps(positions, sort_keys=True), encoding="utf-8")
+    partial.write_text(json.dumps(content, sort_keys=True), encoding="utf-8")
     os.replace(partial, path)
 
 

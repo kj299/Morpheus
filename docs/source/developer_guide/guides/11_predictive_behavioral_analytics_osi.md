@@ -1287,7 +1287,8 @@ reported by two exporters cannot be told apart from two observations of one flow
 
 Four optional fields say what a translating device did: `nat_src_ip`, `nat_src_port`, `nat_dst_ip` and `nat_dst_port`,
 the flow's ends as it left the device. {py:mod}`~morpheus.utils.ipfix` reads them from the post-translation elements a
-firewall or router exports.
+firewall or router exports. An end the device left as it was is null, and a zero address or port in one of them means the
+same.
 
 **Behavioral features:** `parsers/ip.py` provides the classification primitives directly. Derive:
 fan-out (distinct `dst_ip` per `src_ip` per window), fan-in, distinct destination port count, ratio of
@@ -1306,7 +1307,7 @@ header only, as it ships `port_designations`.
 source. Traffic between two parts of an estate crosses several routers and each exports it, and an exporter that does
 not write both directions as one record reports each reply as a flow of its own. {py:class}`~morpheus.stages.telemetry.tc3_stitch_stage.TC3StitchStage`
 settles both before any stage counts: `flow_duplicate` marks a record another exporter has already reported within two
-seconds, or one a gateway has already reported from inside its translation, `flow_role` says whether the record's source opened the connection or answered it, and `flow_counted` is what
+seconds, or one a gateway has already reported from the other side of its translation, `flow_role` says whether the record's source opened the connection or answered it, and `flow_counted` is what
 the counting stages read. No record is dropped. A record of one direction from a service port to an ephemeral one is
 presumed a reply even when its request was never seen; a source whose presumed replies stay unanswered for a minute
 more than five times loses that presumption, so a scan sent from port 53 is counted. It gets the presumption back as
@@ -1318,7 +1319,10 @@ east. {py:class}`~morpheus.stages.telemetry.tc3_direction_stage.TC3DirectionStag
 networks, each a `cidr` and the `zone` it is, longest prefix first, and writes `src_is_estate`, `dst_is_estate`,
 `src_zone`, `dst_zone`, `crosses_zones` and `traffic_direction`: `east_west`, `north_south_out`, `north_south_in`, `external` when neither end
 is the estate's, or `local` for multicast, broadcast, link-local and loopback. The direction is the connection's and
-not the record's, so a reply reads the same as its request. Whether an address is *private* does not answer the
+not the record's, so a reply reads the same as its request. The destination is the machine the connection reached and
+not the address published for it: where a firewall forwards a port of a public address, `dst_reached_ip` and
+`dst_reached_port` are the translated ones, and the zone, the direction and the destination's role in the asset inventory
+are that machine's. Whether an address is *private* does not answer the
 question: an estate's IPv6 and any public range it owns are not private, and a hotel's network is. Without a list the private ranges
 stand in for one, and `direction_basis` says `private_ranges` on every row so a reader can tell.
 
@@ -1330,11 +1334,14 @@ often not the first to report the flow. The three
 stages go in one order in {py:mod}`morpheus.compositions.flow_records`, which the network, campaign and host
 compositions share.
 
-Four limits. A feed that reports one direction per record carries no `bytes_in`, so it has no byte asymmetry and
+Five limits. A feed that reports one direction per record carries no `bytes_in`, so it has no byte asymmetry and
 R-D-L3-011 cannot tell an answered connection from a refused one unless another exporter on the path reports both. A
 collector that sees only the replies of a busy server, and never a request, loses the presumption for that server after
-five of them. Two exporters whose clocks disagree by more than two seconds report two flows. And a flow that a router
-beyond a gateway reports before the gateway does is counted under both addresses.
+five of them. The presumption rests on a list of ports servers are known by, so a client that opens connections from one
+of those ports to a port that is not on the list reads as a server until its sixth goes unanswered. Two exporters whose
+clocks disagree by more than two seconds report two flows. And a flow reported beyond a gateway first, then by a router
+inside it that knows nothing of the translation, and only then by the gateway, is counted under both addresses, because
+until the gateway reports there is nothing to say the first two are one.
 
 **Cadence:** continuous. Flow records on the shorter of active timeout (60s) or natural flow end.
 **Cardinality:** millions of addresses, billions of flows per day at enterprise scale. Model at the
@@ -1915,8 +1922,9 @@ anything.
 
 **R-B-L3-001 - Fan-out expansion.** `DistinctIncrementColumn` over `dst_ip` grouped by `src_ip`,
 compared against the source's own 14-day distribution. Alert when the current window exceeds the 99.5th
-percentile **and** the destinations are predominantly internal **and** the source is not on the scanner
-allowlist. All three conditions are required; the first alone produces unusable volume.
+percentile **and** the destinations are predominantly internal **and** the source is one of the estate's own **and** it is
+not on the scanner allowlist. All four conditions are required; the first alone produces unusable volume, and an estate's
+public range is swept from the internet every day.
 
 **R-B-L3-002 - Beaconing.** Coefficient of variation of inter-flow arrival time for a
 `(src_ip, dst_ip)` pair below 0.15 over at least 12 intervals, with per-flow byte counts in a narrow band.
@@ -1943,15 +1951,16 @@ head showed it.
 distinct sources reaching a destination in the hour, against the most that destination has been reached by in any
 hour of its own fourteen days. Alert when the count exceeds that **and** is at least ten **and** the asset
 inventory records the destination as a workstation. A server taking on clients is a deployment; a workstation
-taking on clients is something staging on it or reaching into it.
+taking on clients is something staging on it or reaching into it. The count is taken at the address a record names, so a
+connection a firewall forwarded is left to R-D-L3-011: its count is of everyone who reached the public address.
 
 **R-B-L3-007 - First-contact upload.** A source's first flow to an autonomous system it has never reached, more
 lopsided than any hour of its own fourteen days and at least ten bytes out for each byte back. Neither half is a
 finding alone -- a first contact is every new website and a lopsided flow is every nightly backup -- and together
 they are the shape exfiltration has at this layer.
 
-**R-D-L3-008 - Port sweep.** One source reaching twenty-five or more distinct destination ports inside the estate
-within the hour. The vertical shape of a scan, where R-B-L3-001 is the horizontal one, and the layer 3 view of
+**R-D-L3-008 - Port sweep.** One of the estate's hosts reaching twenty-five or more distinct destination ports inside the
+estate within the hour. The vertical shape of a scan, where R-B-L3-001 is the horizontal one, and the layer 3 view of
 what R-D-L4-002 sees at layer 4 when the SYN packets go unanswered; this sees it whether or not they were. Internal only,
 because media and peer-to-peer clients legitimately spread across port ranges on external relays; inside is what the
 estate's own list of networks says, so a sweep over its IPv6 is seen and one of somebody else's private range is not.
@@ -1982,7 +1991,9 @@ so the row names the first server reached and the analyst reads the source's nex
 
 **R-D-L3-011 - Answered inbound connection to a workstation.** A connection from outside the estate to a host the asset
 inventory calls a workstation, which sent something back. North/south, inward. The unanswered half is the background every address on
-the internet sees, and is not reported; the answered half is a machine nobody meant to publish.
+the internet sees, and is not reported; the answered half is a machine nobody meant to publish. The host is the one the
+connection reached, so a port a firewall forwards to a workstation is reported on the workstation, even where the firewall's
+record is the only one there is and the public address it names is on nobody's list.
 
 All eleven of these are built and ship as saved searches. The features all but the ninth read come from
 {py:class}`~morpheus.stages.telemetry.tc3_stitch_stage.TC3StitchStage`,
@@ -2672,7 +2683,10 @@ the identity walk report walks each sign-in to a port through them, beside the p
 The ladder's hard joins are used where the telemetry has them. A TLS handshake and a flow that share a
 `community_id` are one connection, and a packet, a handshake or a SaaS export placed in the session that held its
 source address carries that session's `session_key`; R-C-002 and R-C-004 join on those keys where present, fall
-back on the value joins where not, and say which they used. Every resolution and every carried connection is also
+back on the value joins where not, and say which they used. R-C-002 takes the two ends from the record of the end that
+opened the connection, because an exporter that reports each direction by itself gives the reply the same Community ID and
+names the server as its source; and it takes them within the tenant, because two tenants' private addresses make the same
+Community ID. Every resolution and every carried connection is also
 written as a `morpheus:edge` record by {py:class}`~morpheus.stages.lineage.edge_emit_stage.EdgeEmitStage`, with the
 join method and the chain the child was sealed into.
 
@@ -2691,8 +2705,8 @@ falls off is a missed join rather than a wrong one.
 No single segment sees two of these layers, so each runner writes its own resolution edges and
 [`join_connections.py`](https://github.com/kj299/Morpheus/blob/main/examples/behavioral_analytics/join_connections.py)
 reads the layer 3, 4 and 6 records they delivered, late ones included, and writes the edges between them. It writes each
-edge at least once: a run that dies part way repeats edges rather than losing them, and `link_uid` says which are the
-same.
+edge at least once: how far it read is part of the checkpoint that holds the open connections, so a run that dies part
+way repeats edges rather than losing them or choosing others, and `link_uid` says which are the same.
 
 One naming note before the joins. Layer 1 calls the device `device_id` and layer 2 calls it `switch_id`.
 They are the same identifier under two names: both layers compose the port as `site_id:<device>:port_id`
@@ -3382,11 +3396,11 @@ the pair both steps share:
 index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20
 | eval t_tls = _time
 | rename lineage_id AS tls_lineage
-| fields src_ip dst_ip t_tls ja4_client tls_lineage
-| join type=inner max=0 src_ip dst_ip
+| fields tenant_id src_ip dst_ip t_tls ja4_client tls_lineage
+| join type=inner max=0 tenant_id src_ip dst_ip
     [search index=behavior_events sourcetype=morpheus:score:l3 window_complete=true flow_regularity_mature=true
             flow_interval_cv<0.15 flow_size_cv<0.15
-     | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY src_ip dst_ip]
+     | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY tenant_id src_ip dst_ip]
 | where t_beacon >= t_tls - 120 AND t_beacon - t_tls <= 3600
 | eval gap = t_beacon - t_tls, rule_id = "R-C-002", risk_score = 70
 ```
@@ -3402,9 +3416,9 @@ and R-C-004 do.
 #### Scheduling the detections
 
 The queries above are the logic. Turning one into a detection that fires reproducibly is a matter of the
-stanza around it. The app's stanza does more than this one: it takes the pair from the flow record where one shares the
-handshake's `community_id`, reduces to one row per pair, writes that row to `behavior_risk` with its rule's
-`thresholds_hash`, and suppresses on `src_ip,dst_ip` for three hours:
+stanza around it. The app's stanza does more than this one: it takes the pair from the flow record of the connection's opener where one in
+the tenant shares the handshake's `community_id`, reduces to one row per pair, writes that row to `behavior_risk` with its
+rule's `thresholds_hash`, and suppresses on `tenant_id,src_ip,dst_ip` for three hours:
 
 ```ini
 # savedsearches.conf
@@ -3421,10 +3435,10 @@ description = A settled host's new TLS client fingerprint to a destination, foll
 search = index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20 \
 | eval t_tls = _time \
 | rename lineage_id AS tls_lineage \
-| fields src_ip dst_ip t_tls ja4_client tls_lineage \
-| join type=inner max=0 src_ip dst_ip [search index=behavior_events sourcetype=morpheus:score:l3 window_complete=true \
+| fields tenant_id src_ip dst_ip t_tls ja4_client tls_lineage \
+| join type=inner max=0 tenant_id src_ip dst_ip [search index=behavior_events sourcetype=morpheus:score:l3 window_complete=true \
     flow_regularity_mature=true flow_interval_cv<0.15 flow_size_cv<0.15 \
-    | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY src_ip dst_ip] \
+    | stats min(_time) AS t_beacon values(lineage_id) AS beacon_lineage BY tenant_id src_ip dst_ip] \
 | where t_beacon >= t_tls - 120 AND t_beacon - t_tls <= 3600 \
 | eval gap = t_beacon - t_tls, rule_id = "R-C-002", risk_score = 70
 action.correlationsearch.label   = R-C-002
@@ -4419,8 +4433,8 @@ Pass 4 measures each of these and records which the fork reuses.
   {py:class}`~morpheus.stages.lineage.minimization_stage.MinimizationStage`). Every column the reference
   pipelines emit is classified by what it says about a person on its own, and a new feature column fails a test
   until somebody has decided which -- an inventory nobody checks is a snapshot of the day it was written. The
-  counts are the finding: seventeen columns identify a person or an account, twenty-seven address their device,
-  nineteen locate them, and two hundred and seventy-two are profile, two hundred and sixty-five of them behavioural,
+  counts are the finding: seventeen columns identify a person or an account, twenty-eight address their device,
+  nineteen locate them, and two hundred and seventy-three are profile, two hundred and sixty-six of them behavioural,
   which is to say the largest thing an estate ends up holding is the part
   this design derives rather than the part it ingested. The stage drops or pseudonymizes at the wire boundary,
   with a keyed HMAC and no default key, stably so the per-entity story survives, and it refuses to pseudonymize
@@ -4631,7 +4645,7 @@ For layer 4, the deployment supplies a capture and the fork reads it into TC-4 r
 | Upstream reuse decision | Small | Decided and measured, in Part 0's Pass 4: every DFP stage, the three identity-provider source stages, `MLFlowDriftStage` and `TimeSeriesStage` are rejected, each for a reason `examples/upstream_reuse/evaluate.py` measured and `test_upstream_reuse.py` holds to its artifact; the `dfencoder` `AutoEncoder` and `manual_seed` are reused, and the Azure sign-in fields are the normalization target. Closed by #67 |
 | Tracker state across a restart | Medium | Built, in step 16's first part. All twenty-six trackers under `morpheus.utils`, and the device stage's reboot counter, round-trip through `to_state` and `from_state` over plain JSON types, byte-identical for the same history whatever the hash seed; the forty-three stages that remember list their memory and are checked against it under every parameter the liveness registry exercises; a stop for a checkpoint keeps open windows and bindings; `CheckpointDirectory` keeps the snapshots; scored rows carry `resumed_from_state`; and control 13's seventh check stops all thirteen composed pipelines halfway and reaches each golden from the snapshot alone. The snapshot is taken when the pipeline stops rather than at a window seal, for the reason check 7 records. The runners restore on start with `--state`. Closed by #68 |
 | **The per-entity learned model for hosts** | Large | The principals' half is built, in step 8. Each principal of the session corpus has a `morpheus.models.dfencoder` autoencoder trained on the CPU by `examples/layer5_model/train_models.py` on a fortnight before the week it scores, committed as plain numbers under `examples/layer5_model/models/`, loaded and checked against its recorded version by `load_models`, scored in CI by a NumPy forward pass that agrees with the upstream class wherever Torch imports, and pinned in the manifest with the end of its training data, so no model scores the rows it was fitted on; a joiner falls back to a population model fitted on the same fortnight. R-B-L5-001 and R-B-L5-002 return their first rows, 42 and 28, on a search head too. Three findings came with it and are recorded rather than tuned away: the scores are uncalibrated where the fortnight never varied a feature, a cumulative feature keeps a principal firing until the next training window, and R-D-L5-008 misses a new place whose first sign-in failed. `run_model.py` now trains on the fortnight and scores the week through the same pinned scorer; its standing card artifact is the run of 2026-11-20. The hosts' half began in its own pull request: `EntityFrameStage` reduces each sealed hour of a host's flows, handshakes and process starts to one row on `host_key`, `train_models.py --hosts` fits one autoencoder per `ctx_peer_group` and one over every host as the fallback, and `TC5ScoreStage(entity_column="host_key")` scores the frame in a thirteenth composed corpus whose planted drifting host is the only one whose daily trajectory meets R-P-L3-009's conditions. The SIEM half followed in its own pull request: the frame rows reach the app on `morpheus:score:host`, Behavior summary rolls their scores into `peak_z` on the machine, R-P-L3-009 reads the trajectory, returns the drifting host's last three days on a search head and writes the `host_watchlist` R-B-L7-004 reads, and every other search returns what it did. Moving the host corpus onto the epoch timeline for that run refitted the models on the same rows in another order, and the drifting host's last day reads 379 where it read 551. The third part, the daily drift over the TLS and DNS columns, followed in its own pull request: a daily `WindowSealStage` and `TC5DriftStage(aggregate="max")` run over `ja4_client_distinct` per host in the presentation pipeline and over `dns_subdomains_per_domain` per client in the application pipeline, R-P-L6-006 and R-P-L7-009 read the trajectories with R-P-L5-006's two conditions and write the same `host_watchlist`, and a search head returned the creeping host's last three days and the slow tunnel's last four, with every other search returning what it did but R-B-L6-001, which fires on each stack the creeping host acquires. The slow tunnel is the traffic the trajectory exists for: 52 subdomains on its busiest day, half R-B-L7-001's floor, and 1.13 times the day before, so the rule beside it never sees it. Which entity classes have a score is tabulated below the table. Built under #59 |
-| Risk write path and suppression for the shipped detections | Small | Built, in step 6. Every detection collects its rows into a `behavior_risk` index and is a per-result alert suppressed on its stated deduplication key for its dispatch window, from `lookups/rule_metadata.csv`; Chain assembly sums the risk records once each over the chains the events span and reads every resolver hop from one `resolution_methods` field; the behavior summary stopped summing a risk nothing wrote; R-P-L3-005, which read a field its own `streamstats` was creating, takes two passes and fired fifteen times then; and the field linter resolves a field another search creates only through an index that search collects into. A search-head run held 94 risk records for the 94 rows the detections then returned; with the learned layer 5 models it held 166 risk records for the 166 rows the detections returned, with step 9's host baselines it held 198, and with step 10's network objects it held 209, with step 13's services and applications it held 213, with step 15's devices and physical chain it held 221, with step 8's host segment it held 233, with plan section 3.2's commissioning rule it held 235, and with plan section 3.3's HTTP and process trajectories it held 242, and with plan section 4.1's sensitive data rule it held 245 risk records for the 245 rows the detections returned. No run has been made with the two traffic-direction rules, and one should hold 248 risk records for the 248 rows the detections are expected to return. Chain assembly returns one chain on the sample events, the tapped desk's at 135 against a threshold of 60, and the flooding host's, at 55, stays below it. Hysteresis stays not built until a real model scores near a threshold. Built under #57 |
+| Risk write path and suppression for the shipped detections | Small | Built, in step 6. Every detection collects its rows into a `behavior_risk` index and is a per-result alert suppressed on its stated deduplication key for its dispatch window, from `lookups/rule_metadata.csv`; Chain assembly sums the risk records once each over the chains the events span and reads every resolver hop from one `resolution_methods` field; the behavior summary stopped summing a risk nothing wrote; R-P-L3-005, which read a field its own `streamstats` was creating, takes two passes and fired fifteen times then; and the field linter resolves a field another search creates only through an index that search collects into. A search-head run held 94 risk records for the 94 rows the detections then returned; with the learned layer 5 models it held 166 risk records for the 166 rows the detections returned, with step 9's host baselines it held 198, and with step 10's network objects it held 209, with step 13's services and applications it held 213, with step 15's devices and physical chain it held 221, with step 8's host segment it held 233, with plan section 3.2's commissioning rule it held 235, and with plan section 3.3's HTTP and process trajectories it held 242, and with plan section 4.1's sensitive data rule it held 245 risk records for the 245 rows the detections returned. No run has been made with the two traffic-direction rules, and one should hold 249 risk records for the 249 rows the detections are expected to return. Chain assembly returns one chain on the sample events, the tapped desk's at 135 against a threshold of 60, and the flooding host's, at 55, stays below it. Hysteresis stays not built until a real model scores near a threshold. Built under #57 |
 | Clock skew where the corpora cannot measure it | Medium | Step 7's runs are recorded: the search-head runs on Splunk 10.2.8 -- all forty-eight searches on 2026-10-09, all seventy-eight on 2026-10-17 -- returned what `expected_results.json` says for every one, over events whose wire format the first run, on 2026-10-05, corrected; the conformance runs of 2026-10-09 passed every marked variant on a card, 759 of 759 before step 6 and 760 of 760 after it, the parity test over all twelve corpora among them; both results and the model artifact are committed and the documents' numbers are tested against them; the clock skew experiment decides all sixty-four detections, and did again after steps 9 to 13 and 15, after the two daily trajectories over the TLS and DNS columns, after the HTTP and process trajectories of plan section 3.3 and plan section 4.1's sensitive data rule, which are unmoved to a minute under the one clock each reads, and after the host segment's rule, which holds to a minute across the five collector clocks that feed and resolve the host frame, and after the two direction rules at layer 3, which hold to a minute on their routers' clocks, in a run that found R-B-L3-002 losing a beacon two routers report once their clocks are more than two seconds apart; the eight step 10 added hold to a minute on collector and switch clocks, step 11 measured layer 3 on its routers' clocks, and step 12's leases and inventory reports gave layers 4 and 6 clocks a sweep can move; section 3.2's commissioning rule holds to a minute on collector and switch clocks, as the layer 1 rules beside it do. What it could not measure remains: the SaaS pair's corpus carries one clock and needs the context store's record time per row, layers 4 and 6 are measured only as a uniform shift until their corpora carry an exporter per packet capture and an inspection point per egress, and the 120-second join tolerance itself needs a corpus whose chain steps sit within a minute of each other on different clocks. Recorded under #58; correcting the clocks rather than measuring them is #62 |
 | Host baselines at layers 3, 4 and 6 | Medium | Built, in step 9. `TC3BaselineStage` keeps each host's hourly peak fan-out, fan-in and byte asymmetry over fourteen days, with an optional group column so one address in two routing domains is two hosts, and the network corpus gained the fortnight it is measured against. R-B-L3-001 fires on a step above the source's own history with the literal fifty kept as a floor, and a DHCP server's Monday checks, which the literal fired on, are its control; R-B-L3-006 reads fan-in onto a destination the inventory calls a workstation, R-B-L3-007 a first contact more lopsided than the host has ever sent, and R-D-L3-008 a port sweep inside the estate. `community_id` is on layers 3 and 6, and a report joins one connection across layers 3, 4 and 6 on it. `normalize_hostname` keys a host in the endpoint, asset, enrichment and envelope stages and in the layer 5 target, so `FIN-01` and `fin-01` are one host and R-C-001 joins without folding case; the asset record carries `device_role`, `os_family` and `os_version`, R-C-001 requires a server, R-B-L7-004 scales its severity by criticality and carries the owner, and R-B-L6-001 is gated on a managed host again. Every host feature is read by a search or listed under [Features without a rule](#features-without-a-rule), and a test holds the list to the stages. What remains: layer 4 still has no per-host baseline beyond the per-triple envelope, `ja4_client_changed` has no rule because the corpus shows nothing a rule on it would add, R-P-L3-005 now visibly fires on every host's first minutes of the day and wants the same step condition. The inventory is looked up on `host_key` at layer 6 since #63. Built under #60 |
 | Host identity across layers, the lease producer and a real edge stream | Large | Built, in step 12. `TC2BindingStage` takes a grant column, so a DHCP server's acknowledgements close into leases that last the term the server granted, and an EDR agent's inventory reports into which machine each interface belongs to; the network, transport, presentation and application corpora, and the campaign's layers 3, 4 and 6, resolve each source address through both with `BindingResolverStage` and carry `mac_address`, `host_key` and each hop's binding identifier, with chains rooted on the machine. `TC7EndpointStage` writes the same `host_key` for a process, and a host identity harness seals four layers together and finds one workstation one entity and one chain, with a re-leased address as the control. `EdgeEmitStage` writes `morpheus:edge` records with both ends' identifiers and layers, the relation, the join method and the child's `lineage_id`; every estate and campaign resolver writes its binding's identifier; the SIEM gains `binding_l2` and `binding_l5_l2` with refresh and expiry jobs, a directory lookup the estate supplies, a host evidence report and an identity walk that agrees with the pipeline on all twenty-five sign-ins; and R-C-002 and R-C-004 join on `community_id` and `session_key` where present. Departures: chains stay one per layer in the single-layer corpora, which seal alone, and only the harness seals layers together; the layer 3 and 4 compositions carry `host_key` without the machine's asset context, which the harness attaches; DNS and HTTP are resolved to a machine but not to a session, because the application corpus has no sessions; and the reference corpus's flows are no longer sent to the SIEM, rather than being renamed. The DHCP and EDR collectors themselves are not Morpheus. Gaps G03, G04, G17, G43, G52 and G80 are closed by #63 |
@@ -4896,8 +4910,8 @@ That test is the point of it: an inventory nobody checks reads as authoritative 
 whichever day it was written.
 
 The counts are worth stating plainly, because they are not what an estate expects. Of the columns this
-fork emits, seventeen identify a person or an account, twenty-seven are addresses, nineteen locate, twenty-four are
-pseudonyms -- and two hundred and seventy-two are profile, two hundred and sixty-five of them behavioural; the other
+fork emits, seventeen identify a person or an account, twenty-eight are addresses, nineteen locate, twenty-four are
+pseudonyms -- and two hundred and seventy-three are profile, two hundred and sixty-six of them behavioural; the other
 seven are the organisational columns the TC-0 context store and its join carry. **The largest category by far
 is the one the design manufactures rather than collects.** An estate reviewing this will think about the
 authentication logs it ingested; most of what it ends up holding about a person is derived here, from those
@@ -4982,7 +4996,7 @@ matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mod
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
 thirteen did again on 2026-12-30.
 That is sixty-five stages and fifty-eight supporting
-modules, covered by 3,292 distinct tests, itemized in
+modules, covered by 3,306 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

@@ -246,6 +246,11 @@ PUBLIC_ISSUER = "CN=Public Web CA, O=Example Trust"
 C2_PORT = 47000
 """The attacker's new stack's connection: the handshake that showed the new fingerprint, and the beacon's first flow
 record, which the flow exporter writes when that connection ends. One connection at two layers, one Community ID."""
+EDGE_EXPORTER = "rtr-edge-1:1280"
+EDGE_REPORT_NS = 20_000_000
+"""The site's edge router, which writes each direction of a connection as a record of its own, and how much later it
+sees one than the campus router does. Its records of the attacker's new connection are the corpus's only ones: the first
+repeats a flow already counted, and the second is the server's reply, whose source is the server."""
 
 
 def _ephemeral_port(rows: list) -> int:
@@ -261,8 +266,9 @@ def _flow(rows: list,
           src_port: typing.Optional[int] = None,
           dst_port: int = 445,
           bytes_out: int = 900,
-          bytes_in: int = 1400,
-          asn: str = "64512"):
+          bytes_in: typing.Optional[int] = 1400,
+          asn: str = "64512",
+          exporter: typing.Optional[str] = None):
     record = _envelope(rows, "netflow-01", "tc3.v1", f"{source}->{destination}", when)
     record.update({
         "src_ip": source,
@@ -274,6 +280,7 @@ def _flow(rows: list,
         "bytes_out": bytes_out,
         "bytes_in": bytes_in,
         "bgp_as_dst": asn,
+        "exporter_id": exporter,
     })
     rows.append(record)
 
@@ -489,6 +496,21 @@ def _build_command_and_control(flows: list, handshakes: list):
                 "bgp_as_dst": "64500",
             })
             flows.append(record)
+
+            if (shared and count == 0):
+                for (source, destination, size) in ((record["src_ip"], record["dst_ip"], BEACON_BYTES),
+                                                    (record["dst_ip"], record["src_ip"], record["bytes_in"])):
+                    opened = source == actor.host
+                    _flow(flows,
+                          source,
+                          destination,
+                          when + EDGE_REPORT_NS,
+                          src_port=C2_PORT if opened else 443,
+                          dst_port=443 if opened else C2_PORT,
+                          bytes_out=size,
+                          bytes_in=None,
+                          asn="64500",
+                          exporter=EDGE_EXPORTER)
 
 
 REPLAY_SEVERITY = 90
@@ -955,7 +977,11 @@ def build_corpus() -> dict[str, pd.DataFrame]:
 
     # Every flow names the router that metered it, which is what stamped its times.
     flow_frame = frame(flows)
-    flow_frame["exporter_id"] = [_flow_exporter(source) for source in flow_frame["src_ip"]]
+    flow_frame["exporter_id"] = [
+        given if isinstance(given, str) else _flow_exporter(source)
+        for (given, source) in zip(flow_frame["exporter_id"], flow_frame["src_ip"])
+    ]
+    flow_frame["bytes_in"] = flow_frame["bytes_in"].astype("Int64")
 
     return envelope.attach_all({
         FLOW_CLASS: flow_frame,

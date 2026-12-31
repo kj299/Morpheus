@@ -1345,8 +1345,9 @@ def test_the_reserved_range_egress_returns_exactly_what_is_written(expected: dic
 
 def test_the_ttl_shift_returns_exactly_what_is_written(expected: dict):
     # R-B-L3-004's `stats ... BY src_ip exporter_id` over the shifted, mature rows, the largest exporter's count per
-    # source, then its `where` on the aggregate, with the floor read from the stanza. The aggregate is what makes it a statement about a distribution: a source whose
-    # TTL moved on fewer flows than the floor is in the data and is not reported.
+    # source, then its `where` on the aggregate, with the floor read from the stanza. The aggregate is what makes it a
+    # statement about a distribution: a source whose TTL moved on fewer flows than the floor is in the data and is not
+    # reported.
     shifted: dict = collections.defaultdict(list)
 
     for event in _events_of("morpheus_score_l3.jsonlines"):
@@ -1393,14 +1394,14 @@ def test_the_layer_3_host_baseline_detections_return_exactly_what_is_written(exp
     sweep_ports = compared("R-D-L3-008 - Port sweep", "dst_ports_per_src", ">=")
 
     fan_out = [
-        event for event in flows
-        if event.get("dsts_per_src_baseline_mature") is True and number(event, "dsts_per_src_step") > 0
+        event for event in flows if event.get("src_is_estate") is True
+        and event.get("dsts_per_src_baseline_mature") is True and number(event, "dsts_per_src_step") > 0
         and number(event, "dsts_per_src") > fan_out_floor and number(event, "internal_dst_ratio") > internal_majority
     ]
     fan_in = [
-        event for event in flows
-        if event.get("dst_ctx_device_role") == "workstation" and event.get("srcs_per_dst_baseline_mature") is True
-        and number(event, "srcs_per_dst_step") > 0 and number(event, "srcs_per_dst") >= fan_in_floor
+        event for event in flows if event.get("dst_ctx_device_role") == "workstation"
+        and event.get("srcs_per_dst_baseline_mature") is True and number(event, "srcs_per_dst_step") > 0
+        and number(event, "srcs_per_dst") >= fan_in_floor and event.get("dst_ip") == event.get("dst_reached_ip")
     ]
     upload = [
         event for event in flows
@@ -1408,8 +1409,8 @@ def test_the_layer_3_host_baseline_detections_return_exactly_what_is_written(exp
         and number(event, "byte_asymmetry_step") > 0 and number(event, "byte_asymmetry") >= upload_floor
     ]
     sweep = [
-        event for event in flows
-        if number(event, "dst_ports_per_src") >= sweep_ports and event.get("dst_is_estate") is True
+        event for event in flows if number(event, "dst_ports_per_src") >= sweep_ports
+        and event.get("src_is_estate") is True and event.get("dst_is_estate") is True
     ]
 
     for (name, rows, keys) in (("R-B-L3-001 - Fan-out expansion", fan_out,
@@ -1448,7 +1449,7 @@ def test_the_direction_detections_return_exactly_what_is_written(expected: dict)
     for (name, rows, keys) in (("R-B-L3-010 - First administration across zones",
                                 administration, ("src_ip", "dst_zone", "protocol", "dst_port")),
                                ("R-D-L3-011 - Answered inbound connection to a workstation",
-                                inbound, ("dst_ip", "dst_port"))):
+                                inbound, ("dst_reached_ip", "dst_reached_port"))):
         entry = expected["searches"][name]
         grouped = sorted({tuple(event[key] for key in keys) for event in rows})
 
@@ -1456,7 +1457,7 @@ def test_the_direction_detections_return_exactly_what_is_written(expected: dict)
         assert entry["expected_rows"] == len(grouped), name
         assert [list(group) for group in grouped] == entry["key_values"], name
 
-    assert {event["direction_basis"] for event in flows} == {"estate_networks"}, "a corpus runs on the private-range guess"
+    assert {event["direction_basis"] for event in flows} == {"estate_networks"}, "a corpus guesses its networks"
 
 
 def test_the_connection_evidence_report_returns_exactly_what_is_written(expected: dict):

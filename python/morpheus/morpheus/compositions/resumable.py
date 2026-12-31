@@ -110,7 +110,9 @@ class PersistRecord:
 
 
 @contextlib.contextmanager
-def persisted(directory: str, final: bool = False) -> typing.Iterator[PersistRecord]:
+def persisted(directory: str,
+              final: bool = False,
+              carried: typing.Optional[dict] = None) -> typing.Iterator[PersistRecord]:
     """
     Within this block, every `ResumableLinearPipeline.run()` restores its stages from the last checkpoint in
     `directory`, stops without flushing, and contributes its snapshot to the checkpoint written when the block ends.
@@ -119,6 +121,10 @@ def persisted(directory: str, final: bool = False) -> typing.Iterator[PersistRec
     class, so a checkpoint written by one composition refuses to restore into another. A block that raises writes
     nothing, so the previous checkpoint stays the latest. With `final`, the run is the last over its data: open
     windows are sealed and open bindings drained as a replay would, and the checkpoint is not written.
+
+    `carried` is written into the checkpoint beside the stages' memory, and read back with `last_carried`. A caller
+    whose own place in its input must agree with that memory keeps it here, because the two are then one file, and a
+    process that dies leaves both or neither.
     """
     store = CheckpointDirectory(directory)
     record = PersistRecord(store.latest(), final=final)
@@ -130,7 +136,20 @@ def persisted(directory: str, final: bool = False) -> typing.Iterator[PersistRec
         _PERSISTED.pop()
 
     if (not final):
-        store.write({"format": PERSISTED_FORMAT, "resumed_from": record.resumed_from, "segments": record.segments})
+        checkpoint = {"format": PERSISTED_FORMAT, "resumed_from": record.resumed_from, "segments": record.segments}
+
+        if (carried is not None):
+            checkpoint["carried"] = carried
+
+        store.write(checkpoint)
+
+
+def last_carried(directory: str) -> typing.Optional[dict]:
+    """What the last checkpoint in `directory` was given to carry, or `None` if there is no checkpoint or it had
+    none."""
+    checkpoint = CheckpointDirectory(directory).latest()
+
+    return None if checkpoint is None else checkpoint.get("carried")
 
 
 def resumed_from() -> str:

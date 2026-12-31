@@ -34,13 +34,15 @@ of a long flow, or a new one.
 
 A record of the connection as it left an address translation is a repeat too, however few exporters there are. The
 device that translated it says so, and a router beyond that device reports the same flow from an address the client
-never had.
+never had. Whichever of the two is read first is the one counted: where the outside router's clock put its record
+first, it is the translating device's that repeats it.
 
 **The opener** is the source of the first record seen of the connection. That first record can be the reply, because
 both directions of a short exchange fall in one millisecond and an exporter's clock counts no finer. So a record that
-carries one direction only, from a service port to an ephemeral one, is *presumed* to be a reply even with no request
-seen. Where both ports are the same number, as in NetBIOS, IKE and NTP between peers, either end can open, so a record
-that describes both directions is taken at its word about which one did.
+carries one direction only, from a service port to one that is not, is *presumed* to be a reply even with no request
+seen. A service port is one that servers are known to listen on, and not any port below 1024: an NFS client binds one
+of those to show the server it is privileged. Where both ports are the same number, as in NetBIOS, IKE and NTP between
+peers, either end can open, so a record that describes both directions is taken at its word about which one did.
 
 **The presumption is not free.** A scanner that sends from port 53 or 443 would be presumed a server and never
 counted. A real server's replies are matched by requests; a scanner's are not. A source with more than
@@ -74,10 +76,40 @@ DEFAULT_MAX_UNANSWERED = 5
 DEFAULT_MAX_CONNECTIONS = 1_000_000
 DEFAULT_MAX_SOURCES = 100_000
 
-DEFAULT_SERVICE_PORTS = (1433, 1521, 3306, 3389, 5432, 5985, 5986, 6379, 8080, 8443, 9200)
-"""Registered ports above 1023 that servers commonly listen on. Every port below 1024 is a service port already."""
-
-WELL_KNOWN_LIMIT = 1024
+DEFAULT_SERVICE_PORTS = (
+    *(21,
+      22,
+      23,
+      25,
+      53,
+      67,
+      69,
+      80,
+      88,
+      110,
+      111,
+      119,
+      123,
+      135,
+      137,
+      138,
+      139,
+      143,
+      161,
+      162,
+      179,
+      389,
+      427,
+      443,
+      445),
+    *(464, 465, 500, 512, 513, 514, 515, 543, 544, 547, 548, 554, 587, 593, 623, 631, 636, 853, 860, 873, 902, 989),
+    *(990, 992, 993, 994, 995, 1080, 1194, 1433, 1434, 1521, 1723, 1812, 1813, 1883, 2049, 2375, 2376, 2379, 2380,
+      3128),
+    *(3260, 3268, 3269, 3306, 3389, 4500, 5060, 5061, 5353, 5432, 5671, 5672, 5900, 5901, 5985, 5986, 6379, 6443, 8000),
+    *(8080, 8443, 8883, 9042, 9092, 9100, 9200, 9300, 10250, 11211, 27017))
+"""Registered ports that servers commonly listen on. A port below 1024 that is not here says nothing about which end is
+the server, because a privileged client may bind it. Port 20 is left out for the other reason: an FTP server opens its
+data connection from it."""
 
 _MAX_STARTS = 8
 """Recent starts kept per direction, to match another exporter's record against."""
@@ -87,7 +119,7 @@ _MAX_UNMATCHED = 1024
 
 
 def _is_service(port: typing.Optional[int], service_ports: typing.Container[int]) -> bool:
-    return port is not None and (0 < port < WELL_KNOWN_LIMIT or port in service_ports)
+    return port is not None and port in service_ports
 
 
 def answers_from(src_port: typing.Optional[int],
@@ -147,7 +179,7 @@ class FlowStitchTracker(StateMixin):
     max_unanswered : int, default = 5
         Unanswered presumed replies, within `idle_ns`, after which a source is no longer presumed to be a server.
     service_ports : iterable of int
-        Ports above 1023 that are service ports.
+        The ports that servers listen on.
     max_connections : int, default = 1000000
         Connections remembered, least recently seen dropped first.
     max_sources : int, default = 100000
@@ -259,13 +291,16 @@ class FlowStitchTracker(StateMixin):
         opened = source == conversation.opener or (either_end
                                                    and not self._started(conversation, conversation.opener, time_ns))
         role = INITIATOR if opened else RESPONDER
-        repeated = self._repeats(conversation, source, time_ns, exporter)
+        repeated = self._repeats(conversation, source, time_ns, exporter) or self._is_translation(key, time_ns)
 
         if (alias is not None and alias != key and opened):
-            self._note_translation(alias, time_ns)
+            if (self._was_counted_beyond(alias, time_ns)):
+                repeated = True
+            else:
+                self._note_translation(alias, time_ns)
 
         return StitchResult(role=role,
-                            duplicate=repeated or self._is_translation(key, time_ns),
+                            duplicate=repeated,
                             presumed=role == RESPONDER and conversation.server is not None)
 
     def _note_unmatched(self, source: str, key: str, time_ns: int) -> None:
@@ -306,6 +341,18 @@ class FlowStitchTracker(StateMixin):
     def _is_translation(self, key: str, time_ns: int) -> bool:
         """Whether this is a flow already reported from inside the device that translated it."""
         return any(abs(time_ns - start_ns) <= self._tolerance_ns for start_ns in self._translated.get(key, ()))
+
+    def _was_counted_beyond(self, alias: str, time_ns: int) -> bool:
+        """Whether a router beyond the translation reported this flow before anything inside it did."""
+        beyond = self._conversations.get(alias)
+
+        if (beyond is None):
+            return False
+
+        # A start that repeats a flow already reported from inside was not the one counted.
+        return any(
+            abs(time_ns - start_ns) <= self._tolerance_ns and not self._is_translation(alias, start_ns)
+            for (start_ns, _) in beyond.starts.get(beyond.opener, ()))
 
     def _started(self, conversation: _Conversation, source: str, time_ns: int) -> bool:
         """Whether a flow from `source` started when this one did."""

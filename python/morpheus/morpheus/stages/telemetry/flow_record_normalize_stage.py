@@ -50,6 +50,7 @@ the corpus's record for the same flow are the same record to the lineage stamp.
 
 import logging
 import math
+import numbers
 import typing
 
 import mrc
@@ -113,7 +114,8 @@ INTEGER_COLUMNS = ("collector_seq",
 
 _REVERSE_INITIATOR = 2
 _UNSAID = (0, 3)
-"""`biflowDirection` values: the destination opened the flow; and the two, arbitrary and perimeter, that name neither end."""
+"""`biflowDirection` values: the destination opened the flow; and the two, arbitrary and perimeter, that name neither
+end."""
 
 _EXCHANGED = (("sourceIPv4Address", "destinationIPv4Address"), ("sourceIPv6Address", "destinationIPv6Address"),
               ("sourceTransportPort", "destinationTransportPort"), ("bgpSourceAsNumber", "bgpDestinationAsNumber"),
@@ -141,7 +143,8 @@ def _first(record: dict, *names: str) -> typing.Any:
 
 
 def _opened_by_source(record: dict) -> dict:
-    """The record with the end that opened the connection as its source, turned round if the exporter had it otherwise."""
+    """The record with the end that opened the connection as its source, turned round if the exporter had it
+    otherwise."""
     said = _first(record, "biflowDirection")
 
     if (said is None):
@@ -169,6 +172,10 @@ def _translated(value: typing.Any, original: typing.Any) -> typing.Any:
     the unspecified address nor port zero is somewhere a flow can go.
     """
     if (not _present(value) or value == original):
+        return None
+
+    # As a number: a batch whose other templates lack the element holds this one as a float.
+    if (isinstance(value, numbers.Number) and value == 0):
         return None
 
     return None if str(value) in _NOT_TRANSLATED else value

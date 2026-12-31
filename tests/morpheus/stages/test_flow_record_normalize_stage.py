@@ -189,6 +189,18 @@ def test_on_data_replaces_the_frame(config):
 
 
 @pytest.mark.cpu_mode
+def test_a_zero_port_beside_a_template_without_one_is_no_translation(config):
+    # REGRESSION: two templates in one batch make the column a float, and 0.0 was a translation to port zero.
+    out = _stage(config).normalize(
+        _records(postNAPTSourceTransportPort=[0, None], postNAPTDestinationTransportPort=[None, 0]))
+
+    assert out[["nat_src_port", "nat_dst_port"]].isna().all().all()
+
+    moved = _stage(config).normalize(_records(postNAPTSourceTransportPort=[61000, None]))
+
+    assert moved["nat_src_port"].iloc[0] == 61000
+
+
 def test_a_translation_filled_with_zeros_is_no_translation(config):
     # A template that always carries the elements has something to put in them for a flow nothing translated.
     out = _stage(config).normalize(

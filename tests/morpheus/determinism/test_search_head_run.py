@@ -331,7 +331,8 @@ BEFORE_THE_DIRECTIONS = {
 """What every run so far found where the network corpus's direction cases changed the answer.
 
 The corpus gained a beacon inside the estate that two routers report, which the beacon rule returns, and the flows of
-the hosts R-B-L3-010 and R-D-L3-011 are asserted on, which the summary groups. Each older step's summary figure overrides
+the hosts R-B-L3-010 and R-D-L3-011 are asserted on, of a public address a firewall forwards and of an internet scanner,
+which the summary groups. Each older step's summary figure overrides
 this one's.
 """
 

@@ -33,6 +33,7 @@ from morpheus.compositions.estate_context import EstateContext
 from morpheus.config import Config
 from morpheus.stages.lineage.community_id_stage import CommunityIdStage
 from morpheus.stages.telemetry.tc3_direction_stage import DST_IS_ESTATE
+from morpheus.stages.telemetry.tc3_direction_stage import DST_REACHED
 from morpheus.stages.telemetry.tc3_direction_stage import DST_ZONE
 from morpheus.stages.telemetry.tc3_direction_stage import TC3DirectionStage
 from morpheus.stages.telemetry.tc3_stitch_stage import FLOW_COUNTED
@@ -59,6 +60,10 @@ REACH = {
 }
 """Given to `TC3ReachStage`: the estate's own word on what is inside it, what a service is, and which end opened the
 connection."""
+
+DESTINATION = DST_REACHED
+"""The column a destination's context is looked up on: the machine a flow reached, and not the address published for
+it."""
 
 TTL_KEY = ["src_ip", "exporter_id"]
 """A time-to-live is counted down at every router, so a source has one reference per exporter that sees it."""

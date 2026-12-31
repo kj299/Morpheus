@@ -88,6 +88,44 @@ def test_a_reply_runs_the_way_its_connection_did(config: Config):
 
 
 @pytest.mark.gpu_and_cpu_mode
+def test_a_forwarded_port_leads_to_the_machine_behind_it(config: Config):
+    # REGRESSION: the firewall's record of a port forward names a public address nobody put on the list, so the flow ran
+    # between two strangers, and the workstation that answered was nowhere on it. The second row is its reply and the
+    # third was not translated.
+    rows = {
+        "src_ip": ["8.8.8.8", "10.0.0.5", "8.8.8.8"],
+        "dst_ip": ["198.18.41.1", "8.8.8.8", "10.0.1.9"],
+        "dst_port": [13389, 40000, 443],
+        "nat_dst_ip": ["10.0.0.5", None, None],
+        "nat_dst_port": [3389, None, None],
+        "flow_role": ["initiator", "responder", "initiator"],
+    }
+    result = run(config, rows, TC3DirectionStage(config, estate_networks=NETWORKS))
+
+    assert values(result, "traffic_direction") == ["north_south_in"] * 3
+    assert values(result, "dst_reached_ip") == ["10.0.0.5", "8.8.8.8", "10.0.1.9"]
+    assert values(result, "dst_reached_port") == [3389, 40000, 443]
+    assert values(result, "dst_zone") == ["workstations", None, "servers"]
+    assert values(result, "dst_is_estate") == [True, False, True]
+
+    # Nothing about where the record says it went is changed, and a port forwarded unchanged is the port it was.
+    assert values(result, "dst_ip") == rows["dst_ip"] and values(result, "dst_port") == rows["dst_port"]
+    rows["nat_dst_port"] = [None] * 3
+    assert values(run(config, rows, TC3DirectionStage(config, estate_networks=NETWORKS)),
+                  "dst_reached_port") == rows["dst_port"]
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_reply_to_a_translated_client_runs_the_way_the_client_opened_it(config: Config):
+    # As an outside interface reports it: from the server, to the address the estate shares, translated back.
+    rows = {"src_ip": ["8.8.8.8"], "dst_ip": ["198.18.41.1"], "nat_dst_ip": ["10.0.0.5"], "flow_role": ["responder"]}
+    result = run(config, rows, TC3DirectionStage(config, estate_networks=NETWORKS))
+
+    assert values(result, "traffic_direction") == ["north_south_out"]
+    assert values(result, "dst_reached_port") == [None]
+
+
+@pytest.mark.gpu_and_cpu_mode
 def test_without_a_list_the_answer_says_it_is_a_guess(config: Config):
     result = run(config, flows(), TC3DirectionStage(config))
 

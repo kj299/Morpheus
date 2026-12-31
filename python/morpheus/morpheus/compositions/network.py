@@ -56,16 +56,21 @@ Which way the traffic runs, and how many times it is told, have their own cases:
   zone for the first time, which is R-B-L3-010, against an administrator who does it daily, a new port that is not a
   way of administering anything, the same service inside one zone, and a host too new to have a habit;
 - an **answered connection from outside** to a workstation, which is R-D-L3-011, against one nobody answered and one
-  to a server that is there to be reached;
+  to a server that is there to be reached; and the same through a **port forward** only the firewall reports, whose
+  public address is on nobody's list, against a published server behind the same address, whose clients are counted at
+  that address and are not R-B-L3-006's fan-in onto the workstation;
+- an **internet scanner** that has knocked on the estate's public range for a fortnight and one morning tries sixty of
+  its addresses and thirty ports of one, which is neither R-B-L3-001's scan nor R-D-L3-008's sweep, because both are
+  about a host inside;
 - a **beacon inside the estate** that two routers both report, which is one beacon and must read as one;
 - a **resolver behind an exporter that writes one record per direction**, whose replies are not places it went;
 - a **translated flow**, reported inside by the access router and again by the firewall that gave it another address;
 - and a **conversation over IPv6**, both ends of which are the estate's.
 
 Every flow names the exporter that sent it, `exporter_id`: the router and the IPFIX observation domain, from the
-source's subnet. A flow between two parts of the estate may be reported by more than one. One collector, `netflow-01`, receives them all, and that is exactly why the exporter has to be on
-the record -- a flow's timestamp is the exporter's clock, not the collector's, and the clock-skew experiment and the
-quarantine both need to know whose clock it is.
+source's subnet. A flow between two parts of the estate may be reported by more than one. One collector, `netflow-01`,
+receives them all, and that is exactly why the exporter has to be on the record -- a flow's timestamp is the exporter's
+clock, not the collector's, and the clock-skew experiment and the quarantine both need to know whose clock it is.
 
 And one flow is **late**: the access router held a record in its cache and exported it at the end of the scored
 hours, long after the hour it belongs to was sealed. It is delivered as its own trailing frame, after every other
@@ -148,7 +153,8 @@ RULES = ("R-B-L3-001",
          "R-D-L3-011")
 """The shipped rules that read this corpus's columns; their thresholds are folded into `pipeline_fingerprint`."""
 EDGE_HOPS = host_identity.EDGE_HOPS
-"""The resolution hops a deployment writes to `morpheus:edge`: each record's address to its interface and its machine."""
+"""The resolution hops a deployment writes to `morpheus:edge`: each record's address to its interface and its
+machine."""
 LATE_DELIVERY_CLASS = "tc3_late_delivery"
 """The frame the late flow arrives in, after everything else. Its records are TC-3 flows like any other."""
 CONTEXT_PREFIX = "dst_ctx_"
@@ -173,7 +179,7 @@ def build_stages(config: Config, min_denominator: int = 5, *, context: EstateCon
         TC3BaselineStage(config, bucket_seconds=PERIOD_SECONDS, min_buckets=BASELINE_MIN_BUCKETS),
         TC3BeaconStage(config, window_seconds=CORPUS_SECONDS, min_intervals=12, **flow_records.COUNTED),
         TC3TtlStage(config, key_columns=flow_records.TTL_KEY, window_seconds=CORPUS_SECONDS, min_samples=5),
-        TC0EnrichStage(config, store=asset, entity_column="dst_ip", prefix=CONTEXT_PREFIX),
+        TC0EnrichStage(config, store=asset, entity_column=flow_records.DESTINATION, prefix=CONTEXT_PREFIX),
     ]
 
 

@@ -22,6 +22,7 @@ their own rules' thresholds, because a chain whose steps each fire alone adds no
 see.
 """
 
+import importlib.util
 import os
 import sys
 
@@ -53,6 +54,13 @@ SAVEDSEARCHES = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "TA-morpheus-lineage",
                              "default",
                              "savedsearches.conf")
+CLOCK_SKEW_RULES = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..",
+                                "..",
+                                "..",
+                                "examples",
+                                "clock_skew",
+                                "rules.py")
 RULE = "R-C-001 - Lateral movement chain"
 EXFIL_RULE = "R-C-004 - Staged exfiltration"
 REPLAY_RULE = "R-C-005 - Credential replay across the stack"
@@ -691,7 +699,7 @@ def test_the_command_and_control_search_carries_the_conditions_this_harness_asse
 
     assert "ja4_client_first_seen=true ja4_client_observations>=20" in search
     assert "flow_regularity_mature=true flow_interval_cv<0.15 flow_size_cv<0.15" in search
-    assert "join type=inner max=0 src_ip dst_ip" in search
+    assert "join type=inner max=0 tenant_id src_ip dst_ip" in search
     assert f"t_beacon >= t_tls - {tolerance} AND t_beacon - t_tls <= {window}" in search
     assert f"risk_score = {cp_.C2_SEVERITY}" in search
     assert "rule_id" not in search.split("rule_id = ", 1)[0]
@@ -892,6 +900,58 @@ def test_the_command_and_control_chain_is_joined_on_the_connection(result: pd.Da
 
 
 @pytest.mark.cpu_mode
+def test_the_record_of_a_reply_does_not_stand_for_its_connection(result: pd.DataFrame, clock_skew_rules):
+    # REGRESSION: the edge router writes the server's reply as a record of its own, under the same Community ID, and the
+    # pair was taken from whichever of the connection's records came first. From the reply's, the host is the server,
+    # which beacons to nobody, and the chain is lost. The corpus has the reply; here it is also the first record there
+    # is.
+    connection = _flows_of_the_new_stack(result)
+    replies = connection["flow_role"] == "responder"
+    first = pd.concat([connection[replies], result.drop(connection.index[replies])], ignore_index=True)
+    last = pd.concat([result.drop(connection.index[replies]), connection[replies]], ignore_index=True)
+
+    assert list(connection.loc[replies, "src_ip"]) == [cp_.BEACONERS[cp_.C2_ATTACKER].beacon_destination]
+
+    for frame in (result, first, last):
+        assert set(cp_.c2_chains(frame)) == {(cp_.C2_ATTACKER, cp_.BEACONERS[cp_.C2_ATTACKER].beacon_destination)}
+        assert clock_skew_rules.chain_decisions(frame)["R-C-002"] == set(cp_.c2_chains(frame))
+
+
+@pytest.mark.cpu_mode
+def test_a_connection_of_another_tenant_is_another_connection(result: pd.DataFrame, clock_skew_rules):
+    # REGRESSION: two estates that number their networks alike give two connections one Community ID, and beacons from
+    # two hosts one address. Neither the other tenant's record nor its beacon is evidence about this one's handshake.
+    pair = (cp_.C2_ATTACKER, cp_.BEACONERS[cp_.C2_ATTACKER].beacon_destination)
+    flows = result["telemetry_class"] == cp_.FLOW_CLASS
+    connection = _flows_of_the_new_stack(result)
+    stranger = connection[connection["flow_role"] == "initiator"].assign(tenant_id="other", src_ip="10.99.0.1")
+    crowded = pd.concat([stranger, result], ignore_index=True)
+
+    assert {key: method for (key, (*_, method)) in cp_.c2_chains(crowded).items()} == {pair: cp_.HARD_CONNECTION}
+    assert clock_skew_rules.chain_decisions(crowded)["R-C-002"] == {pair}
+
+    # The beacon alone moved to the other tenant, so this one has a new stack and nothing that followed it.
+    elsewhere = result.assign(tenant_id=result["tenant_id"].where(~flows, "other"))
+    assert not cp_.c2_chains(elsewhere) and not clock_skew_rules.chain_decisions(elsewhere)["R-C-002"]
+
+
+@pytest.fixture(name="clock_skew_rules", scope="module")
+def clock_skew_rules_fixture():
+    """The clock-skew experiment's own reading of the searches, which has to agree with the composition's."""
+    spec = importlib.util.spec_from_file_location("clock_skew_rules", CLOCK_SKEW_RULES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    return module
+
+
+def _flows_of_the_new_stack(result: pd.DataFrame) -> pd.DataFrame:
+    """Every flow record of the connection the attacker's new fingerprint was presented on."""
+    return result[(result["telemetry_class"] == cp_.FLOW_CLASS)
+                  & ((result["src_port"] == cp_.C2_PORT) | (result["dst_port"] == cp_.C2_PORT))]
+
+
+@pytest.mark.cpu_mode
 def test_without_community_ids_the_command_and_control_chain_falls_back_to_the_pair(result: pd.DataFrame):
     chains = cp_.c2_chains(_without_hard_keys(result))
 
@@ -908,5 +968,8 @@ def test_the_chained_searches_join_on_the_hard_keys_and_fall_back():
     assert "(isnotnull(breach_session) AND link == session_key) OR (isnull(breach_session) AND link == src_ip" in (
         exfiltration)
     assert f'"{cp_.HARD_SESSION}", "{cp_.VALUE_ADDRESS}"' in exfiltration
-    assert "join type=left max=1 community_id" in c2
+    # The connection is the tenant's, and its pair is the opener's: a record of the reply has the server as its source.
+    assert "join type=left max=1 tenant_id community_id" in c2
+    assert "community_id=* flow_role=initiator | stats first(src_ip) AS carried_src" in c2
+    assert c2.count("BY tenant_id community_id]") == 1 and c2.count("BY tenant_id src_ip dst_ip") == 2
     assert f'"{cp_.HARD_CONNECTION}", "{cp_.VALUE_PAIR}"' in c2

@@ -110,7 +110,8 @@ class _Connection:
     first: dict = dataclasses.field(default_factory=dict)
     """Per layer, the earliest record of it and when that was."""
     onward: dict = dataclasses.field(default_factory=dict)
-    """What each key was translated to, and `origin` the reverse. Two maps, because a second gateway translates again."""
+    """What each key was translated to, and `origin` the reverse. Two maps, because a second gateway translates
+    again."""
     origin: dict = dataclasses.field(default_factory=dict)
     waiting: list = dataclasses.field(default_factory=list)
 
