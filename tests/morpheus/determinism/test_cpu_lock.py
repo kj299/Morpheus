@@ -249,6 +249,30 @@ def test_the_prose_styles_are_committed_and_never_downloaded():
                          re.MULTILINE), style
 
 
+def test_every_place_that_ships_torch_ships_one_release_without_the_known_flaws():
+    """The wheel and the index it comes from are stated in four generated files, and an environment can be stale."""
+    stated = {}
+
+    for path in ("conda/environments/all_cuda-128_arch-x86_64.yaml",
+                 "conda/environments/dev_cuda-128_arch-x86_64.yaml",
+                 "conda/environments/runtime_cuda-128_arch-x86_64.yaml",
+                 "python/morpheus/morpheus/requirements_morpheus_core_arch-x86_64.txt",
+                 "dependencies.yaml"):
+        with open(os.path.join(REPO_ROOT, path), encoding="utf-8") as handle:
+            text = handle.read()
+
+        pins = re.findall(r"\btorch==(\d+)\.(\d+)\.(\d+)\+(cu\d+)", text)
+        indexes = re.findall(r"--extra-index-url https://download\.pytorch\.org/whl/(cu\d+)", text)
+
+        assert len(pins) == len(indexes) == 1, f"{path} states torch {len(pins)} times and its index {len(indexes)}"
+        assert pins[0][3] == indexes[0], f"{path} takes a {pins[0][3]} wheel from the {indexes[0]} index"
+        stated[path] = pins[0]
+
+    assert len(set(stated.values())) == 1, stated
+    # 2.13.0 is the first release that OSV listed no advisory against on 2026-12-31.
+    assert all(tuple(map(int, pin[:3])) >= (2, 13, 0) for pin in stated.values()), stated
+
+
 def test_the_pip_pins_are_everything_pip_installed():
     inspected = json.dumps({
         "installed": [
