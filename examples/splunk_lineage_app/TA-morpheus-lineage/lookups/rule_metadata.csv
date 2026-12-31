@@ -25,7 +25,7 @@ R-B-L7-004,R-B-L7-004 - Process ancestry novelty,"endpoint_host,endpoint_pair",1
 R-B-L7-007,R-B-L7-007 - Service reached by new clients,service_key,1h,none,4038a568d58d8191
 R-B-L7-008,R-B-L7-008 - Domain generation,src_ip,1h,none,efa6479b3d6ffb58
 R-C-001,R-C-001 - Lateral movement chain,"src_ip,user_principal,target",3h,none,417b3ee9750b7fe1
-R-C-002,R-C-002 - TLS anomaly precedes beaconing,"tenant_id,src_ip,dst_ip",3h,none,da77784e72a16f0f
+R-C-002,R-C-002 - TLS anomaly precedes beaconing,"tenant_id,src_ip,dst_ip",5h,none,da77784e72a16f0f
 R-C-003,R-C-003 - Physical compromise chain,"port_key,mac_address",5h,none,cbcae8002104e746
 R-C-004,R-C-004 - Staged exfiltration,"user_principal,src_ip",12h,none,eefb333610056bc1
 R-C-005,R-C-005 - Credential replay across the stack,"user_principal,event_uid",24h,none,be40d3ba62ec8f54

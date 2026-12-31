@@ -3394,6 +3394,8 @@ the pair both steps share:
 
 ```spl
 index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20
+| addinfo
+| where _time >= info_min_time + 7200
 | eval t_tls = _time
 | rename lineage_id AS tls_lineage
 | fields tenant_id src_ip dst_ip t_tls ja4_client tls_lineage
@@ -3413,19 +3415,23 @@ that way first, over the two detections' notables, and it never returned a row a
 because notables exist only once the detections have run and written them; it now reads the events, as R-C-001
 and R-C-004 do.
 
+`min(_time)` is the first beacon the search read, which is the first there was only if the time before the fingerprint
+was read too. The `addinfo` line leaves out a fingerprint in the first two hours of the range, whatever the range is,
+because there the search cannot tell a beacon that began from one that was already running.
+
 #### Scheduling the detections
 
 The queries above are the logic. Turning one into a detection that fires reproducibly is a matter of the
 stanza around it. The app's stanza does more than this one: it takes the pair from the flow record of the connection's opener where one in
 the tenant shares the handshake's `community_id`, reduces to one row per pair, writes that row to `behavior_risk` with its
-rule's `thresholds_hash`, and suppresses on `tenant_id,src_ip,dst_ip` for three hours:
+rule's `thresholds_hash`, and suppresses on `tenant_id,src_ip,dst_ip` for five hours:
 
 ```ini
 # savedsearches.conf
 [R-C-002 - TLS anomaly precedes beaconing]
 enableSched            = 1
 cron_schedule          = */15 * * * *
-dispatch.earliest_time = -3h@m
+dispatch.earliest_time = -5h@m
 dispatch.latest_time   = -15m@m
 realtime_schedule      = 0
 schedule_window        = 5
@@ -3433,6 +3439,8 @@ allow_skew             = 5m
 description = A settled host's new TLS client fingerprint to a destination, followed within one hour by \
               that host beaconing to that destination. Join tolerance 120s. Determinism tier D1.
 search = index=behavior_events sourcetype=morpheus:score:l6 window_complete=true ja4_client_first_seen=true ja4_client_observations>=20 \
+| addinfo \
+| where _time >= info_min_time + 7200 \
 | eval t_tls = _time \
 | rename lineage_id AS tls_lineage \
 | fields tenant_id src_ip dst_ip t_tls ja4_client tls_lineage \
@@ -3451,11 +3459,18 @@ Point by point, because each line is there to prevent a specific failure:
   two runs over the same nominal window return different results and the rule is not reproducible. The
   `@m` snap matters as much as the offset: without it the window boundary moves with the scheduler's
   jitter.
-- **The window is 3 hours for a rule with a 1-hour `maxspan`.** A sequence rule needs a search window of
-  at least the span plus the schedule interval plus the lateness horizon, and this one also needs the hour of
-  beaconing before the fingerprint in it, since a beacon already running then is the case it must not report, or a chain straddling a window
+- **The window is 5 hours for a rule with a 1-hour `maxspan`.** A sequence rule needs a search window of
+  at least the span plus the schedule interval plus the lateness horizon, or a chain straddling a window
   boundary is never seen by either run. Getting this wrong produces a rule that works in testing, where
-  events are dense, and misses in production, where they are not.
+  events are dense, and misses in production, where they are not. Three hours hold that with room to spare.
+- **The other two hours, and the `addinfo` line, are for what the rule must not report.** A beacon already running
+  before the fingerprint is not the chain, and the search can only know it was running if it read the time before the
+  fingerprint. A window of three hours was once thought to hold that time, and it does until the fingerprint reaches the
+  old end of it: then nothing earlier was read, the running beacon seemed to begin there, and the chain was reported
+  about three hours late. A fingerprint in the first two hours of the window is therefore not judged; an earlier run
+  judged it with the time before it in view. Two hours is as slow as a beacon this rule can see gets:
+  {py:class}`~morpheus.stages.telemetry.tc3_beacon_stage.TC3BeaconStage` keeps a day of arrivals and publishes nothing
+  under twelve intervals.
 - **`schedule_window = 5` and `allow_skew = 5m`** let the scheduler move the run to reduce contention.
   Both are safe *only because* the time range is absolute rather than relative to the run: the search
   returns the same rows whenever it actually executes. With `latest_time = now` they would be a source of
@@ -4996,7 +5011,7 @@ matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mod
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
 thirteen did again on 2026-12-30.
 That is sixty-five stages and fifty-eight supporting
-modules, covered by 3,306 distinct tests, itemized in
+modules, covered by 3,310 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a
