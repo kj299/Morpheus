@@ -38,6 +38,7 @@ setup(
     author="NVIDIA Corporation",
     include_package_data=True,
     packages=find_packages(include=["morpheus*"], exclude=['tests']),
+    # What pip installs is in morpheus/requirements_morpheus_core_arch-x86_64.txt, generated from dependencies.yaml.
     install_requires=[],
     license="Apache",
     python_requires='>=3.12, <4',

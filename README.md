@@ -215,8 +215,17 @@ Being clear about the boundary is the point of writing it down:
   rather than in anything this fork adds. Every stage and utility added by then passed in GPU mode. The suite
   was re-run on 2026-09-06 with the two parity repairs below in place -- **231 passed, 2 failed, 55
   skipped**, the same two upstream failures and nothing else.
-- **On 2026-12-30 every `gpu_mode` variant this fork had passed on a GPU, and so did everything else the conformance
-  run holds, across all thirteen composed pipelines.** At 22:53 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
+- **On 2026-12-31 every `gpu_mode` variant this fork had passed on a GPU, and so did everything else the conformance
+  run holds, across all thirteen composed pipelines.** At 16:12 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
+  card (driver 597.34) at commit `d41c008a`, the merge of pull request #188: the marked tier **1,061 collected, 1,061
+  passed**; the tier carrying no mode marker **4,602 collected, 4,600 passed, 2 skipped**; the C++ tier **57 of 57
+  passed**; and the wider upstream suite **951 passed, 7 skipped**. Nothing failed in any tier, and both pytest tiers
+  reconcile exactly against what pytest collected. The flow stitching, traffic direction and connection joins that
+  #188 added passed on a card for the first time. The run predates pull request #192, which moved PyTorch from
+  2.4.0 to 2.14.1, so **no committed run has the PyTorch this tree ships**. `python3 ci/scripts/gpu_verdict.py` lists
+  every commit since the last committed verdict that changed the GPU path.
+- **On 2026-12-30 every `gpu_mode` variant the fork then had passed on a GPU, and so did everything else the conformance
+  run held, across all thirteen composed pipelines.** At 22:53 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
   card (driver 597.34) at commit `dde930e2`: the marked tier **1,031 collected, 1,031 passed**; the tier carrying no
   mode marker **4,402 collected, 4,401 passed, 1 skipped**; the C++ tier **57 of 57 passed**; and the wider upstream
   suite **921 passed, 7 skipped**. Nothing failed in any tier, and both pytest tiers reconcile exactly against what
@@ -224,9 +233,6 @@ Being clear about the boundary is the point of writing it down:
   event clock's recovery from an unset first row and from a long silence (2026-12-26) passed on a card for the first
   time. An earlier run that day, at commit `af6fa71`, ended `failed` and is not committed: every GPU and C++ test
   passed, and two unmarked tests failed over a folder of build leftovers on that disk, which pull request #185 fixed.
-  `python3 ci/scripts/gpu_verdict.py` lists every commit since the last committed verdict that changed the GPU path;
-  the first of them, pull request #186, was merged after this run's code was fetched and changes the hunts' catalog
-  entries and docstrings, not what any stage computes.
 - **On 2026-11-19 every `gpu_mode` variant the fork then had passed on a GPU, and so did the C++ core's own
   tests, across all thirteen composed pipelines.** At 20:51 UTC, `ci/scripts/gpu_conformance.sh` ran on that
   same card (driver 596.71) at commit `98a46b2a`, the tree of pull request #135: the marked tier **1,018

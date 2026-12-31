@@ -5009,7 +5009,7 @@ request from 2026-10-03, except from 2026-10-12 to 2026-10-24, when Actions was 
 repository -- and in GPU mode on one card, where the twelve that existed then
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
-thirteen did again on 2026-12-30.
+thirteen did again on 2026-12-30 and on 2026-12-31.
 That is sixty-five stages and fifty-eight supporting
 modules, covered by 3,314 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
@@ -5107,7 +5107,15 @@ believed, and each of the four is recorded below, because each produced a verdic
 while measuring less than it claimed. A fifth, found in October, misreported where a failing run had died
 rather than passing one that had failed, and it is recorded with the run that found it.
 
-**The run that stands is 2026-12-30 at 22:53 UTC**, on the same card under driver 597.34, at commit `dde930e2`:
+**The run that stands is 2026-12-31 at 16:12 UTC**, on the same card under driver 597.34, at commit `d41c008a`, the
+merge of pull request #188: the marked tier 1,061 collected and 1,061 passed; the tier carrying no mode marker 4,602
+collected, 4,600 passed and 2 skipped. The C++ tier passed 57 of 57, and the wider upstream suite passed 951 and
+skipped 7. Nothing failed, both pytest tiers exited cleanly, and both counts reconcile exactly against what pytest
+collected. The flow stitching, traffic direction and connection joins of #188 passed on a card for the first time.
+The run is older than pull request #192, which moved PyTorch from 2.4.0 to 2.14.1, so the PyTorch this tree ships has
+not yet run on a card.
+
+**The run that stood before it, 2026-12-30 at 22:53 UTC**, was on the same card and driver, at commit `dde930e2`:
 the marked tier 1,031 collected and 1,031 passed; the tier carrying no mode marker 4,402 collected, 4,401 passed and
 1 skipped. The C++ tier passed 57 of 57, and the wider upstream suite passed 921 and skipped 7. Nothing failed, both
 pytest tiers exited cleanly, and both counts reconcile exactly against what pytest collected. `AgenticHuntStage` and
@@ -5116,7 +5124,7 @@ earlier attempt that day is not committed. Every GPU and C++ test passed in it, 
 the checkout still had a folder of build leftovers from a package since removed; pull request #185 has them ask git
 and not the disk.
 
-**The run that stood before it, 2026-11-19 at 20:51 UTC**, was on the same card under driver 596.71, at commit
+**The run before that, 2026-11-19 at 20:51 UTC**, was on the same card under driver 596.71, at commit
 `98a46b2a`, the tree of pull request #135: the marked tier 1,018 collected and 1,018 passed; the tier carrying
 no mode marker 3,332 collected, 3,331 passed and 1 skipped. Nothing failed, both tiers exited cleanly, and both
 counts reconcile exactly against what pytest collected. Two tiers ran on a card for the first time. The C++ tier,
@@ -5130,7 +5138,7 @@ pipelines. Those four build their estate context with a CPU pipeline of their ow
 process-wide C++ mode off under a configuration already frozen for the GPU, and the CPU tiers could not see it
 because CPU mode wants the switch off anyway. Pull request #135 fixed it, and this run is that tree.
 
-**The run before that, 2026-10-09 at 22:17 UTC**, was on the same card under driver 596.71, over tiers
+**Before those, the run of 2026-10-09 at 22:17 UTC**, was on the same card under driver 596.71, over tiers
 that are total: the marked tier 760 collected and 760 passed; the tier carrying no mode marker 1,971
 collected, 1,970 passed and 1 skipped. Nothing failed in either, both exited cleanly, and both counts
 reconcile exactly against what pytest collected. The skip is the test for a sourcetype nothing produces,

@@ -82,7 +82,7 @@ together.
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. Its `bytes` column is the
 size when the row was last written, not today's. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,195 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,196 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -137,7 +137,7 @@ one, and the total above counts them.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 451 |
-| `keep` | 600 |
+| `keep` | 601 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream
@@ -541,7 +541,7 @@ that replaces it. Each item says how to know it is done.
    verdict. The conformance report now records the commit it ran at, so the count is exact from the next GPU run
    on; until then it counts from the artifact's time. Its first run said the GPU verdict of 2026-10-09 is 80
    GPU-path commits old. The run of 2026-11-19 records its commit, the tree of pull request #135, so the count
-   is exact from there on; the run of 2026-12-30 is the newest. The GPU job waits for a runner with a card.
+   is exact from there on; the run of 2026-12-31 is the newest. The GPU job waits for a runner with a card.
 10. **Build and test what stays in C++.** No CI tier builds the C++ tests, and the CUDA utilities carry an
     architecture workaround. Done when the kept C++ tests run in a tier. *Built under plan section 4.8d:* the
     fork's C++ is compiled on every pull request and its tests run in two tiers. Until now nothing compiled it at
