@@ -179,7 +179,7 @@ from; build Morpheus in it as the [contributing guide](../../docs/source/develop
 before running the script:
 
 ```bash
-conda env create --solver=libmamba -n morpheus --file conda/environments/all_cuda-128_arch-x86_64.yaml   # ships torch==2.4.0+cu124
+conda env create --solver=libmamba -n morpheus --file conda/environments/all_cuda-128_arch-x86_64.yaml   # ships torch==2.14.1+cu126
 conda activate morpheus
 ./examples/layer5_model/run_model.py build/layer5_model.json
 ```

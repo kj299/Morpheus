@@ -71,7 +71,7 @@ outputs:
         - cuda-nvtx-dev {{ cuda_compiler_version }}.*
         - cuda-version {{ cuda_compiler_version }}.*
         # Non-CUDA dependencies
-        - cuda-python {{ cuda_compiler_version }}.*
+        - cuda-python >=12.9.4,<13
         - cudf {{ rapids_version }}
         - cython 3.0.*
         # libarrow, which libcudf brings, links libgflags.so.2.2, and its metadata admits the 2.3 the channel now

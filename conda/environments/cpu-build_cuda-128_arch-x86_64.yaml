@@ -17,7 +17,7 @@ dependencies:
 - cuda-nvml-dev=12.8
 - cuda-nvrtc-dev=12.8
 - cuda-nvtx-dev=12.8
-- cuda-python=12.8
+- cuda-python>=12.9.4,<13
 - cuda-sanitizer-api
 - cuda-version=12.8
 - cudf=25.02
@@ -28,6 +28,7 @@ dependencies:
 - gtest=1.14
 - gxx=12.1
 - indicators=2.3
+- libarrow>=17
 - libcublas-dev
 - libcudf=25.02
 - libcufft-dev

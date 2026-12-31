@@ -26,7 +26,7 @@ dependencies:
 - cuda-nvrtc=12.8
 - cuda-nvtx-dev=12.8
 - cuda-nvtx=12.8
-- cuda-python=12.8
+- cuda-python>=12.9.4,<13
 - cuda-sanitizer-api
 - cuda-version=12.8
 - cudf=25.02
@@ -50,6 +50,7 @@ dependencies:
 - indicators=2.3
 - ipython
 - isort
+- libarrow>=17
 - libcublas-dev
 - libcudf=25.02
 - libcufft-dev
@@ -112,9 +113,9 @@ dependencies:
 - yaml=0.2
 - yapf=0.43
 - pip:
-  - --extra-index-url https://download.pytorch.org/whl/cu124
+  - --extra-index-url https://download.pytorch.org/whl/cu126
   - exhale>=0.3.7
   - nvidia-sphinx-theme>=0.0.7
   - pytest-kafka[kafka-python-ng]>=0.8,<0.9
-  - torch==2.4.0+cu124
+  - torch==2.14.1+cu126
 name: all_cuda-128_arch-x86_64
