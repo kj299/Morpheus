@@ -254,6 +254,23 @@ def render(result: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def environment(root: str, device: bool) -> dict[str, str]:
+    """
+    What the tests run with. The ones that start an interpreter import the package from the source tree, where the
+    in-place build put the compiled modules, and find the fixtures from the root.
+    """
+    variables = dict(os.environ, MORPHEUS_ROOT=root)
+    variables["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [os.path.join(root, "python", "morpheus"), os.environ.get("PYTHONPATH")]))
+
+    if (not device):
+        # With no driver, cuda-bindings 12.9 reports an insufficient one where 12.8 said the library was missing, and
+        # cuDF imports past the second only. This skips its check for a device; with a card, the check stays.
+        variables["RAPIDS_NO_INITIALIZE"] = "1"
+
+    return variables
+
+
 def run(build_dir: str, root: str, device: bool, fixtures: bool) -> dict:
     """Select, run under CTest, and summarize."""
     (selected, not_run) = select(discover(build_dir), device, fixtures)
@@ -262,12 +279,6 @@ def run(build_dir: str, root: str, device: bool, fixtures: bool) -> dict:
     if (os.path.exists(junit)):
         os.remove(junit)
 
-    # The tests that start an interpreter import the package from the source tree, where the in-place build put
-    # the compiled modules, and find the fixtures from the root.
-    environment = dict(os.environ, MORPHEUS_ROOT=root)
-    environment["PYTHONPATH"] = os.pathsep.join(
-        filter(None, [os.path.join(root, "python", "morpheus"), os.environ.get("PYTHONPATH")]))
-
     status = 0
     outcomes = {}
 
@@ -275,7 +286,7 @@ def run(build_dir: str, root: str, device: bool, fixtures: bool) -> dict:
         pattern = "^(" + "|".join(re.escape(name) for name in selected) + ")$"
         status = subprocess.run(
             ["ctest", "--test-dir", build_dir, "--output-on-failure", "--output-junit", junit, "-R", pattern],
-            env=environment,
+            env=environment(root, device),
             check=False).returncode
 
         if (os.path.exists(junit)):

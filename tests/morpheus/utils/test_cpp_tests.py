@@ -235,6 +235,13 @@ def test_a_tier_left_out_on_purpose_says_so(report):
     assert report.cpp_is_clean(section)
 
 
+def test_cudf_s_check_for_a_device_is_skipped_only_where_there_is_none(cpp, monkeypatch):
+    monkeypatch.delenv("RAPIDS_NO_INITIALIZE", raising=False)
+
+    assert cpp.environment(REPO_ROOT, device=False)["RAPIDS_NO_INITIALIZE"] == "1"
+    assert "RAPIDS_NO_INITIALIZE" not in cpp.environment(REPO_ROOT, device=True)
+
+
 def test_the_tier_runs_in_ci_without_a_device_and_in_the_conformance_run_with_one():
     assert os.access(os.path.join(SCRIPTS, "fork_cpp.sh"), os.X_OK)
     assert "ci/scripts/fork_cpp.sh --device no" in _read(".github", "workflows", "fork-cpu.yaml")
