@@ -2552,7 +2552,12 @@ def test_a_merge_that_stopped_on_a_conflict_is_audited_when_it_is_finished(tmp_p
 
     # Upstream changes the same file, and plants the campaign's files beside it.
     _plant(upstream)
-    stopped = subprocess.run(["git", "-C", str(clone), "pull", "-q", "--no-rebase"], capture_output=True, check=False)
+    # With the identity `_git` gives: a merge that has to make a commit asks who the committer is before it
+    # touches the tree, so on a machine with no identity set the pull ended there and not on the conflict.
+    stopped = subprocess.run(
+        ["git", "-C", str(clone), "-c", "user.email=t@example.com", "-c", "user.name=t", "pull", "-q", "--no-rebase"],
+        capture_output=True,
+        check=False)
     assert stopped.returncode != 0 and b"known_payload_path" not in stopped.stdout + stopped.stderr
     assert (clone / ".github" / "setup.js").exists()
 
