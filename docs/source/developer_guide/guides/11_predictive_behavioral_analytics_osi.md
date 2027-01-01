@@ -5009,7 +5009,7 @@ request from 2026-10-03, except from 2026-10-12 to 2026-10-24, when Actions was 
 repository -- and in GPU mode on one card, where the twelve that existed then
 matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mode parity over all twelve; on
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
-thirteen did again on 2026-12-30 and on 2026-12-31.
+thirteen did again on 2026-12-30, on 2026-12-31 and on 2027-01-01.
 That is sixty-five stages and fifty-eight supporting
 modules, covered by 3,318 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
@@ -5070,19 +5070,20 @@ the hysteresis half of it does not. Control 3 has now been measured, on the one 
 `examples/layer5_model/run_model.py` sets `CUBLAS_WORKSPACE_CONFIG` before Torch is imported, enables
 `torch.use_deterministic_algorithms`, trains a per-principal autoencoder on the layer 5 corpus and checks
 the double run and the batch sweep, and then runs the composed pipeline with those models in the scoring
-slot. On 2026-11-20 at 15:57 UTC, with `torch==2.4.0+cu124` on an RTX 5000 Ada, **all four checks
+slot. On 2026-12-31 at 20:49 UTC, with `torch==2.14.1+cu126` on an RTX 5000 Ada, **all four checks
 passed**: the double run was identical and the scores agreed across batch sizes 1, 8 and 64 for all six
 principals, within 1e-5 of their size, and the composed pipeline returned the same 155 scores twice and
 again under the batch-split sweep. The pipeline scores the week after the training fortnight, so its
 `pipeline_mean_abs_z_max` of 5691.5504 is an uncalibrated out-of-sample score, as the layer 5 model's README
-explains. The batch check compares unrounded scores because the GPU picks its matrix kernels by batch shape:
-the scores moved by at most 2.0e-6 of themselves, and an earlier attempt that day failed only because one
-score sat on a rounding boundary. The run before it, on 2026-10-03 at 23:53 UTC, passed on five principals
-with 105 scored rows and a `pipeline_mean_abs_z_max` of 2.3823, repeating the first passing run of
-2026-09-19. Had any of them failed, R-P-L5-006 -- a rule about a score rising by fractions of a
-standard deviation -- would have been measuring the model's own jitter rather than a principal's
-behaviour, and every threshold tuned against those scores would have been tuned against noise. The
-fourth check did fail on its first run, and that is written up where the adapter is described.
+explains. The batch check compares unrounded scores because the GPU picks its matrix kernels by batch shape: the
+scores moved by at most 2.0e-6 of themselves. The run before it, on 2026-11-20 at 15:57 UTC with
+`torch==2.4.0+cu124`, trained six models with the same weight digests; an earlier attempt that day failed only
+because one score sat on a rounding boundary. The run before that, on 2026-10-03 at 23:53 UTC, passed on five
+principals with 105 scored rows and a `pipeline_mean_abs_z_max` of 2.3823, repeating the first passing run of
+2026-09-19. Had any of them failed, R-P-L5-006 -- a rule about a score rising by fractions of a standard
+deviation -- would have been measuring the model's own jitter rather than a principal's behaviour, and every
+threshold tuned against those scores would have been tuned against noise. The fourth check did fail on its first
+run, and that is written up where the adapter is described.
 
 What that establishes is reproducibility of the scoring path and nothing more. A fortnight of six principals
 is far too little data to train an autoencoder that detects anything, nothing in this document claims it
@@ -5107,15 +5108,22 @@ believed, and each of the four is recorded below, because each produced a verdic
 while measuring less than it claimed. A fifth, found in October, misreported where a failing run had died
 rather than passing one that had failed, and it is recorded with the run that found it.
 
-**The run that stands is 2026-12-31 at 16:12 UTC**, on the same card under driver 597.34, at commit `d41c008a`, the
+**The run that stands is 2027-01-01 at 01:39 UTC**, on the same card under driver 597.34, at commit `da56e561`, the
+merge of pull request #194: the marked tier 1,061 collected and 1,061 passed; the tier carrying no mode marker 4,611
+collected, 4,609 passed and 2 skipped. The C++ tier passed 57 of 57, and the wider upstream suite passed 951 and
+skipped 7. Nothing failed, both pytest tiers exited cleanly, and both counts reconcile exactly against what pytest
+collected. It is the first committed run with PyTorch 2.14.1, which pull request #192 moved from 2.4.0, and with the
+package versions #194 raised. Importing Torch first loaded the system's C++ library, which is older than Morpheus
+needs, so the environment's was put first by hand with `LD_PRELOAD`. Pull request #195 makes the containers do that
+themselves, and no run has used an image built since.
+
+**The run that stood before it, 2026-12-31 at 16:12 UTC**, was on the same card and driver, at commit `d41c008a`, the
 merge of pull request #188: the marked tier 1,061 collected and 1,061 passed; the tier carrying no mode marker 4,602
 collected, 4,600 passed and 2 skipped. The C++ tier passed 57 of 57, and the wider upstream suite passed 951 and
 skipped 7. Nothing failed, both pytest tiers exited cleanly, and both counts reconcile exactly against what pytest
 collected. The flow stitching, traffic direction and connection joins of #188 passed on a card for the first time.
-The run is older than pull request #192, which moved PyTorch from 2.4.0 to 2.14.1, so the PyTorch this tree ships has
-not yet run on a card.
 
-**The run that stood before it, 2026-12-30 at 22:53 UTC**, was on the same card and driver, at commit `dde930e2`:
+**The run before that, 2026-12-30 at 22:53 UTC**, was on the same card and driver, at commit `dde930e2`:
 the marked tier 1,031 collected and 1,031 passed; the tier carrying no mode marker 4,402 collected, 4,401 passed and
 1 skipped. The C++ tier passed 57 of 57, and the wider upstream suite passed 921 and skipped 7. Nothing failed, both
 pytest tiers exited cleanly, and both counts reconcile exactly against what pytest collected. `AgenticHuntStage` and

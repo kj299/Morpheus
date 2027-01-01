@@ -140,22 +140,24 @@ Being clear about the boundary is the point of writing it down:
   altogether: its first sign-in from Amsterdam failed and carried the first-seen flags, and the rule reads
   successes only. All three are asserted and recorded rather than tuned away.
 - **The model's scoring path is reproducible all the way through the pipeline, and that is now measured
-  rather than assumed.** On 2026-11-20 at 15:57 UTC, on the same RTX 5000 Ada card with
-  `torch==2.4.0+cu124`, `examples/layer5_model/run_model.py` trained a per-principal autoencoder on the
+  rather than assumed.** On 2026-12-31 at 20:49 UTC, on the same RTX 5000 Ada card with
+  `torch==2.14.1+cu126`, `examples/layer5_model/run_model.py` trained a per-principal autoencoder on the
   layer 5 corpus's fortnight for six principals, with 40, 40, 40, 56, 40 and 14 rows, and passed all four of
   its checks: **the model's double run was identical and its scores agreed across batch sizes 1, 8 and 64,
   and the composed pipeline with those models behind `TC5ScoreStage` gave the same 155 scores twice and
-  again under the batch-split sweep.** That is controls 1, 3 and 5, measured, on the tree of pull request
-  #139. The pipeline scores the week after the fortnight, so its `pipeline_mean_abs_z_max` of 5691.5504 is
-  the uncalibrated out-of-sample score the session models' findings above describe, not a sign of trouble.
-  The batch check now compares unrounded scores within 1e-5 of their size: the GPU picks its matrix kernels
-  by batch shape, the scores moved by at most 2.0e-6 of themselves, and the first attempt that day failed
+  again under the batch-split sweep.** That is controls 1, 3 and 5, measured, on the PyTorch this tree ships.
+  The run of 2026-11-20 at 15:57 UTC, with `torch==2.4.0+cu124`, trained six models with the same weight
+  digests, so ten minor versions of PyTorch changed neither what was fitted nor the pipeline's largest score.
+  The pipeline scores the week after the fortnight, so its `pipeline_mean_abs_z_max` of 5691.5504 is the
+  uncalibrated out-of-sample score the session models' findings above describe, not a sign of trouble. The
+  batch check now compares unrounded scores within 1e-5 of their size: the GPU picks its matrix kernels by
+  batch shape, the scores moved by at most 2.0e-6 of themselves, and the first attempt on 2026-11-20 failed
   only because one of bob's scores sat on a rounding boundary and rounded to 0.2973 one way and 0.2974 the
-  other. The run before it, on 2026-10-03 at 23:53 UTC, passed on the five principals the corpus then had,
+  other. The run before those, on 2026-10-03 at 23:53 UTC, passed on the five principals the corpus then had,
   with 105 scored rows and a `pipeline_mean_abs_z_max` of 2.3823, and repeated the first passing run, on
-  2026-09-19 at 23:17 UTC. Had any of them failed, R-P-L5-006 -- a rule about a
-  score rising by fractions of a standard deviation -- would have been measuring the model's own jitter,
-  and every threshold tuned against it would have been tuned against noise.
+  2026-09-19 at 23:17 UTC. Had any of them failed, R-P-L5-006 -- a rule about a score rising by fractions of a
+  standard deviation -- would have been measuring the model's own jitter, and every threshold tuned against it
+  would have been tuned against noise.
 - **The fourth check earned its place by failing.** Its first run, on 2026-09-13, was reproducible twice
   over and not reproducible under the batch-split sweep. The adapter was handing the model a frame whose
   shape was the size of whatever row group a message happened to carry, and a network is not
@@ -215,15 +217,23 @@ Being clear about the boundary is the point of writing it down:
   rather than in anything this fork adds. Every stage and utility added by then passed in GPU mode. The suite
   was re-run on 2026-09-06 with the two parity repairs below in place -- **231 passed, 2 failed, 55
   skipped**, the same two upstream failures and nothing else.
-- **On 2026-12-31 every `gpu_mode` variant this fork had passed on a GPU, and so did everything else the conformance
-  run holds, across all thirteen composed pipelines.** At 16:12 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
+- **On 2027-01-01 every `gpu_mode` variant this fork had passed on a GPU, and so did everything else the conformance
+  run holds, across all thirteen composed pipelines.** At 01:39 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
+  card (driver 597.34) at commit `da56e561`, the merge of pull request #194: the marked tier **1,061 collected, 1,061
+  passed**; the tier carrying no mode marker **4,611 collected, 4,609 passed, 2 skipped**; the C++ tier **57 of 57
+  passed**; and the wider upstream suite **951 passed, 7 skipped**. Nothing failed in any tier, and both pytest tiers
+  reconcile exactly against what pytest collected. It is the first committed run with PyTorch 2.14.1, which pull
+  request #192 moved from 2.4.0, and with the package versions #194 raised. Importing Torch first loaded the system's
+  C++ library, which is older than Morpheus needs, so the environment's was put first by hand with `LD_PRELOAD`;
+  pull request #195 makes the containers do that themselves, and no run has used an image built since.
+  `python3 ci/scripts/gpu_verdict.py` lists every commit since the last committed verdict that changed the GPU path.
+- **On 2026-12-31 every `gpu_mode` variant the fork then had passed on a GPU, and so did everything else the conformance
+  run held, across all thirteen composed pipelines.** At 16:12 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
   card (driver 597.34) at commit `d41c008a`, the merge of pull request #188: the marked tier **1,061 collected, 1,061
   passed**; the tier carrying no mode marker **4,602 collected, 4,600 passed, 2 skipped**; the C++ tier **57 of 57
   passed**; and the wider upstream suite **951 passed, 7 skipped**. Nothing failed in any tier, and both pytest tiers
   reconcile exactly against what pytest collected. The flow stitching, traffic direction and connection joins that
-  #188 added passed on a card for the first time. The run predates pull request #192, which moved PyTorch from
-  2.4.0 to 2.14.1, so **no committed run has the PyTorch this tree ships**. `python3 ci/scripts/gpu_verdict.py` lists
-  every commit since the last committed verdict that changed the GPU path.
+  #188 added passed on a card for the first time.
 - **On 2026-12-30 every `gpu_mode` variant the fork then had passed on a GPU, and so did everything else the conformance
   run held, across all thirteen composed pipelines.** At 22:53 UTC, `ci/scripts/gpu_conformance.sh` ran on that same
   card (driver 597.34) at commit `dde930e2`: the marked tier **1,031 collected, 1,031 passed**; the tier carrying no
