@@ -43,6 +43,63 @@ if typing.TYPE_CHECKING:
 # Don't let pylint complain about pytest fixtures
 # pylint: disable=redefined-outer-name,unused-argument
 
+
+def _run_git_as_a_machine_with_no_configuration_would():
+    """
+    Every git a test starts reads the repository it runs in, and no setting of the machine's own.
+
+    A test ran `git pull` with no identity. The CI runner has none, so the merge stopped there and the test failed;
+    the machine it was written on has a global one, so it passed there first (fork pull request 197). What a test
+    does must not depend on whose machine runs it, so this sets, for the whole session and every process it starts:
+
+    - no global and no system configuration: the files of `git config --global` and `--system` are not read, and
+      neither is a setting the machine hands git in its environment, as `git -c` does for the commands it starts;
+    - no identity from the environment, and none guessed from the account and the host's name, which git does where
+      it can: a commit or a merge with no `user.name` and `user.email` given fails everywhere, as on the runner;
+    - no ignore file and no attributes file of the account's or the machine's. Git reads those where no
+      configuration names them (`~/.config/git/ignore`, `~/.config/git/attributes`, `/etc/gitattributes`), so
+      switching the configuration files off does not switch them off: with them, `git status` and `git add` see
+      other files on one machine than on the next;
+    - this checkout marked safe to read, which is the one thing the runner's own configuration holds and a machine
+      whose checkout another account owns needs.
+
+    A test that wants a setting passes it (`git -c user.name=...`) or writes it to its own repository. One that
+    tests a global file names it in the environment of the process it starts, which wins over this.
+    `tests/morpheus/utils/test_git_isolation.py` holds this to what it says.
+
+    It leaves alone the other `GIT_` variables a machine may have (`GIT_DIR`, `GIT_EDITOR`, `GIT_SSL_CAINFO` and
+    their like), the templates `git init` copies, and the version of git itself.
+    """
+    for name in ("GIT_AUTHOR_NAME",
+                 "GIT_AUTHOR_EMAIL",
+                 "GIT_COMMITTER_NAME",
+                 "GIT_COMMITTER_EMAIL",
+                 "EMAIL",
+                 "GIT_CONFIG_PARAMETERS"):
+        os.environ.pop(name, None)
+
+    settings = (("user.useConfigOnly", "true"), ("safe.directory", str(Path(__file__).resolve().parent.parent)),
+                ("core.excludesFile", os.devnull), ("core.attributesFile", os.devnull))
+
+    # Whatever the machine passed git this way goes too: the count says how many pairs are read.
+    for name in [name for name in os.environ if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
+        del os.environ[name]
+
+    os.environ.update({
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_ATTR_NOSYSTEM": "1",
+        "GIT_CONFIG_COUNT": str(len(settings)),
+    })
+
+    for (index, (key, value)) in enumerate(settings):
+        os.environ[f"GIT_CONFIG_KEY_{index}"] = key
+        os.environ[f"GIT_CONFIG_VALUE_{index}"] = value
+
+
+_run_git_as_a_machine_with_no_configuration_would()
+
 (PYTEST_KAFKA_AVAIL, PYTEST_KAFKA_ERROR) = _init_pytest_kafka()
 if PYTEST_KAFKA_AVAIL:
     # Pull out the fixtures into this namespace

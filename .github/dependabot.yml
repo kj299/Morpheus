@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Every action in .github/workflows/fork-cpu.yaml is pinned to a commit, so nothing there moves by itself.
-# Dependabot is the other half: a new release of an action arrives as a pull request that runs the three CI jobs
+# Dependabot is the other half: a new release of an action arrives as a pull request that runs every CI job
 # and that a person reads, not as a release picked up unseen. Before merging one, check that the commit and the
 # release in the comment beside it moved together, as the workflow's own comment says to. A test in
 # tests/morpheus/determinism/test_cpu_lock.py holds every `uses:` line of the workflow to that form.
@@ -50,8 +50,8 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      # One pull request for all of them: each pull request here runs the CPU tiers, about half an hour, and the
-      # workflow uses three actions.
+      # One pull request for all of them: each pull request here runs every job of the workflow, the legs of the CPU
+      # tiers among them, and the workflow uses three actions.
       actions:
         patterns:
           - "*"

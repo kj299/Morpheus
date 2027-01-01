@@ -82,7 +82,7 @@ together.
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. Its `bytes` column is the
 size when the row was last written, not today's. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,199 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,204 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -137,7 +137,7 @@ one, and the total above counts them.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 451 |
-| `keep` | 604 |
+| `keep` | 609 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream
@@ -633,13 +633,16 @@ that replaces it. Each item says how to know it is done.
     documentation tree, which Sphinx cannot follow, written as repository URLs. The upstream configuration's other
     warnings, most from generated API pages, are counted and do not fail the build. The two styles Vale applies
     were downloaded at their newest release on every run until 2026-12-26, when they were committed under
-    `ci/vale/styles`; `ci/vale/README.md` names their releases.
+    `ci/vale/styles`; `ci/vale/README.md` names their releases. A change was pushed on 2027-01-01 after the lint
+    script alone had been run, and failed CI on two lines of prose. `ci/scripts/fork_before_push.sh` now runs both
+    scripts in one command, the contributing page names it first, and a test holds it to the job's steps.
 15. **A throughput baseline.** No benchmark measures the telemetry and lineage stages. Done when a benchmark tier
     records rows per second per stage and a change that halves it is visible. *Built under plan section 4.8a:*
     `ci/scripts/stage_throughput.py` runs every segment runner over its samples three times, times each telemetry
     and lineage stage's `on_data` (each layer 3 to 7 stage as itself, though it inherits the method), and keeps the
     fastest. A fixed pandas workload is timed in the same run, and throughput is rows per second times its
-    seconds, so it moves with the stage and not with the runner. `fork-cpu.yaml` runs it after the tiers and puts
+    seconds, so it moves with the stage and not with the runner. `fork-cpu.yaml` runs it in a job of its own, beside
+    the tiers since 2027-01-01 and after them before, and puts
     the table in the run's summary; a stage measured for at least 10 ms that falls below half of
     `ci/artifacts/stage_throughput_baseline.json` is a warning. Two runs here differed by at most a quarter, so a
     halving stands well clear of the noise. It warns rather than fails, because a slower runner is not a slower
@@ -647,6 +650,15 @@ that replaces it. Each item says how to know it is done.
 16. **Keep the fork's CI on.** No fork CI run was recorded from 2026-10-12 to 2026-10-24, because Actions was disabled
     for the repository, and the pull requests merged in that time were not checked by CI. Actions was re-enabled on
     2026-10-24 and the CPU tiers ran again on the audit branch. Done when every pull request shows a CPU tier result.
+    The tiers were one job and one pytest run, 25 minutes of tests beside jobs that finished in five. Since
+    2027-01-01 they run as legs beside each other. `ci/scripts/cpu_tier_legs.py` gives every test file to exactly
+    one leg, balanced by the seconds recorded in `ci/artifacts/cpu_tier_seconds.json`, and a file with no recorded
+    time still runs. The check named CPU tiers passes only when every leg succeeded, and
+    `tests/morpheus/determinism/test_cpu_tier_legs.py` fails if a file is in no leg or in two, if the check
+    could pass without a leg, or if a leg could pass with its tests failing. One job fetches the model's Git LFS
+    files before the legs start, so a run that finds them in no cache downloads them once and not once a leg.
+    The tests also start git with none of the machine's own configuration, after a test
+    that passed only where its author had a git identity failed on a runner, which has none.
 
 ## Keeping the Manifest Honest
 

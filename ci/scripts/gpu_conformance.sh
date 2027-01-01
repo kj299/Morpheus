@@ -168,6 +168,7 @@ UNMARKED=(
     tests/morpheus/determinism/test_clock_skew_experiment.py
     tests/morpheus/determinism/test_container_build.py
     tests/morpheus/determinism/test_cpu_lock.py
+    tests/morpheus/determinism/test_cpu_tier_legs.py
     tests/morpheus/determinism/test_derived_counts.py
     tests/morpheus/determinism/test_end_to_end_mac_spoof.py
     tests/morpheus/determinism/test_estate_context.py
@@ -223,6 +224,7 @@ UNMARKED=(
     tests/morpheus/utils/test_event_clock.py
     tests/morpheus/utils/test_flow_stitch.py
     tests/morpheus/utils/test_geo_velocity.py
+    tests/morpheus/utils/test_git_isolation.py
     tests/morpheus/utils/test_gpu_conformance_report.py
     tests/morpheus/utils/test_gpu_conformance_targets.py
     tests/morpheus/utils/test_gpu_verdict.py

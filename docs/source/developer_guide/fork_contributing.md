@@ -39,7 +39,7 @@ A test that seems not to see your change usually means this step was skipped.
 ## The workflow
 
 1. Create a branch from `main`, the base branch (named `branch-25.10` until 2026-12). Nobody pushes to `main`
-   directly: every change reaches it through a pull request whose three CI jobs (CPU tiers, Docs and lint, C++ build
+   directly: every change reaches it through a pull request whose three CI checks (CPU tiers, Docs and lint, C++ build
    and tests) have passed.
 2. Make the change, with its tests and documentation in the same pull request.
 3. Run `python ci/scripts/sync_counts.py`, which rewrites the test, file and verdict counts the documents quote, then
@@ -57,6 +57,23 @@ change and the regenerated files are separate commits.
 
 ## Checks to run before you push
 
+CI has three checks: Docs and lint, CPU tiers, and C++ build and tests. Run the first two before every push. The
+third matters only when you change the C++ core (see [C++](#c)).
+
+### Lint, prose and the documentation build
+
+One command runs every check of the Docs and lint job, in the job's order: the lint of the Python you changed, the
+prose check of every Markdown and reStructuredText file, and the documentation build.
+
+```bash
+ci/scripts/fork_before_push.sh
+```
+
+Run it in the `morpheus-docs` environment (see [Documentation](#documentation)), with your change committed, because
+the lint reads committed files. Do not run the lint alone and stop there. The prose check is a separate script, and a
+change that passed the lint has failed CI on two lines of prose. The prose check is Vale with the styles under
+`ci/vale/styles`. It finishes in seconds and names the file, the line and the rule.
+
 ### Formatting and lint
 
 ```bash
@@ -66,8 +83,8 @@ python -m isort --settings-path pyproject.toml ${FILES}
 python -m pylint ${FILES}
 ```
 
-CI runs the same three tools over every Python file your change adds or modifies, and you can run its script
-before you push:
+CI runs the same three tools over every Python file your change adds or modifies. Its script is the first thing
+`ci/scripts/fork_before_push.sh` runs, and you can run it alone while you work:
 
 ```bash
 ci/scripts/fork_lint.sh
@@ -85,16 +102,24 @@ export PYTHONPATH="${MORPHEUS_ROOT}/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH
 python -m pytest tests/morpheus/stages/test_my_stage.py -p gpuless -m "not gpu_mode" -q -p no:cacheprovider
 ```
 
-Then run everything CI runs. CI takes its list of test files from `ci/scripts/gpu_conformance.sh`, and this is the
-same command:
+Then run everything CI runs. CI takes its list of test files from `ci/scripts/gpu_conformance.sh`, through
+`ci/scripts/cpu_tier_legs.py`, and this runs the same files with the same options:
 
 ```bash
-mapfile -t TIERS < <(sed -n '/^TARGETS=(/,/^)/p;/^UNMARKED=(/,/^)/p' ci/scripts/gpu_conformance.sh \
-  | grep -E '^\s+tests/' | tr -d ' ')
+FILES="$(python ci/scripts/cpu_tier_legs.py files)"
+mapfile -t TIERS <<< "${FILES}"
 python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider
 ```
 
-The full run takes about 45 minutes.
+The full run takes about 45 minutes on one machine. CI runs the same files as several jobs beside each other, called
+legs. `python ci/scripts/cpu_tier_legs.py plan` lists the legs, and `python ci/scripts/cpu_tier_legs.py files 1`
+prints the files of the first. To reproduce a failure CI showed in one leg, run that leg's files.
+
+The tests start git with no global and no system configuration, and so with no identity, whatever your machine has
+set. They also start it without your account's ignore file and attributes file, which git reads even where no
+configuration names them. CI's runners have none of these, and a test that passed only because its author's machine
+had an identity has failed there. A test that commits or merges passes an identity itself, as
+`git -c user.name=t -c user.email=t@example.com`.
 
 ## Tests that keep the repository consistent
 
@@ -104,7 +129,8 @@ and each failure names what to update. These are the common ones:
 | If you | Then also | The test that checks |
 |---|---|---|
 | Add, rename or remove any tracked file | Add or remove its row in `ci/artifacts/repository_audit_manifest.csv`, and update the file counts in the [repository audit](./guides/13_repository_audit.md) | `test_repository_audit.py` |
-| Add a test file | List it in the right tier of `ci/scripts/gpu_conformance.sh` | `test_gpu_conformance_targets.py` |
+| Add a test file | List it in the right tier of `ci/scripts/gpu_conformance.sh`. CI then runs it in one of its legs with nothing more to edit | `test_gpu_conformance_targets.py` |
+| Rename or remove a test file | Rename or remove its entry in `ci/artifacts/cpu_tier_seconds.json`, the seconds CI balances its legs by | `test_cpu_tier_legs.py` |
 | Add or remove tests, stages or utility modules | Update the counts in the root `README.md` and the design guide's verification history | `test_readme_inventory.py` |
 | Write a helper that already exists elsewhere | Import the existing one | `test_one_definition.py` |
 | List by hand, in a test, something a directory or file already lists | Read it from the source | `test_derived_counts.py` |
@@ -139,9 +165,12 @@ explain how to run it again.
 
 The workflow is `.github/workflows/fork-cpu.yaml`. On every pull request, and on every push to `main`, it:
 
-- states how old the GPU verdict is against your code, since CI itself has no GPU;
-- installs the pinned CPU environment, overlays the sources and runs the test tiers in CPU mode;
+- fetches the model inventory's Git LFS files once, in a job the others wait for;
+- installs the pinned CPU environment, overlays the sources and runs the test tiers in CPU mode, as legs that run
+  beside each other with every test file in exactly one of them;
 - measures every stage's throughput against a recorded baseline and warns when a stage falls below half of it;
+- states how old the GPU verdict is against your code, since CI itself has no GPU, in the check named CPU tiers,
+  which passes only when every leg, the throughput job and the model's job succeeded;
 - holds the Python a change adds or edits to yapf, isort and pylint's errors;
 - builds this documentation and checks its prose, so a broken build fails the pull request;
 - compiles the C++ core and its tests from your sources, with no GPU, and runs the C++ tests that need none.
