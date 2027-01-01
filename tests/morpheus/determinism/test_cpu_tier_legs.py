@@ -19,10 +19,13 @@ The CPU tiers run as legs beside each other, and nothing is lost by it.
 The fork's CI ran every test file of the tiers in one pytest run. `.github/workflows/fork-cpu.yaml` now runs them as
 legs of a matrix, `ci/scripts/cpu_tier_legs.py` decides which file goes to which, and a job named "CPU tiers" stands
 for all of them. A split is a new way to drop a test with nobody told: a file in no leg, a leg the matrix does not
-list, a leg that failed under a check that passed. These hold the three to each other:
+list, a leg that failed under a check that passed. A file whose one test took longer than a leg should is given to
+the legs in parts, which is one more: a test in no part. These hold the three to each other:
 
 - the list the legs are made from is the one the single run read, and every file of it is in exactly one leg, by the
   script and by what each leg's step hands pytest;
+- a file the script's table splits goes to the legs part by part, every part to one leg, and every test of it is in
+  exactly one part, by what pytest collects for each part with the options the leg's step gives it;
 - the matrix lists exactly the legs the script makes, and each leg runs pytest with the options the single run had,
   told what to run by nothing else, and ends as its pytest ended;
 - the check named "CPU tiers" needs every leg and fails unless each succeeded, whatever else a leg's result was, and
@@ -59,20 +62,27 @@ SINGLE_RUN_LIST = ("sed -n '/^TARGETS=(/,/^)/p;/^UNMARKED=(/,/^)/p' ci/scripts/g
 SINGLE_RUN_OPTIONS = ["-p", "gpuless", "-m", "not gpu_mode", "--run_slow", "-q", "-p", "no:cacheprovider"]
 """What the single run passed pytest after the files. Without `--run_slow` the cross-restart checks are skipped."""
 
+PARTS_PLUGIN = ["-p", "tier_parts"]
+"""What a leg passes after those: the plugin that keeps the part of a file the leg is given, and counts."""
+
+PLUGIN_FOLDER = os.path.join(REPO_ROOT, "ci", "scripts", "cpu_env")
+
 RESULTS = ("success", "failure", "cancelled", "skipped", "")
 """Every result GitHub gives a needed job, and none at all."""
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location("cpu_tier_legs", MODULE_PATH)
+def _load(name: str, path: str):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     return module
 
 
-cpu_tier_legs = _load()
+cpu_tier_legs = _load("cpu_tier_legs", MODULE_PATH)
+tier_parts = _load("tier_parts", os.path.join(PLUGIN_FOLDER, "tier_parts.py"))
 LEG_NUMBERS = list(range(1, cpu_tier_legs.LEGS + 1))
+SPLIT_FILES = sorted(cpu_tier_legs.SPLIT)
 
 
 def _workflow() -> dict:
@@ -187,26 +197,62 @@ def test_a_file_named_twice_or_an_array_gone_is_an_error(tmp_path):
 # ---- the split ----
 
 
-def test_every_file_is_in_exactly_one_leg():
+def _whole_and_parts(files: list) -> tuple:
+    """The files the table leaves whole, and for each file it splits, its parts."""
+    live = cpu_tier_legs.live_splits(files)
+
+    return ([name for name in files if name not in live], {
+        name: cpu_tier_legs.part_units(name, how)
+        for (name, how) in live.items()
+    })
+
+
+def test_every_file_is_in_exactly_one_leg_and_every_part_of_a_split_file():
     files = cpu_tier_legs.tier_files()
     legs = cpu_tier_legs.split(files, cpu_tier_legs.recorded_seconds())
+    (whole, parts) = _whole_and_parts(files)
+    given = list(itertools.chain.from_iterable(legs))
 
     assert len(legs) == cpu_tier_legs.LEGS
     assert all(legs), "a leg holds no file"
-    assert sorted(itertools.chain.from_iterable(legs)) == sorted(files)
-    assert sum(len(leg) for leg in legs) == len(files)
+    # Each file that is not split once, and each part of each file that is, once: nothing else, nothing twice.
+    assert sorted(given) == sorted(whole + list(itertools.chain.from_iterable(parts.values())))
+    assert len(set(given)) == len(given)
+    assert {cpu_tier_legs.unit_file(unit) for unit in given} == set(files)
+
+    for (name, units) in parts.items():
+        # Parts 1 to N, N of them, and no two in one leg.
+        assert [unit.split(":")[1] for unit in units] == [f"{part}/{len(units)}" for part in range(1, len(units) + 1)]
+        assert len({number for (number, leg) in enumerate(legs) for unit in units if unit in leg}) == len(units), name
 
 
 def test_the_legs_the_command_prints_are_the_whole_list_each_file_once(capsys):
+    files = cpu_tier_legs.tier_files()
+    (whole, parts) = _whole_and_parts(files)
     printed = []
+    given = []
 
     for leg in LEG_NUMBERS:
         assert cpu_tier_legs.main(["files", str(leg)]) == 0
         printed.append(capsys.readouterr().out.split())
+        assert cpu_tier_legs.main(["arguments", str(leg)]) == 0
+        said = capsys.readouterr()
+        given.append(said.out.split())
+        # What pytest is given is the leg's files, then an option for each file the leg runs a part of; and the
+        # log is told which those are.
+        assert [word for word in given[-1] if not word.startswith("--")] == printed[-1]
+        assert given[-1][len(printed[-1]):] == [word for word in given[-1] if word.startswith("--tier-part=")]
+        assert said.err.startswith(f"leg {leg}: {len(printed[-1])} test files")
+        assert all(word in said.err for word in given[-1][len(printed[-1]):])
 
-    files = cpu_tier_legs.tier_files()
+    # A file that is not split is in one leg; a file in N parts is in N legs, once in each.
+    assert sorted(itertools.chain.from_iterable(printed)) == sorted(whole +
+                                                                    [name for name in parts for _ in parts[name]])
+    assert all(len(set(names)) == len(names) for names in printed)
+    # Every part is named to one leg, and a file that is not split is named with no option.
+    options = [word for words in given for word in words if word.startswith("--")]
 
-    assert sorted(itertools.chain.from_iterable(printed)) == sorted(files)
+    assert sorted(options) == sorted(f"--tier-part={unit}" for units in parts.values() for unit in units)
     assert cpu_tier_legs.main(["files"]) == 0
     assert capsys.readouterr().out.split() == files
 
@@ -256,10 +302,14 @@ def test_a_file_with_no_recorded_time_still_runs_and_moves_no_measured_file():
     new = ["tests/morpheus/stages/test_a_new_stage.py", "tests/morpheus/utils/test_a_new_helper.py"]
     after = cpu_tier_legs.split(files[:40] + new + files[40:], seconds)
 
-    assert sorted(itertools.chain.from_iterable(after)) == sorted(files + new)
-    # Nobody edited a list for them, and every file with a recorded time is in the leg it was in.
-    assert [[name for name in leg if name in seconds] for leg in after] == [[name for name in leg if name in seconds]
-                                                                            for leg in before]
+    assert sorted(itertools.chain.from_iterable(after)) == sorted(cpu_tier_legs.tier_units(files + new))
+    # Nobody edited a list for them, and every file with a recorded time, and every part of one, is in the leg it
+    # was in.
+    unknown = cpu_tier_legs.unit_seconds(files + new, seconds)[1]
+
+    assert set(new) <= set(unknown)
+    assert [[unit for unit in leg if unit not in unknown]
+            for leg in after] == [[unit for unit in leg if unit not in unknown] for leg in before]
     assert set(new) <= set(cpu_tier_legs.unrecorded_files(files + new, seconds))
 
 
@@ -270,7 +320,8 @@ def test_a_renamed_file_runs_under_its_new_name_and_the_old_name_is_reported():
     renamed = [new if name == old else name for name in files]
     legs = cpu_tier_legs.split(renamed, seconds)
 
-    assert sorted(itertools.chain.from_iterable(legs)) == sorted(renamed)
+    assert old not in cpu_tier_legs.SPLIT
+    assert sorted(itertools.chain.from_iterable(legs)) == sorted(cpu_tier_legs.tier_units(renamed))
     assert cpu_tier_legs.stale_records(renamed, seconds) == [old]
     assert new in cpu_tier_legs.unrecorded_files(renamed, seconds)
     assert old in cpu_tier_legs.render_plan(renamed, seconds).split("no longer in the list:")[1]
@@ -313,45 +364,172 @@ def test_a_record_that_does_not_hold_seconds_is_refused(tmp_path, seconds):
         cpu_tier_legs.recorded_seconds(root)
 
 
-@pytest.mark.parametrize("arguments", [["files", "0"], ["files", str(cpu_tier_legs.LEGS + 1)], ["files", "-1"]])
-def test_a_leg_that_does_not_exist_prints_no_file_and_fails(capsys, arguments: list):
-    assert cpu_tier_legs.main(arguments) == 1
+@pytest.mark.parametrize("command", ["files", "arguments"])
+@pytest.mark.parametrize("leg", ["0", str(cpu_tier_legs.LEGS + 1), "-1"])
+def test_a_leg_that_does_not_exist_prints_no_file_and_fails(capsys, command: str, leg: str):
+    assert cpu_tier_legs.main([command, leg]) == 1
 
     said = capsys.readouterr()
 
     assert said.out == "" and "there is no leg" in said.err
 
 
-def test_with_no_record_to_read_a_leg_prints_no_file_and_fails(tmp_path, capsys):
+@pytest.mark.parametrize("command", ["files", "arguments"])
+def test_with_no_record_to_read_a_leg_prints_no_file_and_fails(tmp_path, capsys, command: str):
     # A leg handed an empty list would run nothing and pass; it has to stop where the list is made.
     root = _repository(tmp_path, _names(12))
 
-    assert cpu_tier_legs.main(["--root", root, "files", "1"]) == 1
+    assert cpu_tier_legs.main(["--root", root, command, "1"]) == 1
 
     said = capsys.readouterr()
 
     assert said.out == "" and "::error" in said.err
 
 
-def test_fewer_files_than_legs_is_an_error_and_not_an_empty_leg(tmp_path, capsys):
+@pytest.mark.parametrize("command", ["files", "arguments"])
+def test_fewer_files_than_legs_is_an_error_and_not_an_empty_leg(tmp_path, capsys, command: str):
     root = _repository(tmp_path, _names(cpu_tier_legs.LEGS - 1), seconds={})
 
-    assert cpu_tier_legs.main(["--root", root, "files", str(cpu_tier_legs.LEGS)]) == 1
+    assert cpu_tier_legs.main(["--root", root, command, str(cpu_tier_legs.LEGS)]) == 1
     assert capsys.readouterr().out == ""
 
 
-def test_an_unrecorded_file_is_named_in_a_warning_and_printed_with_its_leg(tmp_path, capsys):
+@pytest.mark.parametrize("command", ["files", "arguments"])
+def test_an_unrecorded_file_is_named_in_a_warning_and_printed_with_its_leg(tmp_path, capsys, command: str):
     files = _names(12)
     root = _repository(tmp_path, files, seconds={name: 10.0 for name in files[:11]})
     printed = []
 
     for leg in LEG_NUMBERS:
-        assert cpu_tier_legs.main(["--root", root, "files", str(leg)]) == 0
+        assert cpu_tier_legs.main(["--root", root, command, str(leg)]) == 0
         said = capsys.readouterr()
         printed += said.out.split()
         assert ("::warning" in said.err) == (files[11] in said.out.split())
 
     assert sorted(printed) == files
+
+
+# ---- the files that are split ----
+
+A_FILE = "tests/morpheus/stages/test_003.py"
+A_SPLIT = {A_FILE: cpu_tier_legs.Split(alone=(("test_slow", 0.6), ("TestThing::test_slower", 0.2)), rest=2, again=0.1)}
+"""One file in four parts: two tests by themselves, the rest in two, with a tenth of it paid again by every part."""
+
+
+def test_a_split_file_is_given_to_the_legs_part_by_part_and_no_two_parts_to_one_leg():
+    files = _names(12)
+    units = cpu_tier_legs.part_units(A_FILE, A_SPLIT[A_FILE])
+
+    assert units == [f"{A_FILE}:{part}/4:test_slow,TestThing::test_slower" for part in (1, 2, 3, 4)]
+    assert cpu_tier_legs.tier_units(files, A_SPLIT) == files[:3] + units + files[4:]
+
+    for count in (4, 5, 8):
+        # Even when the file is all the time there is, and one leg would be the lightest for every part of it.
+        for seconds in ({A_FILE: 1000.0, files[0]: 1.0}, {name: 10.0 for name in files}, {}):
+            legs = cpu_tier_legs.split(files, seconds, count, A_SPLIT)
+
+            assert sorted(itertools.chain.from_iterable(legs)) == sorted(files[:3] + units + files[4:])
+            assert sorted(len([unit for unit in leg if unit in units]) for leg in legs)[-4:] == [1, 1, 1, 1]
+            # Each leg keeps the list's order, with the parts where their file stands.
+            for leg in legs:
+                held = [cpu_tier_legs.unit_file(unit) for unit in leg]
+
+                assert held == [name for name in files if name in held]
+
+
+def test_with_the_split_turned_off_the_file_is_given_to_one_leg_whole():
+    files = cpu_tier_legs.tier_files()
+    seconds = cpu_tier_legs.recorded_seconds()
+
+    for name in SPLIT_FILES:
+        others = {other: how for (other, how) in cpu_tier_legs.SPLIT.items() if other != name}
+        legs = cpu_tier_legs.split(files, seconds, cpu_tier_legs.LEGS, others)
+        given = list(itertools.chain.from_iterable(legs))
+
+        # Once, as the file, which is what pytest runs every test of; and nothing else has moved out of the list.
+        assert given.count(name) == 1 and not [unit for unit in given if unit.startswith(f"{name}:")]
+        assert {cpu_tier_legs.unit_file(unit) for unit in given} == set(files) and len(set(given)) == len(given)
+
+    assert sorted(itertools.chain.from_iterable(cpu_tier_legs.split(files, seconds, 8, {}))) == sorted(files)
+
+
+def test_the_table_splits_no_file_that_is_gone():
+    files = cpu_tier_legs.tier_files()
+
+    assert SPLIT_FILES, "no file is split: the tests of the parts hold nothing"
+    assert cpu_tier_legs.stale_splits(files) == [], (
+        "SPLIT in ci/scripts/cpu_tier_legs.py splits files the tiers no longer name. Nothing of them runs, so "
+        "nothing is lost, and the file under its new name runs whole: give each entry its file's new name, or "
+        "remove it.")
+    assert all(os.path.isfile(os.path.join(REPO_ROOT, name)) for name in SPLIT_FILES)
+
+
+def test_a_split_of_a_file_that_is_gone_changes_nothing_and_is_reported():
+    files = _names(12)
+    gone = {"tests/morpheus/stages/test_gone.py": A_SPLIT[A_FILE]}
+    seconds = {name: 10.0 for name in files}
+
+    assert cpu_tier_legs.stale_splits(files, gone) == ["tests/morpheus/stages/test_gone.py"]
+    assert cpu_tier_legs.split(files, seconds, 4, gone) == cpu_tier_legs.split(files, seconds, 4, {})
+    assert "test_gone.py" in cpu_tier_legs.render_plan(files, seconds,
+                                                       gone).split("split and no longer in the list:")[1]
+
+
+@pytest.mark.parametrize(
+    "how, said",
+    [
+        # No part for the tests nobody named: a test added to the file would be in no part.
+        (cpu_tier_legs.Split(alone=(("test_a", 0.5), ("test_b", 0.2)), rest=0, again=0.0), "a part for the rest"),
+        # One part is the file.
+        (cpu_tier_legs.Split(alone=(), rest=1, again=0.0), "two parts at least"),
+        (cpu_tier_legs.Split(alone=(("test_a", 0.3), ("test_a", 0.3)), rest=1, again=0.0), "named once each"),
+        (cpu_tier_legs.Split(alone=(("test a", 0.3), ), rest=1, again=0.0), "not test functions"),
+        (cpu_tier_legs.Split(alone=(("test_a,test_b", 0.3), ), rest=1, again=0.0), "not test functions"),
+        (cpu_tier_legs.Split(alone=(("test_a", 0.7), ("test_b", 0.3)), rest=1, again=0.0), "not shares of one file"),
+        (cpu_tier_legs.Split(alone=(("test_a", 0.5), ), rest=1, again=0.5), "not shares of one file"),
+        (cpu_tier_legs.Split(alone=(("test_a", 0.0), ), rest=1, again=0.0), "not shares of one file"),
+        (cpu_tier_legs.Split(alone=(), rest=5, again=0.0), "more parts than the 4 legs"),
+    ])
+def test_a_table_that_cannot_be_a_split_is_refused(how, said: str):
+    with pytest.raises(cpu_tier_legs.SplitError, match=said):
+        cpu_tier_legs.split(_names(12), {}, 4, {A_FILE: how})
+
+
+def test_a_part_with_no_seconds_of_its_own_is_counted_as_its_share_of_the_file():
+    files = _names(12)
+    units = cpu_tier_legs.part_units(A_FILE, A_SPLIT[A_FILE])
+    seconds = {name: 10.0 for name in files}
+    seconds[A_FILE] = 200.0
+    (counted, unknown) = cpu_tier_legs.unit_seconds(files, seconds, A_SPLIT)
+
+    # The two tests by themselves are 60% and 20% of the file, the rest 10% shared between two parts, and the
+    # tenth that a process builds once is paid by each of the four.
+    assert [counted[unit] for unit in units] == pytest.approx([140.0, 60.0, 30.0, 30.0])
+    assert unknown == [] and cpu_tier_legs.unmeasured_parts(files, seconds, A_SPLIT) == units
+    assert units[0] in cpu_tier_legs.render_plan(files, seconds, A_SPLIT).split("no recorded time of their own")[1]
+
+    # A part that has been measured is what it measured, and the others are still their shares.
+    seconds[units[0]] = 90.0
+    (counted, _) = cpu_tier_legs.unit_seconds(files, seconds, A_SPLIT)
+
+    assert [counted[unit] for unit in units] == pytest.approx([90.0, 60.0, 30.0, 30.0])
+    assert cpu_tier_legs.unmeasured_parts(files, seconds, A_SPLIT) == units[1:]
+
+    # With nothing recorded for the file either, its parts are the shares of an average file and are named.
+    del seconds[A_FILE], seconds[units[0]]
+    (counted, unknown) = cpu_tier_legs.unit_seconds(files, seconds, A_SPLIT)
+
+    assert [counted[unit] for unit in units] == pytest.approx([7.0, 3.0, 1.5, 1.5]) and unknown == units
+
+
+def test_seconds_recorded_for_a_part_that_is_no_longer_one_are_reported():
+    files = _names(12)
+    units = cpu_tier_legs.part_units(A_FILE, A_SPLIT[A_FILE])
+    seconds = {A_FILE: 200.0, units[1]: 50.0, f"{A_FILE}:1/2": 120.0, f"{A_FILE}:1/4:test_other": 120.0}
+
+    # The part of this split is current; the part of a split into two, or by another test, describes nothing.
+    assert cpu_tier_legs.stale_records(files, seconds, A_SPLIT) == [f"{A_FILE}:1/2", f"{A_FILE}:1/4:test_other"]
+    assert cpu_tier_legs.stale_records(files, seconds, {}) == sorted(name for name in seconds if name != A_FILE)
 
 
 # ---- the record ----
@@ -409,8 +587,92 @@ def test_what_a_leg_reports_is_what_the_record_reads_back_from_its_log(tmp_path,
     assert list(record["seconds"]) == sorted(record["seconds"])
 
 
+def _junit(cases: list) -> str:
+    """A JUnit report of (file, test, seconds) as pytest writes one."""
+    return ('<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest">' +
+            "".join(f'<testcase classname="{name[:-3].replace("/", ".")}" name="{test}" time="{seconds}" />'
+                    for (name, test, seconds) in cases) + "</testsuite></testsuites>")
+
+
+@pytest.fixture(name="split_root")
+def split_root_fixture(tmp_path) -> tuple:
+    """A root whose list holds a file the table splits, its parts, and for each part the leg that is given it."""
+    name = SPLIT_FILES[0]
+    files = _names(11) + [name]
+    root = _repository(tmp_path, files, seconds={**{other: 10.0 for other in files}, name: 300.0})
+    units = cpu_tier_legs.part_units(name, cpu_tier_legs.SPLIT[name])
+    legs = cpu_tier_legs.split(files, cpu_tier_legs.recorded_seconds(root))
+
+    return (root,
+            name,
+            units, [next(number for (number, leg) in enumerate(legs, start=1) if unit in leg) for unit in units])
+
+
+def test_a_leg_reports_a_file_it_ran_in_part_as_that_part(split_root, tmp_path, capsys):
+    (root, name, units, legs) = split_root
+    report = tmp_path / "leg.xml"
+    report.write_text(_junit([(name, "test_a", 40.5), (name, "test_b[cpu_mode]", 1.25), (_names(1)[0], "test_c", 2)]),
+                      encoding="utf-8")
+
+    for (unit, leg) in zip(units, legs):
+        assert cpu_tier_legs.main(["--root", root, "report", str(report), "--leg", str(leg)]) == 0
+
+        said = capsys.readouterr().out
+
+        # Under the part's name, which is what the record keeps its seconds by; and not under the file's, which
+        # would record a part's seconds as the whole file's.
+        assert f"cpu-tier-seconds\t{unit}\t41.75\n" in said and f"\t{name}\t" not in said
+        assert f"cpu-tier-seconds\t{_names(1)[0]}\t2.00\n" in said
+        assert "1 of the files ran in part." in said
+
+    # With no leg named, as for a run of every file, a file is the file.
+    assert cpu_tier_legs.main(["--root", root, "report", str(report)]) == 0
+    assert f"cpu-tier-seconds\t{name}\t41.75\n" in capsys.readouterr().out
+
+    assert cpu_tier_legs.main(["--root", root, "report", str(report), "--leg", str(cpu_tier_legs.LEGS + 1)]) == 1
+
+
+def test_the_record_keeps_each_part_s_seconds_and_works_the_file_s_out_of_all_of_them(split_root, tmp_path, capsys):
+    (root, name, units, _) = split_root
+    how = cpu_tier_legs.SPLIT[name]
+    logs = []
+
+    for (index, unit) in enumerate(units):
+        logs.append(tmp_path / f"leg-{index}.log")
+        logs[-1].write_text(
+            f"2027-01-01T05:38:10.0000000Z cpu-tier-seconds\t{unit}\t{100.0 + index:.2f}\n"
+            f"2027-01-01T05:38:10.0000000Z cpu-tier-seconds\t{name}:1/9\t55.00\n",
+            encoding="utf-8")
+
+    def record(*paths) -> dict:
+        assert cpu_tier_legs.main(["--root", root, "record", *map(str, paths), "--measured", "in a test"]) == 0
+
+        with open(os.path.join(root, cpu_tier_legs.RECORD), encoding="utf-8") as handle:
+            return json.load(handle)["seconds"]
+
+    # One part's log: the part is recorded, the file's own seconds stay, and a part of another split is not taken.
+    seconds = record(logs[0])
+
+    assert seconds[units[0]] == 100.0 and seconds[name] == 300.0
+    assert not [other for other in seconds if other.startswith(f"{name}:") and other != units[0]]
+    assert units[0] not in capsys.readouterr().out.split("no recorded time of their own")[1]
+
+    # Every part's log: each is recorded, and the file is what they add up to, less what each part after the first
+    # paid again. That is the file's time for the day it runs whole.
+    seconds = record(*logs)
+    total = sum(100.0 + index for index in range(len(units)))
+
+    assert [seconds[unit] for unit in units] == [100.0 + index for index in range(len(units))]
+    assert seconds[name] == round(total / (1 + (len(units) - 1) * how.again), 2)
+    assert seconds[name] < total
+    assert "no recorded time of their own" not in capsys.readouterr().out
+    assert cpu_tier_legs.stale_records(cpu_tier_legs.tier_files(root), seconds) == []
+
+
 def test_with_no_report_the_report_step_says_so_and_passes(tmp_path, capsys):
     assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml")]) == 0
+    assert "::notice" in capsys.readouterr().out
+    assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml"), "--leg", "1"]) == 0
     assert "::notice" in capsys.readouterr().out
 
 
@@ -422,7 +684,7 @@ def test_the_matrix_lists_exactly_the_legs_the_split_makes():
 
     # Nothing but the list: an `include` or `exclude` beside it would add or drop a leg the list does not show.
     assert job["strategy"]["matrix"] == {"leg": LEG_NUMBERS}
-    assert _step(job, "cpu_tier_legs.py files")["env"] == {"LEG": "${{ matrix.leg }}"}
+    assert _step(job, "cpu_tier_legs.py arguments")["env"] == {"LEG": "${{ matrix.leg }}"}
 
 
 def test_no_leg_is_skipped_stopped_early_or_allowed_to_fail():
@@ -494,7 +756,7 @@ def leg_step_fixture(tmp_path_factory):
     return run
 
 
-def test_the_legs_steps_hand_pytest_the_whole_list_each_file_once(leg_step):
+def test_the_legs_steps_hand_pytest_the_whole_list_each_file_once_and_each_part_once(leg_step):
     handed = []
 
     for leg in LEG_NUMBERS:
@@ -504,21 +766,47 @@ def test_the_legs_steps_hand_pytest_the_whole_list_each_file_once(leg_step):
         assert asked[:2] == ["-m", "pytest"]
 
         files = [word for word in asked[2:] if word.startswith("tests/")]
+        parts = [word.split("=", maxsplit=1)[1] for word in asked[2:] if word.startswith("--tier-part")]
 
         assert files == cpu_tier_legs.leg_files(leg)
-        handed += files
+        # A part is named with its file beside it: the option keeps some of what pytest collects, and collects
+        # nothing itself.
+        assert {cpu_tier_legs.unit_file(unit) for unit in parts} <= set(files)
+        assert len({cpu_tier_legs.unit_file(unit) for unit in parts}) == len(parts)
+        handed += parts + [name for name in files if name not in {cpu_tier_legs.unit_file(unit) for unit in parts}]
 
-    assert sorted(handed) == sorted(cpu_tier_legs.tier_files())
+    # What the steps hand pytest between them is what the script splits: each whole file once, each part once.
+    assert sorted(handed) == sorted(cpu_tier_legs.tier_units(cpu_tier_legs.tier_files()))
+    assert {cpu_tier_legs.unit_file(unit) for unit in handed} == set(cpu_tier_legs.tier_files())
 
 
 @pytest.mark.parametrize("leg", LEG_NUMBERS)
 def test_a_leg_runs_pytest_as_the_single_run_did(leg_step, leg: int):
     (_, asked) = leg_step(str(leg))
-    options = [word for word in asked[2:] if not word.startswith("tests/")]
+    given = cpu_tier_legs.leg_arguments(leg)
 
-    # The single run's options, in its order, and a report of what each file took; nothing that selects tests.
-    assert options[:len(SINGLE_RUN_OPTIONS)] == SINGLE_RUN_OPTIONS
-    assert [option.split("=")[0] for option in options[len(SINGLE_RUN_OPTIONS):]] == ["--junitxml"]
+    # What the script gives the leg, word for word, then the single run's options in its order, the plugin that
+    # reads the parts, and a report of what each file took. Nothing else: the one thing that selects tests is a
+    # part the script named.
+    assert asked[2:2 + len(given)] == given
+    assert asked[2 + len(given):-1] == SINGLE_RUN_OPTIONS + PARTS_PLUGIN
+    assert asked[-1].split("=")[0] == "--junitxml"
+    assert [word for word in asked if word.startswith("--tier-part")] == [word for word in given if word[:1] == "-"]
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_report_of_a_leg_s_seconds_names_the_leg(tmp_path, status: int):
+    # Without its leg the report would record a part's seconds as its whole file's.
+    step = _step(_workflow()["jobs"][LEGS_JOB], "cpu_tier_legs.py report")
+    (done, asked) = _run_step(step,
+                              tmp_path, {"python": 'exit "${STATUS}"'},
+                              STATUS=str(status),
+                              LEG="3",
+                              RUNNER_TEMP="/somewhere")
+
+    assert step["env"] == {"LEG": "${{ matrix.leg }}"} and step["shell"] == "bash -el {0}"
+    assert asked == ["ci/scripts/cpu_tier_legs.py report /somewhere/cpu-tier-leg.xml --leg 3 --title CPU tier leg 3"]
+    assert done.returncode == status
 
 
 @pytest.mark.parametrize("status", [1, 2, 5])
@@ -538,6 +826,337 @@ def test_a_leg_whose_list_cannot_be_made_fails_before_pytest_runs(leg_step, leg:
 
     assert done.returncode != 0
     assert asked is None, "pytest was started with no list to run"
+
+
+# ---- the parts of a split file ----
+
+COUNTS = re.compile(r"^tier-parts: (\d+) tests deselected by a marker or a keyword, (\d+) left to another part", re.M)
+"""The line the plugin ends a run with: what a marker deselected, and what was left to the other parts."""
+
+
+def _pytest(arguments: list, folder, **environment: str) -> subprocess.CompletedProcess:
+    """pytest as a leg starts it, in a process of its own, with the plugins' folder on its path."""
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *arguments],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(filter(None, [PLUGIN_FOLDER, os.environ.get("PYTHONPATH")])),
+            **environment
+        })
+
+
+def _collected(done: subprocess.CompletedProcess) -> tuple:
+    """Of a run with `--collect-only -q`: the tests it kept, what a marker deselected and what it left to a part."""
+    counts = COUNTS.search(done.stdout)
+
+    # 5 is pytest's word for a collection that kept no test, which is an answer here and not a failure.
+    assert done.returncode in (0, 5) and counts is not None, (done.stdout, done.stderr)
+
+    tests = [line for line in done.stdout.splitlines() if "::" in line and not line.startswith("tier-parts:")]
+
+    return (tests, int(counts[1]), int(counts[2]))
+
+
+def _function(test: str) -> str:
+    """A collected test's function, below its file and without its parameters."""
+    return test.split("::", maxsplit=1)[1].split("[", maxsplit=1)[0]
+
+
+@pytest.fixture(name="split_files_collected", scope="module")
+def split_files_collected_fixture(leg_step) -> dict:
+    """
+    For each file the table splits: what pytest collects of it whole, and what it collects for each part, with the
+    options of the step of the leg that part is given to. Nothing runs; a collection takes a second or two.
+    """
+    files = cpu_tier_legs.tier_files()
+    legs = cpu_tier_legs.split(files, cpu_tier_legs.recorded_seconds())
+    collected = {}
+
+    for (name, how) in cpu_tier_legs.live_splits(files).items():
+        collected[name] = {}
+
+        for unit in [None] + cpu_tier_legs.part_units(name, how):
+            leg = next(number for (number, units) in enumerate(legs, start=1)
+                       if (unit or cpu_tier_legs.part_units(name, how)[0]) in units)
+            (_, asked) = leg_step(str(leg))
+            given = cpu_tier_legs.leg_arguments(leg)
+            option = f"--tier-part={unit}"
+
+            # The leg's own step names the part, beside the file; the whole file is the same command without it.
+            assert unit is None or (name in asked and option in asked)
+
+            options = [word for word in asked[2 + len(given):] if not word.startswith("--junitxml")]
+            collected[name][unit] = _collected(
+                _pytest([name] + ([option] if unit else []) + options + ["--collect-only"], REPO_ROOT))
+
+    return collected
+
+
+def test_every_test_of_a_split_file_is_in_exactly_one_part(split_files_collected: dict):
+    assert sorted(split_files_collected) == SPLIT_FILES
+
+    for (name, collected) in split_files_collected.items():
+        (whole, _, left) = collected[None]
+        parts = [tests for (unit, (tests, _, _)) in collected.items() if unit is not None]
+        everywhere = list(itertools.chain.from_iterable(parts))
+
+        assert left == 0 and len(whole) > len(parts)
+        # A part with no test is a leg that runs nothing of the file, and a split that shortened nothing.
+        assert all(parts), f"a part of {name} holds no test"
+        # Every test the whole file runs is in a part, none is in two, and a part runs nothing else.
+        assert len(set(everywhere)) == len(everywhere), f"a test of {name} is in two parts"
+        assert sorted(everywhere) == sorted(whole), f"the parts of {name} are not its tests"
+        # Within a part the tests keep the order the file runs them in.
+        assert all(tests == [test for test in whole if test in tests] for tests in parts)
+
+
+def test_a_test_the_table_names_is_a_part_by_itself(split_files_collected: dict):
+    for (name, collected) in split_files_collected.items():
+        alone = [test for (test, _) in cpu_tier_legs.SPLIT[name].alone]
+        parts = [tests for (unit, (tests, _, _)) in collected.items() if unit is not None]
+
+        for (test, tests) in zip(alone, parts):
+            # Its part holds it and nothing else; a name the file no longer holds is a part that is empty, above.
+            assert {_function(collected_test) for collected_test in tests} == {test}, name
+
+        assert not {_function(test) for tests in parts[len(alone):] for test in tests} & set(alone)
+
+
+def test_what_a_marker_deselects_and_what_is_left_to_another_part_are_counted_apart(split_files_collected: dict):
+    for (name, collected) in split_files_collected.items():
+        (whole, by_marker, _) = collected[None]
+        parts = [counts for (unit, counts) in collected.items() if unit is not None]
+        every = len(whole) + by_marker
+
+        assert by_marker > 0, f"{name} has no test a marker deselects, and this shows nothing"
+        # Over the parts, what the markers deselect is what they deselect of the whole file: a test of another part
+        # is left to that part whatever its markers say, and is not counted here as well.
+        assert sum(deselected for (_, deselected, _) in parts) == by_marker, name
+        # And each part leaves to the others every collected test that is not its own.
+        assert sum(left for (_, _, left) in parts) == every * (len(parts) - 1), name
+        assert all(len(tests) + deselected + left == every for (tests, deselected, left) in parts), name
+
+
+SAMPLE = """
+import os
+
+import pytest
+
+
+@pytest.mark.parametrize("value", [os.getpid(), os.urandom(8).hex()], ids=str)
+def check_ids_that_differ(value):
+    pass
+
+
+def check_a():
+    assert not os.environ.get("TEST_A_FAILS")
+
+
+@pytest.mark.slowish
+@pytest.mark.parametrize("number", range(3))
+def check_b(number):
+    pass
+
+
+class TestThing:
+
+    def check_a(self):
+        pass
+
+    @pytest.mark.parametrize("number", [1, 2])
+    def check_m(self, number):
+        pass
+
+
+class TestOther:
+
+    def check_a(self):
+        pass
+""".replace("def check_", "def test_") + "".join(f"\n\ndef test_more_{index}():\n    pass\n" for index in range(12))
+"""A file of 22 tests of 18 functions: one whose parameters' ids differ between two processes, one whose three
+tests a marker deselects, the same name in two classes and outside them, and one that fails when told to. Its tests
+are written `check_` here and `test_` in the file: `test_readme_inventory.py` counts this fork's tests by their
+definitions, and a sample's are not among them."""
+
+SAMPLE_OPTIONS = ["-p", "tier_parts", "-p", "no:cacheprovider", "-q", "-m", "not slowish"]
+
+
+def _sample_run(arguments: list, folder, **environment: str) -> subprocess.CompletedProcess:
+    """pytest on the sample, with this plugin and none of the plugins the environment would load by itself: they
+    are most of a second of every start, and the sample needs none."""
+    return _pytest(arguments + SAMPLE_OPTIONS, folder, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", **environment)
+
+
+@pytest.fixture(name="sample", scope="module")
+def sample_fixture(tmp_path_factory):
+    """A folder holding the sample file, in a folder of its own with no configuration of pytest above it."""
+    folder = tmp_path_factory.mktemp("parts") / "sub"
+    folder.mkdir()
+    (folder / "test_sample.py").write_text(SAMPLE, encoding="utf-8")
+    (folder / "test_other.py").write_text("def test_elsewhere():\n    pass\n", encoding="utf-8")
+
+    return folder
+
+
+def _functions(done: subprocess.CompletedProcess) -> dict:
+    """How many tests a `--collect-only` run kept of each function."""
+    kept = {}
+
+    for test in _collected(done)[0]:
+        kept[_function(test)] = kept.get(_function(test), 0) + 1
+
+    return kept
+
+
+@pytest.mark.parametrize("split", ["2", "3", "2:test_a", "4:TestThing::test_m,test_a", "3:test_no_such"])
+def test_the_parts_of_a_file_hold_each_of_its_tests_once_whatever_its_parameters_are(sample, split: str):
+    count = int(split.split(":", maxsplit=1)[0])
+    alone = split.split(":", maxsplit=1)[1].split(",") if ":" in split else []
+    whole = _functions(_sample_run(["test_sample.py", "--collect-only"], sample))
+    parts = [
+        _functions(
+            _sample_run([
+                "test_sample.py",
+                "--collect-only",
+                f"--tier-part=test_sample.py:{part}/{count}" + split[len(str(count)):]
+            ],
+                        sample)) for part in range(1, count + 1)
+    ]
+
+    assert len(whole) == 17 and sum(whole.values()) == 19, "the sample is not what this test counts on"
+    # No function is in two parts, every function is in one, and with every one of its parameters: the two ids
+    # that no two processes agree on are both in the part of their function.
+    assert sum(len(part) for part in parts) == len(whole)
+    assert {name: kept for part in parts for (name, kept) in part.items()} == whole
+
+    for (index, name) in enumerate(alone):
+        # A named test is the part of its place among the names, alone; a name the file does not hold is a part
+        # that holds nothing, and no test goes missing for it.
+        assert list(parts[index]) == ([name] if name in whole else [])
+
+
+def test_a_test_s_part_is_the_same_in_another_process_and_from_another_folder(sample):
+    here = [
+        _functions(_sample_run(["test_sample.py", "--collect-only", f"--tier-part=test_sample.py:{part}/3"], sample))
+        for part in (1, 2, 3)
+    ]
+
+    assert all(here), "a part of the sample holds no test, and this compares nothing"
+
+    for seed in ("1", "2"):
+        # Python's own hash of a string changes with this; a part decided by it would change from leg to leg.
+        assert [
+            _functions(
+                _sample_run(["test_sample.py", "--collect-only", f"--tier-part=test_sample.py:{part}/3"],
+                            sample,
+                            PYTHONHASHSEED=seed)) for part in (1, 2, 3)
+        ] == here
+
+    # From the folder above the file is named by another path, and its tests are the same parts.
+    assert [
+        _functions(
+            _sample_run(["sub/test_sample.py", "--collect-only", f"--tier-part=sub/test_sample.py:{part}/3"],
+                        sample.parent)) for part in (1, 2, 3)
+    ] == here
+
+
+def _verdict_of(part: int) -> int:
+    """For the test below: 1 for the part that is `test_b`'s, 2 for the part `test_a` falls in, 3 for the other."""
+    if (part == 1):
+        return 1
+
+    return 2 if tier_parts.part_of("test_a", 3, ("test_b", )) == part else 3
+
+
+def test_a_run_of_a_part_runs_that_part_and_says_what_it_left(sample):
+    whole = _sample_run(["test_sample.py"], sample)
+
+    assert whole.returncode == 0 and "19 passed, 3 deselected" in whole.stdout
+    assert COUNTS.search(whole.stdout).groups() == ("3", "0")
+
+    (passed, by_marker, left) = (0, 0, 0)
+
+    for part in (1, 2, 3):
+        done = _sample_run(["test_sample.py", f"--tier-part=test_sample.py:{part}/3:test_b"], sample, TEST_A_FAILS="1")
+        ran = re.search(r"(\d+) passed", done.stdout)
+        counts = COUNTS.search(done.stdout)
+
+        # The part of `test_b` holds three tests, all of which the marker deselects: a run that ran nothing fails.
+        # The part of `test_a` fails with it, and the third passes, which it could not had it run `test_a` as well.
+        assert done.returncode == {1: 5, 2: 1, 3: 0}[_verdict_of(part)], done.stdout
+        assert f"test_sample.py:{part}/3:test_b: " in done.stdout
+        passed += int(ran[1]) if ran else 0
+        by_marker += int(counts[1])
+        left += int(counts[2])
+
+    # The three runs between them ran every test but the one that failed, deselected by marker what one run does,
+    # and left each of the 22 tests to the two other parts.
+    assert (passed, by_marker, left) == (18, 3, 44)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_any_test_is_in_one_part_of_any_number_whatever_tests_are_named(seed: int):
+    chance = random.Random(seed)
+    names = [f"test_{index}" for index in range(40)] + [f"TestThing::test_{index}" for index in range(10)]
+    parts = chance.randint(2, 9)
+    alone = tuple(chance.sample(names, chance.randint(0, parts - 1)))
+    placed = {name: tier_parts.part_of(name, parts, alone) for name in names}
+
+    assert all(1 <= part <= parts for part in placed.values())
+    # A named test is the part of its place, by itself; every other is in one of the parts after the named ones.
+    assert [placed[name] for name in alone] == list(range(1, len(alone) + 1))
+    assert all(placed[name] > len(alone) for name in names if name not in alone)
+    # A test added to the file, or taken out of it, moves no other.
+    assert {
+        name: tier_parts.part_of(name, parts, alone)
+        for name in names[5:] + ["test_new"] if name in placed
+    } == {
+        name: placed[name]
+        for name in names[5:]
+    }
+
+
+def test_the_digest_is_the_one_the_parts_were_measured_with():
+    # SHA-256 of the name, its first eight bytes as a number: the same in every process and on every machine.
+    # These are written down so that a change to it shows as a change, and not as a part that moved between two
+    # runs of the same commit.
+    assert [tier_parts.part_of(name, 3) for name in ("test_a", "test_b", "TestThing::test_a")] == [3, 2, 1]
+    assert [tier_parts.part_of(name, 7) for name in ("test_a", "test_b", "TestThing::test_a")] == [6, 4, 5]
+
+
+@pytest.mark.parametrize(
+    "arguments, said",
+    [
+        (["test_sample.py", "--tier-part=test_sample.py"], "not FILE:K/N"),
+        (["test_sample.py", "--tier-part=test_sample.py:1/2:"], "not FILE:K/N"),
+        (["test_sample.py", "--tier-part=test_sample.py:0/2"], "there is no part 0 of 2"),
+        (["test_sample.py", "--tier-part=test_sample.py:3/2"], "there is no part 3 of 2"),
+        (["test_sample.py", "--tier-part=test_gone.py:1/2"], "there is no file test_gone.py"),
+        # Every part a named test's: a test that is not named would run in no part.
+        (["test_sample.py", "--tier-part=test_sample.py:1/1:test_a"], "need more parts than 1"),
+        (["test_sample.py", "--tier-part=test_sample.py:1/2:test_a,TestThing::test_a"], "need more parts than 2"),
+        (["test_sample.py", "--tier-part=test_sample.py:1/3:test_a,test_a"], "named once each"),
+        (["test_sample.py", "--tier-part=test_sample.py:1/2", "--tier-part=test_sample.py:2/2"], "is named already"),
+        # The part of a file pytest was not given: nothing of it would run, under an option that says a part did.
+        (["test_other.py", "--tier-part=test_sample.py:1/2"], "no test was collected from the file"),
+    ])
+def test_a_part_that_cannot_be_one_stops_the_run_before_any_test(sample, arguments: list, said: str):
+    done = _sample_run(arguments, sample)
+
+    assert done.returncode == 4, (done.stdout, done.stderr)
+    assert said in done.stderr and "passed" not in done.stdout
+
+
+def test_a_file_with_no_part_named_runs_whole_beside_one_that_has(sample):
+    done = _sample_run(["test_sample.py", "test_other.py", "--tier-part=test_sample.py:1/2:test_a"], sample)
+
+    # `test_a` of the one file and the one test of the other.
+    assert done.returncode == 0 and "2 passed, 21 deselected" in done.stdout, done.stdout
+    assert COUNTS.search(done.stdout).groups() == ("0", "21")
 
 
 # ---- the check that stands for the legs ----
@@ -660,7 +1279,7 @@ def _model_steps() -> dict:
 
 def test_one_job_downloads_the_model_and_every_job_that_reads_it_waits_for_that_one():
     # The single job downloaded the model when the cache did not hold it. Jobs started beside each other on such a
-    # run all find the cache empty and all download: nine times the LFS bandwidth, which the cache is there to
+    # run all find the cache empty and all download: ten times the LFS bandwidth, which the cache is there to
     # spare. So one job has nothing to wait for, and every other job that fetches waits for that one.
     jobs = _workflow()["jobs"]
     fetches = _model_steps()
