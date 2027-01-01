@@ -113,7 +113,23 @@ python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:
 
 The full run takes about 45 minutes on one machine. CI runs the same files as several jobs beside each other, called
 legs. `python ci/scripts/cpu_tier_legs.py plan` lists the legs, and `python ci/scripts/cpu_tier_legs.py files 1`
-prints the files of the first. To reproduce a failure CI showed in one leg, run that leg's files.
+prints the files of the first.
+
+One test file is given to the legs in two parts, because one test of it took longer than a whole leg should. The
+table `SPLIT` in `ci/scripts/cpu_tier_legs.py` names the file and that test. The test is a part by itself and every
+other test of the file is the other part, so each test runs in exactly one leg, and a test you add to the file runs
+with the others with nothing to edit. To reproduce a failure CI showed in one leg, run what that leg ran, which is
+its files and, for a file it runs a part of, the option that names the part:
+
+```bash
+GIVEN="$(python ci/scripts/cpu_tier_legs.py arguments 1)"
+mapfile -t TIERS <<< "${GIVEN}"
+python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider -p tier_parts
+```
+
+`-p tier_parts` loads the plugin that reads that option, from `ci/scripts/cpu_env` like `gpuless`. It ends every run
+with a line that counts the tests a marker deselected apart from the tests left to another part, which pytest's own
+summary adds together.
 
 The tests start git with no global and no system configuration, and so with no identity, whatever your machine has
 set. They also start it without your account's ignore file and attributes file, which git reads even where no
@@ -131,6 +147,7 @@ and each failure names what to update. These are the common ones:
 | Add, rename or remove any tracked file | Add or remove its row in `ci/artifacts/repository_audit_manifest.csv`, and update the file counts in the [repository audit](./guides/13_repository_audit.md) | `test_repository_audit.py` |
 | Add a test file | List it in the right tier of `ci/scripts/gpu_conformance.sh`. CI then runs it in one of its legs with nothing more to edit | `test_gpu_conformance_targets.py` |
 | Rename or remove a test file | Rename or remove its entry in `ci/artifacts/cpu_tier_seconds.json`, the seconds CI balances its legs by | `test_cpu_tier_legs.py` |
+| Rename or remove a test, or its file, that `SPLIT` in `ci/scripts/cpu_tier_legs.py` names | Rename or remove it there. Until then the test runs with the rest of its file, and nothing is lost | `test_cpu_tier_legs.py` |
 | Add or remove tests, stages or utility modules | Update the counts in the root `README.md` and the design guide's verification history | `test_readme_inventory.py` |
 | Write a helper that already exists elsewhere | Import the existing one | `test_one_definition.py` |
 | List by hand, in a test, something a directory or file already lists | Read it from the source | `test_derived_counts.py` |
@@ -167,7 +184,8 @@ The workflow is `.github/workflows/fork-cpu.yaml`. On every pull request, and on
 
 - fetches the model inventory's Git LFS files once, in a job the others wait for;
 - installs the pinned CPU environment, overlays the sources and runs the test tiers in CPU mode, as legs that run
-  beside each other with every test file in exactly one of them;
+  beside each other with every test file in exactly one of them, or for the one file that is split, every test of
+  it in exactly one of them;
 - measures every stage's throughput against a recorded baseline and warns when a stage falls below half of it;
 - states how old the GPU verdict is against your code, since CI itself has no GPU, in the check named CPU tiers,
   which passes only when every leg, the throughput job and the model's job succeeded;

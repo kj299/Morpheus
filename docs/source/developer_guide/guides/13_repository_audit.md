@@ -82,7 +82,7 @@ together.
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. Its `bytes` column is the
 size when the row was last written, not today's. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,204 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,205 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -137,7 +137,7 @@ one, and the total above counts them.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 451 |
-| `keep` | 609 |
+| `keep` | 610 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream
@@ -657,6 +657,13 @@ that replaces it. Each item says how to know it is done.
     `tests/morpheus/determinism/test_cpu_tier_legs.py` fails if a file is in no leg or in two, if the check
     could pass without a leg, or if a leg could pass with its tests failing. One job fetches the model's Git LFS
     files before the legs start, so a run that finds them in no cache downloads them once and not once a leg.
+    With eight legs the run took seven and a half minutes, and one file set that: `test_campaign_harness.py` took
+    five to six minutes in a leg by itself. Measured test by test, four fifths of it is one test, the sweep that
+    runs the composition again with a batch for every row. The file is now split in two, the sweep and the rest,
+    and the tiers run as nine legs. The table `SPLIT` in `cpu_tier_legs.py` names the file and the test, the pytest
+    plugin `ci/scripts/cpu_env/tier_parts.py` keeps the part a leg is given, and the same test file fails if a test
+    of the split file is in no part or in two. The other large files are not split: each is its own sweep for nine
+    tenths of its time, so a part holding the sweep would be the file again.
     The tests also start git with none of the machine's own configuration, after a test
     that passed only where its author had a git identity failed on a runner, which has none.
 

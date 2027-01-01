@@ -61,7 +61,7 @@ jobs:
   # objects are cached by the pointers' content, so the 45 MB model is downloaded when it changes rather than on
   # every run, which keeps the workflow inside the repository's LFS bandwidth. This job is the one that downloads
   # and the one that saves the cache, and the jobs that read the model need it: started beside each other on a
-  # run with nothing cached, the eight legs and the throughput job would each have downloaded the model, nine
+  # run with nothing cached, the nine legs and the throughput job would each have downloaded the model, ten
   # times what the single job did. It costs every run the seconds of one short job before the legs start.
   model-inventory:
     name: Model inventory
@@ -92,9 +92,12 @@ jobs:
   # The CPU tiers, as legs that run beside each other. They were one job and one pytest run of every file: 25 minutes
   # of tests in a 27 minute job, while the other jobs finished in five. ci/scripts/cpu_tier_legs.py gives every test
   # file of the tiers to exactly one leg, balanced by the seconds recorded for each file in
-  # ci/artifacts/cpu_tier_seconds.json; a file with no recorded time still runs. The matrix lists the legs that
-  # script makes, and tests/morpheus/determinism/test_cpu_tier_legs.py fails if the two disagree, if a file is in no
-  # leg or in two, or if the job named "CPU tiers" below could pass without every leg.
+  # ci/artifacts/cpu_tier_seconds.json; a file with no recorded time still runs. A file that script's table splits
+  # goes to the legs part by part, each of its tests in exactly one part, because one test of it took longer than a
+  # whole leg should: the pytest plugin ci/scripts/cpu_env/tier_parts.py keeps the part a leg is given. The matrix
+  # lists the legs that script makes, and tests/morpheus/determinism/test_cpu_tier_legs.py fails if the two
+  # disagree, if a file or a test of a split file is in no leg or in two, or if the job named "CPU tiers" below
+  # could pass without every leg.
   cpu-tier-legs:
     name: CPU tier leg ${{ matrix.leg }}
     needs: model-inventory
@@ -104,7 +107,7 @@ jobs:
       # Every leg runs to its end, as the single run reported every failing test and not only the first.
       fail-fast: false
       matrix:
-        leg: [1, 2, 3, 4, 5, 6, 7, 8]
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       # The whole history: tests read the tags and upstream's commits from it.
       - name: Check out
@@ -148,31 +151,37 @@ jobs:
         run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
 
       # The list comes from the script as a value, so a script that fails stops the step here: a list read through
-      # a pipe would be empty and pytest would be given nothing. The JUnit report is for the step after this one.
-      # pytest is the step's last command, with nothing after it and nothing joined to it, so the step ends as
-      # pytest did: this shell has no pipefail, and a pipe or an `||` after pytest would pass a leg whose tests
-      # failed. tests/morpheus/determinism/test_cpu_tier_legs.py runs the step with a pytest that fails.
+      # a pipe would be empty and pytest would be given nothing. It is the leg's files and, for a file the leg runs
+      # a part of, the option that names the part; `-p tier_parts` loads the plugin that reads that option, in
+      # every leg, because it also says at the end of the run how many tests a marker deselected and how many were
+      # left to another part, which pytest's own summary counts as one number. The JUnit report is for the step
+      # after this one. pytest is the step's last command, with nothing after it and nothing joined to it, so the
+      # step ends as pytest did: this shell has no pipefail, and a pipe or an `||` after pytest would pass a leg
+      # whose tests failed. tests/morpheus/determinism/test_cpu_tier_legs.py runs the step with a pytest that fails.
       - name: Run this leg of the CPU tiers
         shell: bash -el {0}
         env:
           LEG: ${{ matrix.leg }}
         run: |
-          FILES="$(python ci/scripts/cpu_tier_legs.py files "${LEG}")"
-          mapfile -t TIERS <<< "${FILES}"
-          echo "leg ${LEG}: ${#TIERS[@]} test files"
+          GIVEN="$(python ci/scripts/cpu_tier_legs.py arguments "${LEG}")"
+          mapfile -t TIERS <<< "${GIVEN}"
+          echo "leg ${LEG}: ${#TIERS[@]} arguments for pytest"
           export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
           python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider \
-            --junitxml="${RUNNER_TEMP}/cpu-tier-leg.xml"
+            -p tier_parts --junitxml="${RUNNER_TEMP}/cpu-tier-leg.xml"
 
-      # What the run measured for each file, in the log and the summary: the seconds to balance the legs by the
-      # next time (`cpu_tier_legs.py record` reads them back from the log). With no report to read, because pytest
-      # stopped before it wrote one, it says so and passes: the step before it has failed the leg already.
+      # What the run measured for each file, and for each part of a file this leg ran in part, in the log and the
+      # summary: the seconds to balance the legs by the next time (`cpu_tier_legs.py record` reads them back from
+      # the log). With no report to read, because pytest stopped before it wrote one, it says so and passes: the
+      # step before it has failed the leg already.
       - name: Report the seconds each file took
         if: success() || failure()
         shell: bash -el {0}
         env:
           LEG: ${{ matrix.leg }}
-        run: python ci/scripts/cpu_tier_legs.py report "${RUNNER_TEMP}/cpu-tier-leg.xml" --title "CPU tier leg ${LEG}"
+        run: |
+          python ci/scripts/cpu_tier_legs.py report "${RUNNER_TEMP}/cpu-tier-leg.xml" --leg "${LEG}" \
+            --title "CPU tier leg ${LEG}"
 
   # Rows per second per telemetry and lineage stage, normalized by a calibration workload and compared with
   # ci/artifacts/stage_throughput_baseline.json (guide 13, plan item 15). A stage below half its baseline is a
