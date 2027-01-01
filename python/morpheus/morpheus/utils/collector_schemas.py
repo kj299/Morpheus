@@ -1231,7 +1231,9 @@ def read_packets(path: str) -> pd.DataFrame:
         (total, protocol) = (int.from_bytes(frame[offset + 2:offset + 4], "big"), frame[offset + 9])
         transport = offset + header
 
-        if (protocol not in IP_PROTOCOLS or len(frame) < transport + 8):
+        # The fields read below are in the first 20 bytes of a TCP header and the first 8 of a UDP one. A frame
+        # the capture cut shorter, or an IP header length of the sender's choosing, is skipped and not indexed past.
+        if (protocol not in IP_PROTOCOLS or header < 20 or len(frame) < transport + (20 if protocol == 6 else 8)):
             continue
 
         row = {

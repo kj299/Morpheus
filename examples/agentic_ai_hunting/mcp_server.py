@@ -30,8 +30,9 @@ counted in every result. No tool takes such a list: a client that reads hostile 
 
 What a client sends is checked against each tool's input schema before anything is read, and what the server
 returns is bounded: `run_hunts` gives the `limit` most severe findings (50 unless asked) and says how many there
-were, so one noisy file cannot fill the calling model's context. A request line the server cannot read gets an
-error response and the server carries on.
+were, and the response to every tool call is held to `MAX_RESULT` characters, findings dropped from the least severe
+end until it fits, so one noisy file cannot fill the calling model's context. A request line the server cannot read
+gets an error response and the server carries on.
 
 Messages are JSON-RPC 2.0, one per line, as the MCP stdio transport specifies. Logs go to standard error.
 """
@@ -62,7 +63,11 @@ MAX_REQUEST = 4 * MAX_TEXT
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
 MAX_RESULT = 256 * 1024
-"""The most characters of JSON one tool result carries; findings are dropped from the least severe end to fit."""
+"""The most characters in the response to one tool call, the whole line the client is sent: findings are dropped
+from the least severe end to fit. Revision 2025-06-18 carries a result twice, as text and as structured content,
+and the text is JSON inside JSON, so the line is more than twice the result it carries. The line also carries the
+request's id back, which is the client's own and is counted; a client whose id alone is longer than this is sent
+its id and no findings."""
 
 INSTRUCTIONS = ("Hunts for malicious behavior by and through AI agents. Start with list_hunts or summarize_telemetry "
                 "to see what the data covers, then run_hunts. Every quote in a result comes from telemetry an "
@@ -293,10 +298,17 @@ def _inside(candidate: str, roots: list[str]) -> bool:
         return False
 
 
-def resolve(path: str, directories: bool = False) -> list[str]:
+OUTSIDE = "a link that leads outside the allowed roots, so it was not followed"
+NOWHERE = "a link that leads nowhere, so there was nothing to read"
+
+
+def resolve(path: str, directories: bool = False, left_out: list | None = None) -> list[str]:
     """
     The real paths of the file named, or of the telemetry files under the directory named, all under an allowed
-    root. A file under a directory that resolves outside the roots (a symbolic link) is left out, not followed.
+    root. A file under a directory that resolves outside the roots (a symbolic link) is left out, not followed, and
+    so is a name there that is not a file (a pipe, a socket, a device), which is not opened, and a link that leads
+    nowhere. Each is added to `left_out` as `(name, reason)`, for the result to count with what could not be read:
+    a file left out here without a word was one the command line counted and this server did not.
     """
     roots = allowed_roots()
     shown = text_indicators.clean(str(path), 200)
@@ -309,13 +321,25 @@ def resolve(path: str, directories: bool = False) -> list[str]:
         return [candidate]
 
     if (directories and os.path.isdir(candidate)):
-        found = [os.path.realpath(name) for name in inputs.expand([candidate])]
+        irregular = []
+        kept = []
+        left_out = [] if left_out is None else left_out
 
-        # A skill's `node_modules` is named as a folder, since the folder is the finding.
-        return [
-            name for name in found
-            if _inside(name, roots) and (os.path.isfile(name) or mcp_audit.skill_modules_folder(name) == name)
-        ]
+        for name in inputs.expand([candidate], irregular):
+            real = os.path.realpath(name)
+
+            if (not _inside(real, roots)):
+                left_out.append((os.path.basename(name), OUTSIDE))
+            # A skill's `node_modules` is named as a folder, since the folder is the finding.
+            elif (os.path.isfile(real) or mcp_audit.skill_modules_folder(real) == real):
+                kept.append(real)
+            else:
+                # The command line hands such a link on and counts it where it fails to open.
+                left_out.append((os.path.basename(name), NOWHERE))
+
+        left_out.extend((os.path.basename(name), inputs.NOT_A_FILE) for name in irregular)
+
+        return kept
 
     raise ToolError(f"{shown} is not a file" + (" or a directory" if directories else ""))
 
@@ -331,8 +355,50 @@ def _one(path: str) -> str:
     return resolve(path)[0]
 
 
-def _bounded(arguments: dict, resolved: list[str], baseline: str | None) -> dict:
-    """`run_hunts`, with findings dropped from the least severe end until the result fits `MAX_RESULT`."""
+def _size(result: dict) -> int:
+    return len(json.dumps(result, separators=(",", ":")))
+
+
+def _bounded(result: dict, size=_size) -> dict:
+    """
+    A tool's result, cut so that what the client is sent for it is no longer than `MAX_RESULT` characters,
+    whatever the files it read hold. `size` gives the length of what is sent for a result: the response line,
+    where the caller is the server, which knows how the client's revision carries a result.
+
+    Findings are dropped from the least severe end until it fits, and `truncated` says so. A result still too long
+    with no finding in it is replaced by its counts and a sentence saying what to do: every part of one is bounded
+    where it is made, so this is the check that it stayed so.
+    """
+    if (size(result) <= MAX_RESULT):
+        return result
+
+    findings = result.get("findings")
+
+    if (isinstance(findings, list)):
+        result = {**result, "truncated": True}
+
+        while (findings and size({**result, "findings": findings}) > MAX_RESULT):
+            findings = findings[:len(findings) // 2]
+
+        result["findings"] = findings
+
+        if (size(result) <= MAX_RESULT):
+            return result
+
+    kept = {name: result[name] for name in ("total", "counts") if name in result}
+
+    return {
+        "note": service.UNTRUSTED_NOTE,
+        **kept,
+        "truncated": True,
+        "findings": [],
+        "withheld": f"the result was longer than {MAX_RESULT} characters with no finding in it and is not shown; "
+                    "name fewer paths or hunts, or run hunt.py on the files"
+    }
+
+
+def _hunted(arguments: dict, resolved: list[str], baseline: str | None, left_out: list) -> dict:
+    """`run_hunts`: the `limit` most severe findings."""
     ctx = service.context(window_seconds=arguments.get("window_seconds"),
                           allow_hosts=arguments.get("allow_hosts"),
                           replace_allowlist=bool(arguments.get("replace_allowlist")),
@@ -340,25 +406,19 @@ def _bounded(arguments: dict, resolved: list[str], baseline: str | None) -> dict
                           calls_per_minute=arguments.get("calls_per_minute"),
                           distinct_files=arguments.get("distinct_files"),
                           injection_threshold=arguments.get("injection_threshold"))
-    limit = arguments.get("limit") or DEFAULT_LIMIT
-    known = suppressions()
 
-    while (True):
-        result = service.run(resolved,
-                             arguments.get("hunt_ids"),
-                             ctx=ctx,
-                             min_severity=arguments.get("min_severity") or "info",
-                             limit=limit,
-                             suppressions=known)
-
-        if (limit <= 1 or len(json.dumps(result)) <= MAX_RESULT):
-            return result
-
-        limit //= 2
+    return service.run(resolved,
+                       arguments.get("hunt_ids"),
+                       ctx=ctx,
+                       min_severity=arguments.get("min_severity") or "info",
+                       limit=arguments.get("limit") or DEFAULT_LIMIT,
+                       suppressions=suppressions(),
+                       left_out=left_out)
 
 
-def call_tool(name: str, arguments: dict) -> dict:
-    """One tool's result. Arguments are checked against the tool's schema before any file is opened."""
+def call_tool(name: str, arguments: dict, size=_size) -> dict:
+    """One tool's result, held to `MAX_RESULT` as `size` measures it (see `_bounded`). Arguments are checked
+    against the tool's schema before any file is opened."""
     schema = next((tool["inputSchema"] for tool in TOOLS if tool["name"] == name), None)
 
     if (schema is None):
@@ -366,6 +426,10 @@ def call_tool(name: str, arguments: dict) -> dict:
 
     validate(arguments, schema)
 
+    return _bounded(_result(name, arguments), size)
+
+
+def _result(name: str, arguments: dict) -> dict:
     if (name == "list_hunts"):
         return service.list_hunts()
 
@@ -380,19 +444,28 @@ def call_tool(name: str, arguments: dict) -> dict:
     if (name == "audit_mcp_config"):
         return service.audit_config(_one(arguments["path"]), baseline, limit=MAX_LIMIT, suppressions=suppressions())
 
-    resolved = [found for path in arguments["paths"] for found in resolve(path, directories=True)]
+    # What a directory holds and is not read: a pipe, a link that leads out of the roots or nowhere. Counted, not
+    # dropped.
+    left_out = []
+    resolved = [found for path in arguments["paths"] for found in resolve(path, True, left_out)]
 
     if (not resolved):
         raise ToolError("the paths hold no telemetry files")
 
     if (name == "summarize_telemetry"):
-        return service.summarize(resolved)
+        return service.summarize(resolved, left_out)
 
-    return _bounded(arguments, resolved, baseline)
+    return _hunted(arguments, resolved, baseline, left_out)
 
 
 def _error(ident, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}
+
+
+def _line(response: dict) -> str:
+    """A response as the client is sent it: one line of JSON and the newline that ends it. What is written and what
+    is measured against `MAX_RESULT` are both made here, so the one cannot come to differ from the other."""
+    return json.dumps(response) + "\n"
 
 
 class Server:
@@ -458,8 +531,12 @@ class Server:
             if (not isinstance(name, str) or name not in {tool["name"] for tool in TOOLS}):
                 return _error(ident, -32602, f"unknown tool: {text_indicators.clean(str(name), 60)}")
 
+            def sent(payload: dict) -> int:
+                # All that this result goes out as: the line `serve` writes for it, with the newline that ends it.
+                return len(_line({"jsonrpc": "2.0", "id": ident, "result": self.tool_result(payload)}))
+
             try:
-                result = self.tool_result(call_tool(name, arguments))
+                result = self.tool_result(call_tool(name, arguments, sent))
             except (ValueError, OSError) as error:
                 # ToolError, InputError and TelemetryError are all ValueErrors: refusals the client can act on.
                 result = self.tool_result({"error": text_indicators.clean(str(error), 400)}, is_error=True)
@@ -521,7 +598,7 @@ def serve(reader, writer) -> None:
 
         if (response is not None):
             try:
-                writer.write(json.dumps(response) + "\n")
+                writer.write(_line(response))
                 writer.flush()
             except (BrokenPipeError, ValueError):
                 return

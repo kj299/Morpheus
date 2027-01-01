@@ -118,10 +118,19 @@ class Capture:
     records: list
     messages: int = 0
     skipped_sets: int = 0
-    """Data sets whose template had not been announced by that exporter for that domain."""
+    """Data sets whose template had not been announced by that exporter for that domain, or was withdrawn or
+    refused."""
 
     ignored_packets: int = 0
     """Frames that were not IPv4 UDP to the collector's port."""
+
+    malformed: int = 0
+    """Datagrams to the collector's port that were not an IPFIX message, whose sets ran past their own bytes, or
+    that announced a template of more than `MAX_TEMPLATE_FIELDS` fields. Each costs itself: anyone who can reach
+    the port can send one, and the capture's other records are still read."""
+
+    notes: list = dataclasses.field(default_factory=list)
+    """Why datagrams were counted as `malformed`, in words: the first `MAX_NOTES` different reasons."""
 
 
 def _value(element: Element, data: bytes) -> typing.Any:
@@ -135,7 +144,40 @@ def _value(element: Element, data: bytes) -> typing.Any:
     return int.from_bytes(data, "big")
 
 
+MAX_TEMPLATE_FIELDS = 1000
+"""
+The most fields a template may have. One datagram can announce a template of sixteen thousand fields, and a record
+was read field by field, so every record cost sixteen thousand steps: a capture of 68 KB took 12.7 seconds to read,
+and with a full data set it would have taken minutes. The templates exporters send have tens of fields. One with more
+than this is refused: its datagram is counted as malformed, no data set is read with it, and the rest of the capture
+is read.
+
+The limit alone does not bound the time: a thousand fields of no length are inside it, and read field by field they
+made one octet of data cost a thousand steps. What bounds it is `_Layout`, by which a record costs the octets it
+takes.
+"""
+
+MAX_NOTES = 10
+"""The most reasons `Capture.notes` holds: each is written from a datagram anyone could have sent."""
+
+
+class _TemplateRefused(ValueError):
+    """A template that is not read with. `template_id` is the id its exporter announced it under."""
+
+    def __init__(self, template_id: int, reason: str):
+        super().__init__(reason)
+        self.template_id = template_id
+
+
 def _parse_template_set(body: bytes) -> list[tuple[int, list[Field]]]:
+    """
+    The templates of one template set. A template with no fields is a withdrawal (RFC 7011 section 8.1).
+
+    Raises
+    ------
+    ValueError
+        If a template claims more field specifiers than the set has bytes for, or more than `MAX_TEMPLATE_FIELDS`.
+    """
     templates = []
     offset = 0
 
@@ -147,14 +189,28 @@ def _parse_template_set(body: bytes) -> list[tuple[int, list[Field]]]:
             # The rest of the set is padding.
             break
 
+        if (count > MAX_TEMPLATE_FIELDS):
+            raise _TemplateRefused(
+                template_id,
+                f"IPFIX template {template_id} has {count} fields; at most {MAX_TEMPLATE_FIELDS} are read, so the "
+                "template is refused")
+
         fields = []
 
         for _ in range(count):
+            # The count is the exporter's word, and the set's length is what was received.
+            if (offset + 4 > len(body)):
+                raise ValueError(
+                    f"IPFIX template {template_id} claims {count} fields and the set ends at {len(fields)}")
+
             (raw_id, length) = struct.unpack_from("!HH", body, offset)
             offset += 4
             enterprise = None
 
             if (raw_id & 0x8000):
+                if (offset + 4 > len(body)):
+                    raise ValueError(f"IPFIX template {template_id} ends inside an enterprise number")
+
                 (enterprise, ) = struct.unpack_from("!I", body, offset)
                 offset += 4
 
@@ -165,45 +221,159 @@ def _parse_template_set(body: bytes) -> list[tuple[int, list[Field]]]:
     return templates
 
 
-def _record_length(fields: list[Field]) -> typing.Optional[int]:
-    if (any(field.length == VARIABLE_LENGTH for field in fields)):
-        return None
+def _decoded(field: Field) -> typing.Optional[tuple[str, Element]]:
+    """The name a field's value is recorded under and how its octets read, or `None` for one that is not decoded."""
+    if (field.enterprise is None and field.element_id in ELEMENTS):
+        return (ELEMENTS[field.element_id].name, ELEMENTS[field.element_id])
 
-    return sum(field.length for field in fields)
+    if (field.enterprise == REVERSE_PEN and field.element_id in REVERSIBLE):
+        return (reverse_name(ELEMENTS[field.element_id].name), ELEMENTS[field.element_id])
+
+    return None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Layout:
+    """
+    How a record of one template is read, worked out once from its fields.
+
+    A field of no length takes no octets, so it reads the same in every record, and only the fields that take
+    octets are read with each one. A record then costs the octets it takes and not the fields its template has,
+    and a capture costs its bytes: read field by field, a template of a thousand fields of which one took an octet
+    made a 64 KB data set cost sixty-five million steps, inside `MAX_TEMPLATE_FIELDS`.
+    """
+
+    shortest: int
+    """The fewest octets a record can take: a variable-length field takes one, for its length."""
+
+    taking: tuple
+    """`(length, name, element)` of each field that takes octets, in order; no name for one that is not decoded."""
+
+    blank: dict
+    """A record before its octets are read: every name it will have, in the order the template first gives them.
+    A name whose last field has no length holds what that reads to; the others hold `None` until they are read."""
+
+    settled: dict
+    """The names of `blank` with a value that a field with octets gives too, earlier in the template: the last
+    field of a name is the one a record keeps, so these are written again when the record has been read."""
+
+    unreadable: typing.Optional[str] = None
+    """Why no record of the template can be read: an address field of no length."""
+
+
+def _layout(fields: typing.Sequence[Field]) -> _Layout:
+    """
+    How a record of these fields is read. What it gives is what reading every field in turn gives, each value
+    written over an earlier one of its name; it only does not do so again for every record.
+    """
+    decoded = [_decoded(field) for field in fields]
+    last = {named[0]: index for (index, named) in enumerate(decoded) if named is not None}
+    shortest = 0
+    taking = []
+    blank = {}
+    settled = {}
+    unreadable = None
+
+    for (index, field) in enumerate(fields):
+        named = decoded[index]
+        (name, element) = named if named is not None else (None, None)
+
+        if (name is not None):
+            blank.setdefault(name, None)
+
+        if (field.length != 0):
+            shortest += 1 if field.length == VARIABLE_LENGTH else field.length
+            taking.append((field.length, name, element))
+        elif (name is not None):
+            try:
+                value = _value(element, b"")
+            except ValueError:
+                unreadable = unreadable or f"IPFIX field {name} has no length in its template, and an address has one"
+                continue
+
+            if (last[name] == index):
+                blank[name] = value
+
+    for (_, name, _) in taking:
+        if (blank.get(name) is not None):
+            settled[name] = blank[name]
+
+    return _Layout(shortest, tuple(taking), blank, settled, unreadable)
+
+
+class _Template(list):
+    """
+    A template as it is kept between messages: its fields, which is all that is stored for a caller to see, and how
+    a record of them is read. That is worked out here, when the template is announced, and not with every data set
+    read with it: a set can be one octet long, and a message of thirteen thousand of them under a template of a
+    thousand fields cost thirteen million steps.
+    """
+
+    def __init__(self, fields: typing.Iterable[Field]):
+        super().__init__(fields)
+        self.layout = _layout(self)
 
 
 def _parse_data_set(body: bytes, fields: list[Field]) -> list[dict]:
+    """
+    The records of one data set, read with its template.
+
+    What is left after the last record is padding, which RFC 7011 section 3.3 allows a set to end with and
+    requires to be shorter than any record of the set: when fewer octets remain than the shortest record the
+    template can describe, they are not read as one. That holds for a template with a variable-length field as
+    for one without, whose records are all of one length.
+
+    Raises
+    ------
+    ValueError
+        If a record runs past the end of the set, or an address field is not the length of an address.
+    """
+    layout = fields.layout if isinstance(fields, _Template) else _layout(fields)
     records = []
     offset = 0
-    fixed = _record_length(fields)
+    shortest = layout.shortest
 
-    while (offset < len(body)):
-        if (fixed is not None and offset + fixed > len(body)):
-            # Padding after the last record.
-            break
+    # A template whose records are no bytes long describes nothing to read, and reading it would never move on:
+    # the set's bytes are padding to it.
+    if (shortest == 0):
+        return records
 
-        record = {}
+    while (len(body) - offset >= shortest):
+        if (layout.unreadable is not None):
+            raise ValueError(layout.unreadable)
 
-        for field in fields:
-            length = field.length
+        record = dict(layout.blank)
+        start = offset
 
+        for (length, name, element) in layout.taking:
             if (length == VARIABLE_LENGTH):
+                if (offset + 1 > len(body)):
+                    raise ValueError("an IPFIX record ends before the length of a variable-length field")
+
                 length = body[offset]
                 offset += 1
 
                 if (length == 255):
+                    if (offset + 2 > len(body)):
+                        raise ValueError("an IPFIX record ends inside the length of a variable-length field")
+
                     (length, ) = struct.unpack_from("!H", body, offset)
                     offset += 2
 
-            data = body[offset:offset + length]
+            if (offset + length > len(body)):
+                raise ValueError("an IPFIX record runs past the end of its set")
+
+            if (name is not None):
+                record[name] = _value(element, body[offset:offset + length])
+
             offset += length
 
-            if (field.enterprise is None and field.element_id in ELEMENTS):
-                element = ELEMENTS[field.element_id]
-                record[element.name] = _value(element, data)
-            elif (field.enterprise == REVERSE_PEN and field.element_id in REVERSIBLE):
-                element = ELEMENTS[field.element_id]
-                record[reverse_name(element.name)] = _value(element, data)
+        if (offset == start):
+            # Nothing was read, so nothing more will be.
+            break
+
+        if (layout.settled):
+            record.update(layout.settled)
 
         records.append(record)
 
@@ -239,7 +409,10 @@ def decode_message(message: bytes,
     Raises
     ------
     ValueError
-        If the message is not IPFIX version 10 or its length disagrees with its header.
+        If the message is not IPFIX version 10, its length disagrees with its header, or a set in it runs past its
+        own bytes. `templates` keeps what the sets before the bad one announced, and no record of the message is
+        returned. A template refused for having more than `MAX_TEMPLATE_FIELDS` fields is not kept either, and
+        nor is the one its id named before.
     """
     if (len(message) < 16):
         raise ValueError(f"an IPFIX message header is 16 bytes, received {len(message)}")
@@ -265,15 +438,30 @@ def decode_message(message: bytes,
         offset += set_length
 
         if (set_id == TEMPLATE_SET_ID):
-            for (template_id, fields) in _parse_template_set(body):
-                templates[(exporter_address, domain, template_id)] = fields
+            try:
+                announced = _parse_template_set(body)
+            except _TemplateRefused as refused:
+                # The exporter has said what the id means now, and that is not read. What the id meant before is
+                # no longer what its data sets are written in, so they are skipped and counted until the id is
+                # announced again, not read with a template that has been replaced.
+                templates.pop((exporter_address, domain, refused.template_id), None)
+
+                raise ValueError(str(refused)) from refused
+
+            for (template_id, fields) in announced:
+                if (fields):
+                    templates[(exporter_address, domain, template_id)] = _Template(fields)
+                else:
+                    # A withdrawal: the exporter has stopped using the template, and a data set that still
+                    # names it is skipped and counted like any other whose template is not known.
+                    templates.pop((exporter_address, domain, template_id), None)
         elif (set_id == OPTIONS_TEMPLATE_SET_ID):
             # Options describe the exporter rather than flows; nothing the normalization reads.
             continue
         elif (set_id >= 256):
             fields = templates.get((exporter_address, domain, set_id))
 
-            if (fields is None):
+            if (not fields):
                 if (capture is not None):
                     capture.skipped_sets += 1
 
@@ -311,6 +499,11 @@ def _udp_payload(frame: bytes, port: int) -> typing.Optional[tuple[str, bytes]]:
 
     source = str(ipaddress.IPv4Address(frame[offset + 12:offset + 16]))
     udp = offset + header_length
+
+    # A header length of the sender's choosing, or a capture that kept less of the frame than it had.
+    if (header_length < 20 or len(frame) < udp + 8):
+        return None
+
     (destination_port, udp_length) = struct.unpack_from("!2xHH", frame, udp)
 
     if (destination_port != port):
@@ -396,8 +589,22 @@ def read_pcap(path: str, port: int = IPFIX_PORT) -> Capture:
             continue
 
         (exporter, message) = payload
+
+        # One datagram nobody can read costs that datagram. The port takes what anyone sends it, so the first
+        # thing on it that is not IPFIX must not be the last thing read.
+        try:
+            records = decode_message(message, exporter, templates, received_ns, capture)
+        except (ValueError, struct.error, IndexError) as error:
+            capture.malformed += 1
+            note = f"{type(error).__name__}: {str(error)[:200]}"
+
+            if (note not in capture.notes and len(capture.notes) < MAX_NOTES):
+                capture.notes.append(note)
+
+            continue
+
         capture.messages += 1
-        capture.records.extend(decode_message(message, exporter, templates, received_ns, capture))
+        capture.records.extend(records)
 
     return capture
 

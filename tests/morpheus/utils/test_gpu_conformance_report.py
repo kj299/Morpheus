@@ -28,6 +28,7 @@ pass.
 """
 
 import importlib.util
+import json
 import os
 import time
 
@@ -345,3 +346,40 @@ def test_the_module_is_where_the_runner_looks_for_it():
 
     assert os.path.exists(MODULE_PATH)
     assert "gpu_conformance_report.py" in runner
+
+
+def test_the_report_reads_the_run_s_own_directory_and_not_a_shared_one(report, tmp_path, monkeypatch):
+    """REGRESSION: the runner wrote its logs to fixed names in `/tmp` and the report read them there, so on a
+    machine with other users a file of that name put there first was read as the run's own, and the verdict was
+    whatever it said. The runner now makes a directory for the run and names it in `GPU_CONFORMANCE_WORK`."""
+    names = [line.split(" ", maxsplit=1)[0] for line in (PLAIN, MODE_PARAM)]
+
+    for tier in ("marked", "unmarked"):
+        (tmp_path / f"gpu_conformance_{tier}.log").write_text("\n".join([PLAIN, MODE_PARAM, "2 passed in 1.00s"]),
+                                                              encoding="utf-8")
+        (tmp_path / f"gpu_conformance_{tier}_collected.txt").write_text("\n".join(names), encoding="utf-8")
+
+    artifact = tmp_path / "artifact.json"
+    monkeypatch.setenv(report.WORK_VARIABLE, str(tmp_path))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["gpu_conformance_report.py", str(artifact), "a card", "2", "0", "2", "0", "0", "0", report.CPP_SKIPPED])
+
+    assert report.main() == 0
+
+    written = json.loads(artifact.read_text(encoding="utf-8"))
+
+    assert written["verdict"] == "passed"
+    assert written["gpu_mode"]["log"] == str(tmp_path / "gpu_conformance_marked.log")
+    assert written["unmarked_gpu_coverage"]["log"] == str(tmp_path / "gpu_conformance_unmarked.log")
+    assert written["gpu_mode"]["counts"] == {"passed": 2} and written["gpu_mode"]["unaccounted"] == 0
+
+    # The runner makes that directory itself and hands it on: no fixed name under /tmp is left in either file.
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "gpu_conformance.sh"), encoding="utf-8") as handle:
+        runner = handle.read()
+
+    assert "mktemp -d" in runner and f'export {report.WORK_VARIABLE}="${{WORK}}"' in runner
+    assert "/tmp/gpu_conformance_" not in runner
+
+    with open(MODULE_PATH, encoding="utf-8") as handle:
+        assert "/tmp/gpu_conformance_" not in handle.read()

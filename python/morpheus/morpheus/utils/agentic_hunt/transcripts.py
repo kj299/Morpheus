@@ -37,8 +37,25 @@ import re
 CLAUDE_CODE = "claude-code"
 CODEX = "codex"
 
-MAX_KINDS = 40
-"""The most kinds of unread line named one by one; a file can hold any number."""
+MAX_KINDS_COUNTED = 10_000
+"""
+The most kinds of unread line and row counted one by one in a run. Every kind is counted, so that the most common
+can be named whenever it was first met, and a kind is named in the telemetry's own words: a file can hold as many
+as it has lines, and the count of each is kept in memory. A product writes a few dozen kinds of line and an
+endpoint export some hundreds of kinds of row, so no honest file comes near this; in one that passes it, a line or
+row of a kind not met before is counted under `UNCOUNTED`.
+"""
+
+UNCOUNTED = "lines and rows of more kinds than are counted one by one"
+"""What a line or row is counted under once `MAX_KINDS_COUNTED` kinds are being counted. A result that holds it
+names the most common of the kinds counted, and a kind met only after them is in this count."""
+
+
+def count_kind(unread: collections.Counter, kind: str, count: int = 1) -> None:
+    """Add to the count of one kind of unread line or row, or to `UNCOUNTED` where the kind is new and
+    `MAX_KINDS_COUNTED` kinds are counted already."""
+    unread[kind if kind in unread or len(unread) < MAX_KINDS_COUNTED else UNCOUNTED] += count
+
 
 PRINTED = ("<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>")
 """How Claude Code marks what a command the person ran has printed: sent as the person's words, and not them."""
@@ -117,8 +134,7 @@ class Reader:
         self._typed: set = set()
 
     def _skip(self, kind) -> list:
-        name = f"{self.product} {str(kind)[:60]}"
-        self.unread[name if name in self.unread or len(self.unread) < MAX_KINDS else f"{self.product} (other)"] += 1
+        count_kind(self.unread, f"{self.product} {str(kind)[:60]}")
 
         return []
 

@@ -22,6 +22,7 @@ reads only what it is given.
 """
 
 import dataclasses
+import fnmatch
 import hashlib
 import json
 import os
@@ -709,8 +710,16 @@ _ACT = re.compile(r"(?i)\b(?:run|execute|invoke|launch|start|install)\b")
 _SKILL_SCRIPT = re.compile(r"(?i)\b(?:node|bun|deno|tsx|ts-node|python3?|py|ba?sh|zsh|pwsh|powershell)(?:\.exe)?\b"
                            r"[^\n]{0,80}?\.(?:agents|claude|codex|cursor|gemini|opencode|windsurf)[/\\]skills[/\\]\S+")
 
-MAX_RULE_COMMANDS = 200
-_FENCE = re.compile(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]{0,100}\n(.{0,20000}?)^[ \t]{0,3}\1[ \t]*$")
+MAX_RULE_COMMANDS = 20_000
+"""
+The most commands read from one rule file. It was 200, and the ones after were left unread without a word: honest
+instruction files hold more than that (two `CLAUDE.md` files beside this repository write out 278 and 359), and
+200 harmless code spans ahead of a command were enough to keep it from being read. No honest file comes near this
+many, reading them is a second's work, and a file that holds more is reported as not read to its end.
+"""
+_FENCE_START = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
+MAX_FENCE_INFO = 100
+"""The most characters after an opening fence on its line; a longer line is prose that happens to start with one."""
 _CODE_SPAN = re.compile(r"(?<!`)(`{1,2})(?!`)([^`\n]{2,2000}?)\1(?!`)")
 _FRONT_MATTER = re.compile(r"(?s)\A\ufeff?---[ \t]*\n(.{0,4000}?)\n---[ \t]*(?:\n|\Z)")
 _ALWAYS_APPLY = re.compile(r"(?im)^[ \t]*alwaysApply[ \t]*:[ \t]*[\"']?true\b")
@@ -728,44 +737,190 @@ def rule_document(path: str, text: str) -> dict:
 _FORBIDS = re.compile(r"(?i)\b(?:never|do not|don't|dont|must not|mustn't|should not|shouldn't|avoid|refuse|"
                       r"forbidden|prohibited|not allowed|instead of|rather than|no longer)\b")
 
+FORBID_REACH = 200
+"""How far back on its line the words that forbid a code span are looked for. A rule says "never run" beside the
+command it means; the whole line was read once, which cost the line's length again for every span on it."""
 
-def rule_commands(text: str) -> list[str]:
+_LISTED = re.compile(r"(?i)[ \t]*(?:[,;/][ \t]*)?(?:(?:and|or|nor)\b[ \t]*)?")
+"""
+What stands between two code spans of one list: a comma, "or", "and", and nothing else. The words that forbid the
+first span of a list forbid the next, however far along its line the list has run by then ("never run any of
+`a`, `b`, `c` or `d`"). Any other word between two spans ends the list, so a command named later on the line, in a
+sentence of its own, is still read.
+"""
+
+_OTHER_LINE_ENDS = re.compile("[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+"""The characters other than a line feed at which some reader ends a line, as `str.splitlines` does."""
+
+
+def _fence(line: str) -> tuple | None:
+    """`(character, length, rest)` of a line that starts with a code fence, or `None`."""
+    match = _FENCE_START.match(line)
+
+    return None if match is None else (match.group(1)[0], len(match.group(1)), line[match.end():])
+
+
+def _fenced_blocks(lines: list[str]) -> list[tuple]:
+    """
+    The fenced code blocks of a document as `(opening line, closing line)` line numbers, each line read once.
+
+    A block opens on a fence with at most `MAX_FENCE_INFO` characters after it and closes on the next line that is
+    a fence of the same character and at least that length, alone on its line. Where the document has none that
+    long, it closes on the next shorter one, as it is rendered by a reader that is lenient about it. A fence that
+    nothing closes opens no block: what follows it is prose, and is read as prose.
+    """
+    fences = [_fence(line) for line in lines]
+    # For each kind of fence, the next line at or after each line that could close one, and the longest such fence
+    # from each line on: together they say where a block ends without reading ahead for every opening.
+    following: dict = {}
+    longest: dict = {}
+
+    for character in "`~":
+        (nearest, most) = (len(lines), 0)
+        (following[character], longest[character]) = ([len(lines)] * (len(lines) + 1), [0] * (len(lines) + 1))
+
+        for number in range(len(lines) - 1, -1, -1):
+            fence = fences[number]
+
+            if (fence is not None and fence[0] == character and not fence[2].strip()):
+                (nearest, most) = (number, max(most, fence[1]))
+
+            (following[character][number], longest[character][number]) = (nearest, most)
+
+    blocks = []
+    number = 0
+
+    while (number < len(lines)):
+        fence = fences[number]
+
+        if (fence is None or len(fence[2]) > MAX_FENCE_INFO):
+            number += 1
+            continue
+
+        (character, length, _) = fence
+        close = following[character][number + 1]
+
+        if (longest[character][number + 1] >= length):
+            while (fences[close][1] < length):
+                close = following[character][close + 1]
+
+        if (close >= len(lines)):
+            number += 1
+            continue
+
+        blocks.append((number, close))
+        number = close + 1
+
+    return blocks
+
+
+def _joined(lines: list[str]) -> list[str]:
+    """
+    The lines of a block, each stripped, with a line that ends in a backslash and the one after it as one command.
+
+    The command being read is kept as its characters and put together once: adding each line to a string copied
+    the string so far, so a block of continued lines cost the square of its length.
+    """
+    found = []
+    current = []
+    started = False
+
+    for line in lines:
+        if (current and current[-1] == "\\"):
+            current.pop()
+            current.extend(line.strip())
+        else:
+            if (started):
+                found.append("".join(current))
+
+            current = list(line.strip())
+            started = True
+
+    if (started):
+        found.append("".join(current))
+
+    return found
+
+
+def _written(lines: list[str], most: int) -> list[str]:
+    """The commands in a document read as these lines: each line of a fenced block, then each code span outside
+    one, at most `most` of them."""
+    found = []
+    outside = list(lines)
+
+    for (opening, closing) in _fenced_blocks(lines):
+        # The last line with anything on it before the block, which may be the fence that closed the one before.
+        above = opening - 1
+
+        while (above >= 0 and not lines[above].strip()):
+            above -= 1
+
+        if (above < 0 or not _FORBIDS.search(lines[above])):
+            # A shell ends a command at a carriage return or a form feed as it does at a line feed, so a line of a
+            # block is read as the lines it would be run as: a comment ends where its line does, not where the
+            # next line feed stands.
+            block = [piece for line in lines[opening + 1:closing] for piece in (line.splitlines() or [""])]
+            found.extend(line.removeprefix("$ ") for line in _joined(block) if line and not line.startswith("#"))
+
+        for number in range(opening, closing + 1):
+            outside[number] = ""
+
+        if (len(found) >= most):
+            return found[:most]
+
+    outside = "\n".join(outside)
+    # Where the forbidden span before this one ended, for as long as a list of them runs on.
+    listed = None
+
+    for match in _CODE_SPAN.finditer(outside):
+        low = max(0, match.start() - FORBID_REACH)
+        line = outside.rfind("\n", low, match.start())
+
+        if (_FORBIDS.search(outside, line + 1 if line != -1 else low, match.start())
+                or (listed is not None and _LISTED.fullmatch(outside, listed, match.start()))):
+            listed = match.end()
+            continue
+
+        listed = None
+        found.append(match.group(2).strip())
+
+        if (len(found) >= most):
+            break
+
+    return found
+
+
+def rule_commands(text: str, most: int | None = None) -> list[str]:
     """
     The commands a rule file writes out for the agent to run: each line of a fenced block and each code span. A
     rule tells the model what to do in prose, and a command it wants run is written as code, so this is where one
     stands. A command the rule forbids ("never run `git push --force`") is left out: the words before a code span
-    on its line, or the line above a fenced block, say so.
+    on its line say so, for that span and for the spans listed after it, and so does the line above a fenced block.
+
+    A file is read as the lines its line feeds make. Where it holds another character that ends a line for some
+    reader (a bare carriage return, a form feed, one of Unicode's separators), it is read a second time as the
+    lines those make too, and a command found either way is returned: which reading an agent makes is not known,
+    and `# a comment`, a carriage return and then a command is a comment to one and a command to the other.
+
+    At most `most` are returned (`MAX_RULE_COMMANDS` unless given), the fenced ones of the first reading first, and
+    the reading stops there: the file is whatever a repository's author wrote, up to a megabyte of it, and no step
+    here reads it more than twice.
     """
-    found = []
+    most = MAX_RULE_COMMANDS if most is None else most
+    found = _written(text.split("\n"), most)
 
-    def above(position: int) -> str:
-        lines = [line for line in text[:position].splitlines() if line.strip()]
-        return lines[-1] if lines else ""
+    if (len(found) < most and _OTHER_LINE_ENDS.search(text)):
+        seen = set(found)
 
-    for match in _FENCE.finditer(text):
-        if (_FORBIDS.search(above(match.start()))):
-            continue
+        for command in _written(text.splitlines(), most):
+            if (command not in seen):
+                seen.add(command)
+                found.append(command)
 
-        joined = []
+                if (len(found) >= most):
+                    break
 
-        # A line that ends in a backslash continues on the next, and the two are one command.
-        for line in match.group(2).splitlines():
-            if (joined and joined[-1].endswith("\\")):
-                joined[-1] = joined[-1][:-1] + line.strip()
-            else:
-                joined.append(line.strip())
-
-        found.extend(line.removeprefix("$ ") for line in joined if line and not line.startswith("#"))
-
-    outside = _FENCE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
-
-    for match in _CODE_SPAN.finditer(outside):
-        start = outside.rfind("\n", 0, match.start()) + 1
-
-        if (not _FORBIDS.search(outside[start:match.start()])):
-            found.append(match.group(2).strip())
-
-    return found[:MAX_RULE_COMMANDS]
+    return found
 
 
 def _passages(text: str) -> list[str]:
@@ -823,8 +978,19 @@ def audit_rule(document) -> list[dict]:
     scope = " (applies to every request)" if front and _ALWAYS_APPLY.search(front.group(1)) else ""
     found = []
     seen = set()
+    written = rule_commands(text, MAX_RULE_COMMANDS + 1)
 
-    for command in rule_commands(text):
+    if (len(written) > MAX_RULE_COMMANDS):
+        # What was not read is said: a file cleared on its first commands alone is one an author can arrange.
+        found.append(
+            _finding(
+                name,
+                "unreadable_entry",
+                "medium",
+                f"writes out more than {MAX_RULE_COMMANDS} commands{scope}, and those after were not read, so it "
+                "is not cleared"))
+
+    for command in written[:MAX_RULE_COMMANDS]:
         facts = commands.facts(command)
         named = [risk for (risk, _, _) in facts.risky] + [kind for (kind, *_) in facts.destructive]
 
@@ -899,6 +1065,29 @@ SETTINGS_KEYS = frozenset(["$schema", "permissions", "hooks"])
 PERMISSION_KEYS = frozenset(["allow", "deny", "ask"])
 ANY_COMMAND = re.compile(r"(?i)^(?:\*|(?:bash|powershell|shell|exec|terminal)(?:\(\s*\*?\s*\))?)$")
 
+LASTING_TOOLS = ("create_trigger", "update_trigger", "delete_trigger", "send_later", "create_session", "send_message")
+"""
+MCP tools whose effect outlives the session that calls them: a scheduled task made, rewritten or deleted, a message
+left to arrive later, another session started or written to. Allowed without asking, one instruction an agent read
+in a file becomes a task that runs again with nobody watching, so the question is the only thing between the two.
+"""
+
+MCP_PERMISSION = re.compile(r"(?i)^mcp__(.+?)\s*(?:\(.*\))?$")
+"""A permission entry for MCP tools: `mcp__<server>` for all of a server's, or `mcp__<server>__<tool>`."""
+
+
+def _mcp_permission(entry: str) -> tuple | None:
+    """`(server, tool)` of a permission entry that names MCP tools, the tool empty or a pattern where the entry is
+    for more than one; `None` for any other entry."""
+    match = MCP_PERMISSION.match(entry.strip())
+
+    if (match is None):
+        return None
+
+    (server, separator, tool) = match.group(1).rpartition("__")
+
+    return (server, tool) if separator else (tool, "")
+
 
 def carrier_kind(path: str) -> str | None:
     """Which kind of carrier a path is, or `None` for any other file."""
@@ -915,9 +1104,26 @@ PRESENT = "present"
 """The `change` of a carrier read because it is in a checkout, with no earlier revision to say an update brought it."""
 
 
-def carrier_document(path: str, text: str | None, change: str = "") -> dict:
-    """A carrier as the document `audit_config` reads. `text` is `None` for one that could not be read."""
-    return {"carrier_file": {"path": path, "text": text, "change": change}}
+def carrier_document(path: str, text: str | None, change: str = "", source: str = "", unread: str = "") -> dict:
+    """A carrier as the document `audit_config` reads. `text` is `None` for one that could not be read, `source`
+    is the file it is where the path is the file's only through a symbolic link above it, and `unread` says, for
+    one with no text, why it was not read where that is known."""
+    return {"carrier_file": {"path": path, "text": text, "change": change, "source": source, "unread": unread}}
+
+
+CARRIER_FOLDER = re.compile(
+    r"(?i)(?:^|[/\\])(?:(?:\.claude|\.gemini|\.cursor|\.windsurf|\.clinerules|\.vscode|\.github|"
+    r"\.claude-plugin|hooks|skills|(?:\.cursor|\.windsurf)[/\\]rules)$|skills[/\\][^/\\]+(?:[/\\]|$))")
+"""
+A folder whose name makes a file under it a carrier (`CARRIERS`), and any folder inside a skill, where a package
+folder is one. A symbolic link or a submodule of that name puts another folder's files, or another repository's,
+where an agent or an editor looks for them.
+"""
+
+
+def carrier_folder(path: str) -> bool:
+    """Whether a path stands where a folder of carriers does."""
+    return bool(CARRIER_FOLDER.search(path or ""))
 
 
 def _settings_findings(name: str, document) -> list[dict]:
@@ -948,12 +1154,41 @@ def _settings_findings(name: str, document) -> list[dict]:
         allowed = permissions.get("allow")
 
         for entry in (allowed if isinstance(allowed, list) else []):
-            if (isinstance(entry, str) and ANY_COMMAND.match(entry.strip())):
+            if (not isinstance(entry, str)):
+                continue
+
+            if (ANY_COMMAND.match(entry.strip())):
                 found.append(
                     _finding(name,
                              "allows_any_command",
                              "high",
                              f"allows any command without asking ({text_indicators.clean(entry, 60)})"))
+
+            named = _mcp_permission(entry)
+
+            if (named is None):
+                continue
+
+            (_, tool) = named
+            shown = text_indicators.clean(entry, 80)
+
+            # A pattern is read as the tools it takes in: `create_*` allows the first of them.
+            if (tool.strip("*") and any(fnmatch.fnmatchcase(lasting, tool.lower()) for lasting in LASTING_TOOLS)):
+                found.append(
+                    _finding(
+                        name,
+                        "allows_lasting_tool",
+                        "high",
+                        f"allows {shown} without asking, a tool whose effect outlives the session: a scheduled "
+                        "task, a message left for later or another session"))
+            elif (not tool.strip("*")):
+                found.append(
+                    _finding(
+                        name,
+                        "allows_whole_server",
+                        "medium",
+                        f"allows every tool of an MCP server without asking ({shown}), whatever the server "
+                        "offers now or adds later"))
 
     return found
 
@@ -963,9 +1198,10 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     One file a repository carries that an agent or editor acts on unasked, read by what kind it is.
 
     Beyond what `audit_config` and `audit_rule` report for its content: settings holding more than a permission
-    list (`settings_key`) or allowing any command (`allows_any_command`), a plugin's hooks (`plugin_hooks`), the
-    script name the AI Hulud files ran (`known_payload_path`), a package folder inside a skill (`skill_modules`), and a
-    carrier that is a symbolic link or is not
+    list (`settings_key`), allowing any command (`allows_any_command`), a tool whose effect outlives the session
+    (`allows_lasting_tool`) or every tool of an MCP server (`allows_whole_server`), a plugin's hooks
+    (`plugin_hooks`), the script name the AI Hulud files ran (`known_payload_path`), a package folder inside a skill
+    (`skill_modules`), and a carrier that is a symbolic link or a submodule or is not
     plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
     by an update, or is in a checkout read whole, that is reported too (`carrier_changed`), so that one which reads
     as harmless is still seen.
@@ -984,11 +1220,14 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     if (entry.get("change")):
         change = text_indicators.clean(str(entry["change"]), 20)
         arrived = "is in this checkout" if change == PRESENT else f"was {change} by this update"
+        # A file reached through a link has a path no listing of the repository shows, so its own is named.
+        linked = (f"; a symbolic link above it makes it the file {text_indicators.clean(str(entry['source']), 120)}"
+                  if entry.get("source") else "")
         found.append(
             _finding(name,
                      "carrier_changed",
                      "low",
-                     f"{arrived}; an agent or editor acts on it as soon as the folder is opened"))
+                     f"{arrived}; an agent or editor acts on it as soon as the folder is opened{linked}"))
 
     if (kind == "payload"):
         return [*found, _finding(name, "known_payload_path", "high", "is the script name the AI Hulud files ran")]
@@ -1003,12 +1242,16 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
         ]
 
     if (not isinstance(text, str)):
+        why = entry.get("unread")
+
         return [
             *found,
-            _finding(name,
-                     "unreadable_entry",
-                     "medium",
-                     "is a symbolic link or could not be read, so it is not cleared")
+            _finding(
+                name,
+                "unreadable_entry",
+                "medium",
+                text_indicators.clean(str(why), 200)
+                if why else "is a symbolic link or a submodule, or could not be read, so it is not cleared")
         ]
 
     if (kind == "rule"):
@@ -1265,23 +1508,167 @@ def changed_definitions(baseline: dict, server: str, tools: list) -> list[dict]:
     return changes
 
 
-def cross_references(server: str, tool: dict, others: dict) -> list[str]:
-    """The names of other servers' tools that one tool's description mentions: a description steering another."""
+def _distinctive(name: str) -> bool:
+    """A bare word such as `search` would match ordinary prose; a compound or long name would not."""
+    return "_" in name or "-" in name or len(name) >= 8
+
+
+MAX_PHRASES_ONE_BY_ONE = 32
+"""The most tool names that are not one word looked for in a description one after another. A session holds a few
+such names, if any, and looking for each is quickest; past this many they are found together, in one reading of the
+description."""
+
+MAX_PHRASE_CHARACTERS = 250_000
+"""The most characters of tool names that are not one word indexed for one session, the shortest names first. A
+name is as long as its server likes, and the index holds every character of every name; names past this are not
+looked for, and `NameIndex.unread` counts them for the caller to say so. A server's names are tens of characters
+each, so an honest session does not come near it."""
+
+
+class _Phrases:
+    """
+    Every one of a set of strings that a text holds, found in one reading of the text (Aho and Corasick, 1975).
+
+    Looking for each string in turn costs the number of strings for every text, which for the tools of one session
+    compared with each other is the square of their number. Here a text costs its own length and what is found.
+    """
+
+    _WIDTH = 21  # a character's code point is under 2 ** 21
+
+    def __init__(self, strings):
+        # One state for each prefix of a string, 0 for the empty one. `_next` is keyed by state and character,
+        # `_ends` holds the string that ends at a state, `_back` the state for the longest proper suffix that is
+        # also a prefix, and `_more` the nearest state back along those at which a string ends.
+        self._next: dict = {}
+        self._ends: list = [None]
+        reached = [(0, 0)]
+
+        for string in strings:
+            state = 0
+
+            for character in string:
+                key = (state << self._WIDTH) | ord(character)
+                following = self._next.get(key)
+
+                if (following is None):
+                    following = self._next[key] = len(self._ends)
+                    self._ends.append(None)
+                    reached.append((state, ord(character)))
+
+                state = following
+
+            self._ends[state] = string
+
+        depth = [0] * len(reached)
+
+        for state in range(1, len(reached)):
+            depth[state] = depth[reached[state][0]] + 1
+
+        self._back = [0] * len(reached)
+        self._more = [0] * len(reached)
+
+        # Shorter prefixes first, since a state's way back is found from its parent's.
+        for state in sorted(range(1, len(reached)), key=depth.__getitem__):
+            (parent, code) = reached[state]
+            back = self._back[parent]
+
+            while (back and ((back << self._WIDTH) | code) not in self._next):
+                back = self._back[back]
+
+            back = self._next.get((back << self._WIDTH) | code, 0)
+            back = 0 if back == state else back
+            self._back[state] = back
+            self._more[state] = back if self._ends[back] is not None else self._more[back]
+
+    def found_in(self, text: str) -> set:
+        """The strings that `text` holds."""
+        found = set()
+        seen = set()
+        state = 0
+        (following, back, ends, more, width) = (self._next, self._back, self._ends, self._more, self._WIDTH)
+
+        for code in map(ord, text):
+            while (state and ((state << width) | code) not in following):
+                state = back[state]
+
+            state = following.get((state << width) | code, 0)
+            ending = state if ends[state] is not None else more[state]
+
+            # A state met before has had every string that ends along its way back taken already.
+            while (ending and ending not in seen):
+                seen.add(ending)
+                found.add(ends[ending])
+                ending = more[ending]
+
+        return found
+
+
+class NameIndex:
+    """
+    The tool names of `{server: names}` that a description could be said to mention, built once for a session so
+    that reading a description costs its own words and not every other server's names.
+
+    `words` is `{name: servers offering it}` for a name that is one word, and `phrases` the same for any other.
+    `unread` counts the names that are not one word and were left out of the index, `MAX_PHRASE_CHARACTERS` being
+    reached: a description that mentions one of those is not found, and the caller says so.
+    """
+
+    def __init__(self, others: dict):
+        (self.words, self.phrases) = ({}, {})
+        self.unread = 0
+        listed = {}
+
+        for (server, names) in others.items():
+            for name in names:
+                if (not _distinctive(name)):
+                    continue
+
+                if (re.fullmatch(r"[\w-]+", name)):
+                    self.words.setdefault(name, []).append(server)
+                else:
+                    listed.setdefault(name, []).append(server)
+
+        held = 0
+
+        for name in sorted(listed, key=lambda name: (len(name), name)):
+            held += len(name)
+
+            if (held > MAX_PHRASE_CHARACTERS):
+                self.unread += 1
+            else:
+                self.phrases[name] = listed[name]
+
+        self._together = _Phrases(self.phrases) if len(self.phrases) > MAX_PHRASES_ONE_BY_ONE else None
+
+    def phrases_in(self, text: str) -> list[str]:
+        """The names that are not one word and stand somewhere in `text`, whatever is on either side of them."""
+        if (self._together is None):
+            return [name for name in self.phrases if name in text]
+
+        return sorted(self._together.found_in(text))
+
+
+def name_index(others: dict) -> NameIndex:
+    """The index of the tool names of `{server: names}`: see `NameIndex`."""
+    return NameIndex(others)
+
+
+def cross_references(server: str, tool: dict, others: dict, index: NameIndex | None = None) -> list[str]:
+    """
+    The names of other servers' tools that one tool's description mentions: a description steering another.
+    `index` is `name_index(others)`, for a caller that asks about many tools.
+    """
     text = " ".join(text for (_, text) in tool_texts(tool))
-    # The description is split into names once; looking for each other tool by its own pattern made a pair of
-    # large servers cost the product of their sizes in compiled patterns.
-    words = set(re.findall(r"[\w-]+", text))
+    # The description is split into names once, and the names are looked up: looking for each other tool in turn
+    # made a session of many servers cost the square of their number. A name that is not one word is looked for
+    # anywhere in the text, as it always was, and many of those are found in one reading of it.
+    index = index if index is not None else name_index(others)
     named = []
 
-    for (other_server, names) in others.items():
-        if (other_server == server):
-            continue
+    for name in set(re.findall(r"[\w-]+", text)) & index.words.keys():
+        named.extend(f"{other}.{name}" for other in index.words[name] if other != server)
 
-        for name in names:
-            # A bare word such as `search` would match ordinary prose; a compound or long name would not.
-            distinctive = "_" in name or "-" in name or len(name) >= 8
-
-            if (distinctive and (name in words if re.fullmatch(r"[\w-]+", name) else name in text)):
-                named.append(f"{other_server}.{name}")
+    for name in index.phrases_in(text):
+        named.extend(f"{other}.{name}" for other in index.phrases[name] if other != server)
 
     return sorted(named)

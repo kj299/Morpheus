@@ -21,8 +21,9 @@ the samples.
 the feeds write them -- IPFIX in a packet capture, Entra ID sign-in records, Zeek `ssl.log`/`x509.log`, `http.log` and
 `dns.log`, unified audit log records, Sysmon events, Telegraf's SNMP metrics and MAC notification traps, ARP and TCP
 captures, FreeRADIUS detail files, a Kea lease log, osquery results, Zeek `conn.log`, a Workday report, Entra ID's
-audit log, ServiceNow's CMDB history and NetBox's changelog -- carrying only what each format carries. Reading them back through
-`FlowRecordNormalizeStage` and the `collector_schemas` schemas has to give the samples column for column, except
+audit log, ServiceNow's CMDB history and NetBox's changelog -- carrying only what each format carries. Reading them
+back through `FlowRecordNormalizeStage` and the `collector_schemas` schemas has to give the samples column for
+column, except
 what a format cannot carry, which is named here and has to be null rather than invented.
 """
 
@@ -616,6 +617,21 @@ def test_only_a_client_syn_with_options_is_fingerprinted(tmp_path):
             "tcp_window_initial": None
         },
     ]
+
+
+def test_a_tcp_frame_cut_short_of_its_header_is_skipped(tmp_path):
+    """REGRESSION: a frame was kept when it held 8 bytes past the IP header, which is a UDP header, and a TCP
+    frame's flags were then read at byte 13: a capture that cut one TCP frame short ended the read of all of it."""
+    ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40, 0, 0, 64, 6, 0, bytes([10, 0, 0, 1]), bytes([10, 0, 0, 2]))
+    tcp = struct.pack("!HHIIBBHHH", 1000, 443, 0, 0, 5 << 4, 0x02, 512, 0, 0)
+    whole = bytes(12) + b"\x08\x00" + ip + tcp
+    # Cut after 10 bytes of the TCP header; and the whole frame claiming an IP header of no length.
+    ipfix.write_frames(str(tmp_path / "p.pcap"), [(1000, whole[:14 + 20 + 10]),
+                                                  (2000, bytes([*whole[:14], 0x40, *whole[15:]])), (3000, whole)])
+
+    rows = collector_schemas.read_packets(str(tmp_path / "p.pcap"))
+
+    assert list(rows["received_ns"]) == [3000] and list(rows["flags"]) == [2]
 
 
 def test_a_kea_release_is_read_and_its_other_lines_are_not(tmp_path):

@@ -96,9 +96,15 @@ def _is_manifest(document) -> bool:
                                            or isinstance(document.get("instructions"), str))
 
 
+NOT_A_FILE = "not a file (a pipe, a socket or a device), so it was not opened"
+"""Why a name found under a directory was left out: see `expand`."""
+
+
 class _Lines:
     """Reads the lines that are neither agent events nor MCP messages, for one file, and counts what they hold that no
-    hunt reads."""
+    hunt reads, by kind. Every kind is counted, whenever it is first met, so that whoever reports the counts can
+    name the most common: an export names the kind of each row in words of its own, and the commonest kind of a
+    file may be the last one in it. `transcripts.count_kind` bounds how many kinds that is."""
 
     def __init__(self, unread: collections.Counter):
         self.transcript = transcripts.Reader()
@@ -116,7 +122,7 @@ class _Lines:
         event = endpoint.convert(record, ref) if isinstance(record, dict) else None
 
         if (isinstance(event, str)):
-            self._unread[event[:80]] += 1
+            transcripts.count_kind(self._unread, event[:80])
 
             return []
 
@@ -124,7 +130,9 @@ class _Lines:
 
     def finish(self, found: list) -> None:
         self.transcript.finish(found)
-        self._unread.update(self.transcript.unread)
+
+        for (kind, count) in self.transcript.unread.items():
+            transcripts.count_kind(self._unread, kind, count)
 
 
 def _csv_rows(path: str):
@@ -157,11 +165,15 @@ def _is_endpoint_csv(path: str) -> bool:
     return endpoint.recognize(dict.fromkeys(map(endpoint.column, names), "")) is not None
 
 
-def expand(paths: list[str]) -> list[str]:
+def expand(paths: list[str], irregular: list | None = None) -> list[str]:
     """
     The files named, with each directory replaced by the readable files under it, in a stable order and each once. A
     skill's `node_modules` is kept as a folder, whether a directory above it was named or, as the MCP server does
     once it has resolved one, the folder itself.
+
+    Under a directory, a name that is there and is not a file (a pipe, a socket, a device) is left out and added to
+    `irregular`: opening a pipe nobody writes to waits for ever, and whoever filled the directory chose the name. A
+    path the caller named is kept whatever it is, so a hunt can still be given a pipe on purpose.
     """
     found = []
 
@@ -188,7 +200,14 @@ def expand(paths: list[str]) -> list[str]:
                         (*LINE_SUFFIXES, ".json")) or mcp_audit.is_rule_file(os.path.join(root, name)) or
                         (name.lower().endswith(".csv") and
                          (os.path.islink(os.path.join(root, name)) or _is_endpoint_csv(os.path.join(root, name))))):
-                        found.append(os.path.join(root, name))
+                        file = os.path.join(root, name)
+
+                        # A link that leads nowhere is still handed on: it is refused, by name, where it is opened.
+                        if (os.path.exists(file) and not os.path.isfile(file)):
+                            if (irregular is not None):
+                                irregular.append(file)
+                        else:
+                            found.append(file)
 
                 if (len(found) > MAX_FILES):
                     raise InputError(f"{path} holds more than {MAX_FILES} files; name a narrower directory")
@@ -198,11 +217,16 @@ def expand(paths: list[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def load(paths: list[str], strict: bool = False, unread: collections.Counter | None = None) -> tuple:
+def load(paths: list[str],
+         strict: bool = False,
+         unread: collections.Counter | None = None,
+         left_out: list | None = None) -> tuple:
     """
     `(events, configs, skipped)`: the ordered events of every events file and manifest, each configuration as
     `(name, document)`, and `(ref, reason)` for every line or file that could not be read. `unread` receives how many
-    lines and rows of each kind were read and hold nothing a hunt uses, or belong to no agent.
+    lines and rows of each kind were read and hold nothing a hunt uses, or belong to no agent. `left_out` is
+    `(ref, reason)` for what a caller that expanded the directories itself left out of `paths`, which is skipped
+    here as what this finds under a directory and does not open is.
 
     Raises
     ------
@@ -213,13 +237,20 @@ def load(paths: list[str], strict: bool = False, unread: collections.Counter | N
     configs = []
     skipped = []
     unread = collections.Counter() if unread is None else unread
-    files = expand(paths)
+    irregular = []
+    files = expand(paths, irregular)
 
     def refuse(ref: str, reason: str):
         if (strict):
             raise InputError(f"{ref}: {reason}")
 
         skipped.append((ref, reason))
+
+    for path in irregular:
+        refuse(os.path.basename(path), NOT_A_FILE)
+
+    for (ref, reason) in left_out or ():
+        refuse(str(ref), str(reason))
 
     def read_rows(name: str, rows):
         lines = _Lines(unread)

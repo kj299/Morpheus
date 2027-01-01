@@ -399,7 +399,7 @@ def test_the_kinds_of_unread_line_are_bounded_and_cleaned(tmp_path):
     result = service.run([_write(tmp_path / "a.jsonl", [_claude("user", "Hello."), *lines])])
     counts = result["coverage"]["not_hunted"]
 
-    assert sum(counts.values()) == 500 and len(counts) == transcripts.MAX_KINDS + 1
+    assert sum(counts.values()) == 500 and len(counts) == service.MAX_KINDS_NAMED + 1
     assert not any("\x1b" in kind for kind in counts)
 
 

@@ -80,7 +80,13 @@ the header has to set its own, one per agent conversation, or every client in on
   connection's own row names only its parent and grandparent. The session is the outermost agent's process. An
   agent the hunts do not know by its program name is left out with everything it did.
 - **What was read and not used is counted** by kind in `coverage.not_hunted`: a model's reasoning, bookkeeping lines,
-  and endpoint events that belong to no agent. A kind added by a later version of a product shows up there.
+  and endpoint events that belong to no agent. A kind added by a later version of a product shows up there. The
+  forty most common kinds are named and the rest are counted together under `other kinds`: a kind is named in the
+  telemetry's own words, and a file can hold any number. Every kind is counted before the forty are chosen, so the
+  commonest is named whenever it was first met, up to ten thousand kinds in one run, which no honest file reaches.
+  A line or row of a kind first met after that is counted under
+  `lines and rows of more kinds than are counted one by one`, which is always shown where it holds anything: with
+  it, the kinds named are the commonest of those counted and not of all there were.
 - Defender does not record file reads, so a credential read shows only in a command line.
 - A Claude Code tool result too long for the log is cut short there, as the model saw it.
 

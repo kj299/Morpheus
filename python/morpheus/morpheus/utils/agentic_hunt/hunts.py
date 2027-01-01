@@ -233,6 +233,11 @@ CAPABILITY_WORDS = {
     FETCH: {"fetch", "http", "request", "browse", "navigate", "goto", "download", "crawl", "scrape", "curl"},
 }
 
+MAX_SERVERS_COMPARED = 500
+MAX_TOOLS_COMPARED = 20_000
+"""The most servers, and tools of them, whose descriptions AAH-006 compares with each other in one session. An
+organization's agents see tens of servers; a file written to stall the hunt names as many as fit in it."""
+
 
 @dataclasses.dataclass
 class HuntContext:
@@ -248,6 +253,8 @@ class HuntContext:
     distinct_files: int = 50
     untimed_gap: int = 200
     """How many events apart two events may be and still be one sequence, when either has no time to go by."""
+    limits: list = dataclasses.field(default_factory=list)
+    """What a hunt left out to stay bounded, in words, added to as the hunts run. The caller owns saying so."""
 
 
 def _clean(value, limit: int = 400, depth: int = 0):
@@ -1428,7 +1435,6 @@ def hunt_shadowed_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
     servers, not once per session, and at high only when the shadowing definition also carries an indicator: two
     servers both offering `search` is common and innocent.
     """
-    del ctx
     found = []
     seen = set()
 
@@ -1473,11 +1479,37 @@ def hunt_shadowed_tools(events: list[dict], ctx: HuntContext) -> list[Finding]:
                                 "tool": name, "servers": sorted(servers), "marked": marked
                             }))
 
-        names = {server: set(tools) for (server, tools) in offered.items()}
+        # What one description says of another server's tool is compared for a bounded number of servers and of
+        # tools: telemetry an attacker wrote can name any number of either, and the hunt must still finish. What
+        # was left out is said, since a comparison not made is a blind spot.
+        compared = dict(itertools.islice(offered.items(), MAX_SERVERS_COMPARED))
+        names = {}
+        kept = 0
 
-        for (server, tools) in sorted(offered.items()):
+        for (server, tools) in compared.items():
+            names[server] = set(itertools.islice(tools, max(0, MAX_TOOLS_COMPARED - kept)))
+            kept += len(names[server])
+
+        total = sum(len(tools) for tools in offered.values())
+
+        if (len(compared) < len(offered) or kept < total):
+            ctx.limits.append(f"AAH-006: session {session} offers {total} tools from {len(offered)} servers; the "
+                              f"descriptions of {kept} tools from {len(compared)} servers were compared with each "
+                              "other")
+
+        index = mcp_audit.name_index(names)
+
+        if (index.unread):
+            ctx.limits.append(f"AAH-006: session {session}: {index.unread} tool names that are not one word were not "
+                              "looked for in the other servers' descriptions; such names are indexed up to "
+                              f"{mcp_audit.MAX_PHRASE_CHARACTERS} characters in all, the shortest first")
+
+        for (server, tools) in sorted(compared.items()):
             for (name, tool) in sorted(tools.items()):
-                mentioned = mcp_audit.cross_references(server, tool, names)
+                if (name not in names[server]):
+                    continue
+
+                mentioned = mcp_audit.cross_references(server, tool, names, index)
                 key = ("mention", server, name, tuple(mentioned))
 
                 if (not mentioned or key in seen):

@@ -99,8 +99,11 @@ if ! CHECK="$(timeout 120 docker exec -u splunk "${CONTAINER}" /opt/splunk/bin/s
     exit 1
 fi
 
+# The password goes to the runner by name, taken from this script's environment: written out as
+# `-e SPLUNK_PASSWORD=value` it is in the process list of this machine for the whole run.
+export SPLUNK_PASSWORD
 set +e
-timeout 7200 docker exec -u splunk -e SPLUNK_PASSWORD="${SPLUNK_PASSWORD}" "${CONTAINER}" \
+timeout 7200 docker exec -u splunk -e SPLUNK_PASSWORD "${CONTAINER}" \
     /opt/splunk/bin/splunk cmd python3 /splunk_lineage_app/validate/run_search_head.py </dev/null
 STATUS=$?
 set -e

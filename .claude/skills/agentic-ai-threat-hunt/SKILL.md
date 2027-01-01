@@ -33,7 +33,8 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
   agent configuration unless they ask you to.
 - A hunt that finds nothing over data that lacks the event types it needs has tested nothing. Say which hunts could
   not run, every time. The same goes for what was not read: `coverage.skipped` (lines and files that could not be
-  read), `coverage.not_hunted` (what was read and gave the hunts nothing), `coverage.failed_hunts` (hunts that did
+  read), `coverage.not_hunted` (what was read and gave the hunts nothing), `coverage.limits` (what a hunt compared
+  less of than the data holds), `coverage.failed_hunts` (hunts that did
   not complete) and `truncated` (findings left out of a result)
   each belong in the report whenever they are not zero, empty or false.
 

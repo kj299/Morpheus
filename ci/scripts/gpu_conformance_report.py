@@ -39,6 +39,7 @@ is what said so out loud.
 
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -253,8 +254,22 @@ def is_clean(section: dict) -> bool:
             and section.get("died_in") is None and section.get("unaccounted", 0) == 0)
 
 
+WORK_VARIABLE = "GPU_CONFORMANCE_WORK"
+"""The environment variable naming the directory `gpu_conformance.sh` wrote this run's logs to."""
+
+
+def work_file(name: str) -> str:
+    """
+    Where one of a run's files is: in the directory `gpu_conformance.sh` made for the run and exported as
+    `GPU_CONFORMANCE_WORK`. The runner wrote them to `/tmp` under fixed names once, where any user of the machine
+    could put a file of the same name first and have it read as the run's own. `/tmp` is still where a report run
+    by hand, with the variable unset, looks.
+    """
+    return os.path.join(os.environ.get(WORK_VARIABLE) or "/tmp", name)
+
+
 CPP_SKIPPED = "skipped"
-CPP_LOG = "/tmp/gpu_conformance_cpp.log"
+CPP_LOG = "gpu_conformance_cpp.log"
 
 
 def cpp_tier(source: str) -> dict:
@@ -271,7 +286,7 @@ def cpp_tier(source: str) -> dict:
         with open(source, encoding="utf-8") as handle:
             return json.load(handle)
     except (OSError, ValueError):
-        return {"note": f"no result at {source}: the build failed before the tests ran; see {CPP_LOG}"}
+        return {"note": f"no result at {source}: the build failed before the tests ran; see {work_file(CPP_LOG)}"}
 
 
 def cpp_is_clean(section: dict) -> bool:
@@ -309,14 +324,14 @@ def main() -> int:
      wider_status,
      cpp_result) = sys.argv[1:10]
 
-    marked = tier("/tmp/gpu_conformance_marked.log",
+    marked = tier(work_file("gpu_conformance_marked.log"),
                   int(marked_status),
                   int(marked_selected),
-                  "/tmp/gpu_conformance_marked_collected.txt")
-    unmarked = tier("/tmp/gpu_conformance_unmarked.log",
+                  work_file("gpu_conformance_marked_collected.txt"))
+    unmarked = tier(work_file("gpu_conformance_unmarked.log"),
                     int(unmarked_status),
                     int(unmarked_selected),
-                    "/tmp/gpu_conformance_unmarked_collected.txt")
+                    work_file("gpu_conformance_unmarked_collected.txt"))
 
     cpp = cpp_tier(cpp_result)
 
@@ -338,9 +353,10 @@ def main() -> int:
             cpp,
         # Context, not verdict. Upstream stages reading upstream fixtures; a failure here is a report to make
         # upstream, not a reason to hold this fork.
-        "wider_upstream_suite": (tier("/tmp/gpu_conformance_wider.log", int(wider_status)) if run_wider == "1" else {
-            "skipped": "test fixtures are unfetched Git LFS pointers"
-        }),
+        "wider_upstream_suite":
+            (tier(work_file("gpu_conformance_wider.log"), int(wider_status)) if run_wider == "1" else {
+                "skipped": "test fixtures are unfetched Git LFS pointers"
+            }),
     }
 
     with open(path, "w", encoding="utf-8") as handle:
