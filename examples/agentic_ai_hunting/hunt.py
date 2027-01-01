@@ -123,6 +123,9 @@ def warn_skipped(coverage: dict) -> None:
         print(f"hunt.py: hunt(s) did NOT complete and report nothing: {', '.join(coverage['failed_hunts'])}",
               file=sys.stderr)
 
+    if (coverage.get("limits")):
+        print(f"hunt.py: a hunt compared LESS than the data holds: {'; '.join(coverage['limits'])}", file=sys.stderr)
+
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -167,7 +170,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "audit-pull",
         help="audit the hooks, folder-open tasks, rule files and MCP registrations a pull, merge or rebase "
         "brought into a checkout, before the folder is opened with an agent; after a git checkout, name the "
-        "revision you left with --from, or use --all")
+        "revision you left with --from, or use --all. One run reads 2 MiB of these files, the smallest first, "
+        "and reports the rest as not read")
     pull.add_argument("--repo", default=".", help="the checkout (default: the current directory)")
     since = pull.add_mutually_exclusive_group()
     since.add_argument(
@@ -184,8 +188,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     pull.add_argument("--table", action="store_true")
     pull.add_argument("--install-hooks",
                       action="store_true",
-                      help="write post-merge, post-checkout and post-rewrite hooks into the checkout that run this "
-                      "audit after every update, and exit")
+                      help="write post-merge, post-checkout, post-rewrite and post-commit hooks into the checkout "
+                      "that run this audit after each pull, merge, rebase and checkout, and exit. The post-commit "
+                      "hook acts only on a merge commit, which is how a merge that stopped on a conflict is "
+                      "finished. Git runs none of them after a reset, a cherry-pick, a revert or `git am`: run the "
+                      "audit by hand after those")
 
     suppress = commands.add_parser(
         "suppress",
@@ -217,9 +224,30 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 HOOK_MARK = "# agentic-hunt audit-pull"
-HOOKS = {"post-merge": "ORIG_HEAD HEAD", "post-rewrite": "ORIG_HEAD HEAD", "post-checkout": '"$1" "$2"'}
+HOOKS = {
+    "post-merge": "ORIG_HEAD HEAD",
+    "post-rewrite": "ORIG_HEAD HEAD",
+    "post-checkout": '"$1" "$2"',
+    "post-commit": '"HEAD^1" HEAD'
+}
 """The git hooks that fire after an update, and the two revisions each compares. None of them can stop the update:
-they report what it brought in before anything opens the folder."""
+they report what it brought in before anything opens the folder. Between them they run after a pull, a merge, a
+rebase and a checkout of another commit.
+
+`post-commit` is there for one case. A merge that stops on a conflict, as a pull does too, is finished with
+`git commit` or `git merge --continue`, and git then runs `post-commit` and not `post-merge`: the update came in
+with no hook run. Git runs `post-commit` after every commit of the person's own as well, so the hook leaves at once
+unless the commit just made is a merge, and then compares it with the side the person was on.
+
+Nothing runs after `git reset`, for which git has no hook, nor after a cherry-pick, a revert or `git am`, which
+bring one commit's changes in as an ordinary commit: a hook there would audit every commit of the person's own."""
+
+HOOK_GUARDS = {
+    # A checkout of one file passes the same commit twice and changes nothing a pull would.
+    "post-checkout": '[ "$1" = "$2" ] && exit 0\n',  # Only a merge has a second parent.
+    "post-commit": 'git rev-parse -q --verify "HEAD^2^{commit}" >/dev/null 2>&1 || exit 0\n'
+}
+"""What a hook checks before it runs the audit, and leaves without a word where there is nothing to audit."""
 
 
 def install_hooks(repo: str) -> list[str]:
@@ -227,7 +255,7 @@ def install_hooks(repo: str) -> list[str]:
     Write the hooks into `repo`, and return the paths written. A hook that is already there and is not one of
     these is left alone and named in the error, since replacing someone's hook is not this command's to do.
     """
-    folder = service.git_path(repo, "hooks")
+    folder = service.hooks_folder(repo)
     script = os.path.abspath(__file__)
     os.makedirs(folder, exist_ok=True)
     written = []
@@ -236,6 +264,11 @@ def install_hooks(repo: str) -> list[str]:
     for (name, revisions) in HOOKS.items():
         path = os.path.join(folder, name)
 
+        # A link is someone else's too, and writing through one that leads nowhere yet would make the file it names.
+        if (os.path.islink(path)):
+            blocked.append(path)
+            continue
+
         if (os.path.exists(path)):
             with open(path, encoding="utf-8", errors="replace") as handle:
                 if (HOOK_MARK not in handle.read()):
@@ -243,11 +276,9 @@ def install_hooks(repo: str) -> list[str]:
                     continue
 
         (old, new) = revisions.split()
-        # A checkout of one file passes the same commit twice and changes nothing a pull would.
-        same = f'[ {old} = {new} ] && exit 0\n' if name == "post-checkout" else ""
         body = (f"#!/bin/sh\n{HOOK_MARK}\n"
                 f"# Reports what this update added or changed among the files an agent or editor acts on unasked.\n"
-                f"{same}"
+                f"{HOOK_GUARDS.get(name, '')}"
                 f'exec {shlex.quote(sys.executable)} {shlex.quote(script)} audit-pull --repo . --from {old} --to {new}'
                 f" --table\n")
 
@@ -281,6 +312,26 @@ def pull_table(result: dict) -> str:
 
     if (coverage["unchanged"]):
         lines.append("The two hold the same files, so nothing was read. To read every such file, use --all.")
+
+    # A submodule's files are another repository's, which this audit has not read: say so, or it reads as cleared.
+    if (coverage.get("submodules_not_read")):
+        more = coverage["submodules_not_read"] - len(coverage["submodules"])
+        lines.append(f"{coverage['submodules_not_read']} submodule(s) NOT read, their files being in another "
+                     f"repository: {', '.join(coverage['submodules'])}{f' and {more} more' if more > 0 else ''}. "
+                     "Run this audit in each one's checkout.")
+
+    if (coverage.get("links_not_followed")):
+        lines.append(f"{coverage['links_not_followed']} symbolic link(s) NOT followed: the repository holds more "
+                     "links, or more files behind them, than this audit follows, so a file reached only through one "
+                     "of them was not read.")
+
+    # Each is a finding as well, so the exit status says it too; this says how many and why in one place.
+    if (coverage.get("carriers_not_read")):
+        more = coverage["carriers_not_read"] - len(coverage["carriers_not_read_examples"])
+        lines.append(f"{coverage['carriers_not_read']} of these file(s) NOT read: together they hold more than this "
+                     "audit reads in one run, and the smallest were read first. Not read: "
+                     f"{', '.join(coverage['carriers_not_read_examples'])}{f' and {more} more' if more > 0 else ''}. "
+                     "Audit each with `hunt.py audit-config <file>`.")
 
     if (coverage["carriers"]):
         lines.append("Read each before opening this folder with an agent or an editor.")

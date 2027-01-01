@@ -173,6 +173,21 @@ def test_the_validation_settings_cover_every_sourcetype_the_app_defines():
     assert len(values) == len(splunk_conf.stanzas(APP_PROPS)) and all(int(value) >= 60 for value in values)
 
 
+def test_the_host_script_hands_the_password_on_by_name():
+    """REGRESSION: the host script wrote the admin password into its `docker exec` command line
+    (`-e SPLUNK_PASSWORD=value`), where every user of the machine reads it from the process list for the two hours
+    the run can take. Docker takes a variable named with no value from the caller's environment."""
+    with open(os.path.join(VALIDATE, "run_search_head.sh"), encoding="utf-8") as handle:
+        script = "\n".join(line for line in handle.read().splitlines() if not line.lstrip().startswith("#"))
+
+    assert re.search(r"docker exec [^\n]*-e SPLUNK_PASSWORD ", script) and "export SPLUNK_PASSWORD\n" in script
+    assert "-e SPLUNK_PASSWORD=" not in script
+
+    # What cannot be kept off a command line here is said where the run is described.
+    with open(VALIDATION, encoding="utf-8") as handle:
+        assert "visible in this\nmachine's process list" in handle.read()
+
+
 def test_the_recorded_run_returned_what_is_written():
     if (not os.path.exists(RESULTS)):
         pytest.skip("validate/search_head_results.json is not committed: the search-head run has not been recorded. "

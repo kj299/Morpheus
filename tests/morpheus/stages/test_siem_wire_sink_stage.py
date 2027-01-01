@@ -15,12 +15,15 @@
 # limitations under the License.
 
 import json
+import sys
+import types
 
 import pandas as pd
 import pytest
 
 from morpheus.config import Config
 from morpheus.messages import MessageMeta
+from morpheus.stages.output import siem_wire_sink_stage
 from morpheus.stages.output.siem_wire_sink_stage import SiemWireSinkStage
 from morpheus.utils.type_utils import get_df_class
 
@@ -79,6 +82,10 @@ def test_an_existing_file_is_neither_replaced_nor_continued_unless_asked(config:
                              "filename": "x", "kafka_topic": "t"
                          }, {
                              "filename": "x", "overwrite": True, "append": True
+                         }, {
+                             "filename": "x", "kafka_config": {
+                                 "security.protocol": "SSL"
+                             }
                          }])
 def test_an_ambiguous_destination_is_refused(config: Config, kwargs: dict):
     with pytest.raises(ValueError):
@@ -217,3 +224,133 @@ def test_a_quarantine_topic_that_also_refuses_stops_the_pipeline(config: Config,
 
     with pytest.raises(RuntimeError, match="or to the quarantine topic"):
         stage.on_data(records(config))
+
+
+@pytest.mark.cpu_mode
+def test_the_producer_is_given_the_settings_it_needs_for_a_broker_that_wants_tls(config: Config, monkeypatch):
+    """REGRESSION: the producer was built from the brokers' address and nothing else, so the stage could only
+    speak plaintext, unauthenticated: a broker that wants TLS or SASL could not be written to, and one that takes
+    plaintext got identities and addresses in the clear. No broker is needed to see what the producer is given."""
+    built = []
+
+    def factory(servers: str, settings: dict = None) -> _Recorder:
+        built.append((servers, settings, _Recorder(servers)))
+
+        return built[-1][2]
+
+    monkeypatch.setattr(SiemWireSinkStage, "_producer_factory", staticmethod(factory))
+    tls = {"security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "elsewhere:9092"}
+
+    stage = SiemWireSinkStage(config,
+                              kafka_topic="morpheus.score.l2",
+                              kafka_bootstrap_servers="b:9093",
+                              kafka_config=tls)
+    stage.on_data(records(config))
+
+    assert len(built) == 1
+    (servers, settings, producer) = built[0]
+    assert (servers, settings) == ("b:9093", tls) and len(producer.produced) == 2
+
+    # What the real producer is then built with: the settings, and the brokers the stage was told, not theirs.
+    assert siem_wire_sink_stage.producer_config(servers, settings) == {
+        "security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "b:9093"
+    }
+    assert siem_wire_sink_stage.producer_config("b:9092") == {"bootstrap.servers": "b:9092"}
+
+    # A caller's mapping is copied, so changing it later does not change a stage already built.
+    tls["security.protocol"] = "PLAINTEXT"
+    assert stage._kafka_config["security.protocol"] == "SSL"  # pylint: disable=protected-access
+
+
+@pytest.mark.cpu_mode
+def test_the_settings_are_kept_and_the_brokers_are_the_stage_s():
+    """What the Kafka client is built with: every setting given, and the brokers the stage was told, whatever a
+    `bootstrap.servers` among the settings says. The place the records go is stated in one place."""
+    settings = {
+        "security.protocol": "SASL_SSL",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.username": "morpheus",
+        "ssl.ca.location": "/etc/ssl/ca.pem",
+        "bootstrap.servers": "elsewhere:9092"
+    }
+    given = dict(settings)
+    built = siem_wire_sink_stage.producer_config("b:9093", settings)
+
+    assert built == {
+        "security.protocol": "SASL_SSL",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.username": "morpheus",
+        "ssl.ca.location": "/etc/ssl/ca.pem",
+        "bootstrap.servers": "b:9093"
+    }
+    # The caller's settings are read and not written to.
+    assert settings == given and built is not settings
+    assert siem_wire_sink_stage.producer_config("b:9092", {}) == {"bootstrap.servers": "b:9092"}
+    assert siem_wire_sink_stage.producer_config("b:9092", None) == {"bootstrap.servers": "b:9092"}
+
+
+def _stand_in_kafka_client(monkeypatch) -> list:
+    """Put a module named `confluent_kafka` where the stage's own import of it looks, whose `Producer` takes the one
+    configuration the real one takes, keeps it, and acknowledges everything. Returns the producers built. No broker
+    is spoken to, and the Kafka client need not be installed."""
+    built = []
+
+    class Producer(_Recorder):
+
+        def __init__(self, configuration: dict):
+            super().__init__(configuration["bootstrap.servers"])
+            self.configuration = configuration
+            built.append(self)
+
+    client = types.ModuleType("confluent_kafka")
+    client.Producer = Producer
+    monkeypatch.setitem(sys.modules, "confluent_kafka", client)
+
+    return built
+
+
+@pytest.mark.cpu_mode
+def test_the_kafka_client_is_built_with_the_settings(monkeypatch):
+    """REGRESSION: every other test of the stage stands a recorder in for its factory, so the factory the stage
+    ships was run by none: building the Kafka client from the brokers alone, as before `kafka_config`, left every
+    test passing, and a stage asked for TLS would have written in the clear."""
+    built = _stand_in_kafka_client(monkeypatch)
+    tls = {"security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "elsewhere:9092"}
+
+    # pylint: disable=protected-access
+    assert siem_wire_sink_stage._kafka_producer("b:9093", tls) is built[0]
+    assert siem_wire_sink_stage._kafka_producer("b:9092") is built[1]
+    assert [producer.configuration for producer in built] == [{
+        "security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "b:9093"
+    }, {
+        "bootstrap.servers": "b:9092"
+    }]
+    assert built[0].configuration == siem_wire_sink_stage.producer_config("b:9093", tls)
+
+
+@pytest.mark.cpu_mode
+def test_a_stage_with_the_factory_it_ships_gives_the_kafka_client_its_settings(config: Config, monkeypatch):
+    """The same from the stage's arguments to the Kafka client, with nothing of the stage's own replaced."""
+    built = _stand_in_kafka_client(monkeypatch)
+    tls = {"security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "elsewhere:9092"}
+
+    # pylint: disable-next=protected-access
+    assert SiemWireSinkStage._producer_factory is siem_wire_sink_stage._kafka_producer
+
+    secured = SiemWireSinkStage(config,
+                                kafka_topic="morpheus.score.l2",
+                                kafka_bootstrap_servers="b:9093",
+                                kafka_config=tls)
+    secured.on_data(records(config))
+    secured.on_data(records(config))
+    plain = SiemWireSinkStage(config, kafka_topic="morpheus.score.l2", kafka_bootstrap_servers="b:9092")
+    plain.on_data(records(config))
+
+    # One client for each stage, built at its first records.
+    assert [producer.configuration for producer in built] == [{
+        "security.protocol": "SSL", "ssl.ca.location": "/etc/ssl/ca.pem", "bootstrap.servers": "b:9093"
+    }, {
+        "bootstrap.servers": "b:9092"
+    }]
+    assert [topic for (topic, _) in built[0].produced] == ["morpheus.score.l2"] * 4 and secured.written == 4
+    assert len(built[1].produced) == 2 and plain.written == 2

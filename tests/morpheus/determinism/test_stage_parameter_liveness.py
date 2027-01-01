@@ -3009,6 +3009,9 @@ REGISTRY: dict = {
                      reason="read only when a Kafka produce fails; the stage's own tests stand in a broker that "
                      "refuses and assert the records land on the quarantine topic, and that without one it raises"),
                 Knob("flush_timeout_seconds", RAISES, benign=30.0, extreme=0),
+                # Settings for the Kafka producer, given with a file to write: nothing would read them, so the
+                # stage refuses. What a producer is built with is asserted in the stage's own tests, with no broker.
+                Knob("kafka_config", RAISES, benign=None, extreme={"security.protocol": "SSL"}),
             ),
         ),
 }

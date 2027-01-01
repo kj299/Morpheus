@@ -196,7 +196,9 @@ search, how many risk records the detections wrote and the index holds, and the 
 three layers. Commit it; `tests/morpheus/determinism/test_search_head_run.py` compares it with
 [`expected_results.json`](./expected_results.json). The container is left
 running for rerunning a search by hand at <http://localhost:8000>, which only this
-machine can reach; `SPLUNK_PASSWORD=any docker compose down -v` here removes it.
+machine can reach; `SPLUNK_PASSWORD=any docker compose down -v` here removes it. The password is visible in this
+machine's process list during the run, because Splunk's command-line client takes it as an argument of every
+search, so choose a throwaway value and not one used anywhere else.
 
 Two adjustments make the run faithful, and both are the runner's rather than the reader's:
 

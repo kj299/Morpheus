@@ -52,11 +52,21 @@ from morpheus.utils.siem_wire import to_wire_lines
 logger = logging.getLogger(__name__)
 
 
-def _kafka_producer(bootstrap_servers: str):
+def producer_config(bootstrap_servers: str, kafka_config: typing.Optional[typing.Mapping] = None) -> dict:
+    """
+    The configuration the Kafka producer is built with: `kafka_config`, with the brokers from `bootstrap_servers`.
+
+    The brokers are the stage's own argument and win over a `bootstrap.servers` in `kafka_config`, so that the
+    place the records go is stated in one place.
+    """
+    return {**(kafka_config or {}), "bootstrap.servers": bootstrap_servers}
+
+
+def _kafka_producer(bootstrap_servers: str, kafka_config: typing.Optional[typing.Mapping] = None):
     # Deferred, so a file sink never needs the Kafka client installed.
     import confluent_kafka  # pylint: disable=import-outside-toplevel
 
-    return confluent_kafka.Producer({"bootstrap.servers": bootstrap_servers})
+    return confluent_kafka.Producer(producer_config(bootstrap_servers, kafka_config))
 
 
 @register_stage("to-siem-wire")
@@ -90,10 +100,19 @@ class SiemWireSinkStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
     flush_timeout_seconds : float, default = 30
         How long each flush waits for the broker to acknowledge. A message still unacknowledged then counts as
         failed.
+    kafka_config : dict, optional
+        More settings for the Kafka producer, by their librdkafka names: `security.protocol`, `ssl.ca.location`,
+        `sasl.mechanism`, `sasl.username`, `sasl.password` and the rest. Without it the producer speaks plaintext
+        to the brokers with no authentication, which is all the stage could do before this argument: the records
+        carry identities and addresses, so give it wherever the brokers are not on the same host. The brokers
+        stay `kafka_bootstrap_servers`, which wins over a `bootstrap.servers` given here. Given with `filename`
+        it is refused, since nothing would read it. A value on a command line is in the process list for as long
+        as the pipeline runs; build the stage in Python to give a password.
     """
 
-    _producer_factory: typing.ClassVar[typing.Callable[[str], typing.Any]] = staticmethod(_kafka_producer)
-    """How the Kafka producer is built. A class attribute so a test can stand a recorder in for a broker."""
+    _producer_factory: typing.ClassVar[typing.Callable[..., typing.Any]] = staticmethod(_kafka_producer)
+    """How the Kafka producer is built, from the brokers and, where `kafka_config` was given, that as well. A class
+    attribute so a test can stand a recorder in for a broker."""
 
     def __init__(self,
                  c: Config,
@@ -105,12 +124,19 @@ class SiemWireSinkStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
                  key_column: str = "entity_key",
                  max_retries: int = 3,
                  quarantine_topic: str = None,
-                 flush_timeout_seconds: float = 30.0):
+                 flush_timeout_seconds: float = 30.0,
+                 kafka_config: dict = None):
         super().__init__(c)
 
         if ((filename is None) == (kafka_topic is None)):
             raise ValueError("SiemWireSinkStage writes to a file or to a Kafka topic; give exactly one of filename "
                              "and kafka_topic")
+
+        if (kafka_config and kafka_topic is None):
+            # Settings nothing would read are refused, and not stored: a run that believes it asked for TLS and
+            # wrote a file instead is the harder one to notice.
+            raise ValueError("kafka_config holds settings for the Kafka producer and the destination is a file; "
+                             "give it with kafka_topic or leave it out")
 
         if (max_retries < 0):
             raise ValueError(f"max_retries must not be negative, received {max_retries}")
@@ -131,6 +157,7 @@ class SiemWireSinkStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         self._max_retries = max_retries
         self._quarantine_topic = quarantine_topic
         self._flush_timeout = flush_timeout_seconds
+        self._kafka_config = dict(kafka_config) if kafka_config else None
         self._producer = None
         self._written = 0
         self._quarantined = 0
@@ -279,7 +306,9 @@ class SiemWireSinkStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
                     out.write(line + "\n")
         else:
             if (self._producer is None):
-                self._producer = type(self)._producer_factory(self._bootstrap_servers)
+                # With no settings of its own the producer is built as it always was, from the brokers alone.
+                settings = () if self._kafka_config is None else (self._kafka_config, )
+                self._producer = type(self)._producer_factory(self._bootstrap_servers, *settings)
 
             self._produce(lines)
 

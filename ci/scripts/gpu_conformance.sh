@@ -39,6 +39,19 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 REPO_ROOT="$( cd "${SCRIPT_DIR}/../.." &> /dev/null && pwd )"
 ARTIFACT="${1:-${REPO_ROOT}/gpu_conformance.json}"
 
+# The logs and collection lists this run writes and the report then reads. They were fixed names in /tmp, which
+# every user of a shared machine can write to: a file of that name put there first is the one the report read. A
+# directory made here, for this run, is nobody else's. GPU_CONFORMANCE_WORK names a directory to use instead, for a
+# caller who wants the files somewhere of their choosing; it is exported so the report reads the same place.
+if [[ -n "${GPU_CONFORMANCE_WORK:-}" ]]; then
+    WORK="${GPU_CONFORMANCE_WORK}"
+    mkdir -p "${WORK}" || { echo "FAILED: cannot make GPU_CONFORMANCE_WORK=${WORK}"; exit 1; }
+else
+    WORK="$(mktemp -d "${TMPDIR:-/tmp}/gpu_conformance.XXXXXXXX")" || { echo "FAILED: mktemp could not make a directory"; exit 1; }
+fi
+export GPU_CONFORMANCE_WORK="${WORK}"
+echo "logs of this run: ${WORK}"
+
 # Numba's default driver bindings read back an invalid CUDA context through the WSL shim: cuCtxGetDevice returns a
 # garbage device number and the run dies inside libcuda. This is an environment defect rather than a code one, and
 # it costs a day to rediscover, so it is set here rather than documented.
@@ -351,8 +364,8 @@ echo "=== gpu_mode variants ==="
 # not add up by, and the first run where the tiers were total came back one short with nothing failed and no
 # name to look for. The report module reconciles against these.
 python -m pytest -m gpu_mode --run_slow --collect-only -q "${TARGETS[@]}" \
-    > /tmp/gpu_conformance_marked_collected.txt 2>/dev/null
-SELECTED=$(grep -c "::" /tmp/gpu_conformance_marked_collected.txt) || SELECTED=0
+    > "${WORK}/gpu_conformance_marked_collected.txt" 2>/dev/null
+SELECTED=$(grep -c "::" "${WORK}/gpu_conformance_marked_collected.txt") || SELECTED=0
 echo "collected ${SELECTED} gpu_mode tests"
 
 if [[ "${SELECTED}" -lt "${MINIMUM_SELECTED}" ]]; then
@@ -363,7 +376,7 @@ fi
 # run that aborts -- a segfault in a device stage is exactly the kind of thing this is looking for -- takes the
 # names down with it and the artifact reports a failure it cannot describe. Streamed per-test lines survive the
 # process dying, and the last one names where it died.
-python -m pytest -m gpu_mode --run_slow -v --tb=short "${TARGETS[@]}" 2>&1 | tee /tmp/gpu_conformance_marked.log
+python -m pytest -m gpu_mode --run_slow -v --tb=short "${TARGETS[@]}" 2>&1 | tee "${WORK}/gpu_conformance_marked.log"
 MARKED_STATUS=${PIPESTATUS[0]}
 
 echo ""
@@ -374,22 +387,22 @@ echo "=== coverage that carries no mode marker ==="
 # Collected first, for the same reason the marked tier is: the artifact reconciles what it counted against what
 # pytest said it would run, and without a number to reconcile against, a parser that drops tests reports a pass.
 python -m pytest --run_slow --collect-only -q "${UNMARKED[@]}" \
-    > /tmp/gpu_conformance_unmarked_collected.txt 2>/dev/null
-UNMARKED_SELECTED=$(grep -c "::" /tmp/gpu_conformance_unmarked_collected.txt) || UNMARKED_SELECTED=0
+    > "${WORK}/gpu_conformance_unmarked_collected.txt" 2>/dev/null
+UNMARKED_SELECTED=$(grep -c "::" "${WORK}/gpu_conformance_unmarked_collected.txt") || UNMARKED_SELECTED=0
 echo "collected ${UNMARKED_SELECTED} unmarked tests"
 
-python -m pytest --run_slow -v --tb=short "${UNMARKED[@]}" 2>&1 | tee /tmp/gpu_conformance_unmarked.log
+python -m pytest --run_slow -v --tb=short "${UNMARKED[@]}" 2>&1 | tee "${WORK}/gpu_conformance_unmarked.log"
 UNMARKED_STATUS=${PIPESTATUS[0]}
 
 echo ""
 echo "=== wider upstream suite ==="
 WIDER_STATUS=0
 if [[ "${RUN_WIDER}" -eq 1 ]]; then
-    python -m pytest -m gpu_mode --run_slow -v --tb=short "${WIDER[@]}" 2>&1 | tee /tmp/gpu_conformance_wider.log
+    python -m pytest -m gpu_mode --run_slow -v --tb=short "${WIDER[@]}" 2>&1 | tee "${WORK}/gpu_conformance_wider.log"
     WIDER_STATUS=${PIPESTATUS[0]}
 else
     echo "skipped: see the test data note above"
-    : > /tmp/gpu_conformance_wider.log
+    : > "${WORK}/gpu_conformance_wider.log"
 fi
 
 echo ""
@@ -401,14 +414,14 @@ echo "=== C++ tests ==="
 #
 # SKIP_CPP_TESTS=1 leaves the tier out, for a machine with the runtime environment and no compilers. The artifact
 # records that it was left out, and why: a tier that did not run is said, never implied.
-CPP_RESULT=/tmp/gpu_conformance_cpp.json
+CPP_RESULT="${WORK}/gpu_conformance_cpp.json"
 rm -f "${CPP_RESULT}"
 if [[ "${SKIP_CPP_TESTS:-0}" == "1" ]]; then
     echo "skipped: SKIP_CPP_TESTS=1"
     CPP_RESULT="skipped"
     CPP_STATUS=0
 else
-    "${SCRIPT_DIR}/fork_cpp.sh" --device yes --result "${CPP_RESULT}" 2>&1 | tee /tmp/gpu_conformance_cpp.log
+    "${SCRIPT_DIR}/fork_cpp.sh" --device yes --result "${CPP_RESULT}" 2>&1 | tee "${WORK}/gpu_conformance_cpp.log"
     CPP_STATUS=${PIPESTATUS[0]}
 fi
 
@@ -427,7 +440,7 @@ REPORT_STATUS=$?
 # it, so this has to defer to the artifact rather than to the status alone.
 if [[ "${MARKED_STATUS}" -ne 0 || "${UNMARKED_STATUS}" -ne 0 || "${CPP_STATUS}" -ne 0 || "${REPORT_STATUS}" -ne 0 ]]; then
     echo ""
-    echo "FAILED: see ${ARTIFACT} for what failed."
+    echo "FAILED: see ${ARTIFACT} for what failed. The logs are in ${WORK}."
     exit 1
 fi
 

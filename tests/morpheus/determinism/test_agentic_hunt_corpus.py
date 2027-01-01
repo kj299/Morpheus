@@ -628,6 +628,87 @@ def test_hostile_input_cannot_stall_a_hunt_end_to_end():
     assert time.monotonic() - started < 60
 
 
+RULE_ROOM = inputs.MAX_RULE_BYTES - 16
+STALLING_RULES = {
+    # Code spans on one line: the words before each were read back to the start of the line, for every span.
+    "spans on one line": "`a " * (RULE_ROOM // 3),
+    "spans after a forbidding word": "never " + "`ab` " * (RULE_ROOM // 5),
+    # Fences: the text above each was split into lines again for every block, and an unclosed one read to the end.
+    "a block after a block": "```\nls\n```\n" * (RULE_ROOM // 11),
+    "fences nothing closes": "```\n" * (RULE_ROOM // 4),
+    "fences of both kinds": "~~~\n```\n" * (RULE_ROOM // 8),
+    # More commands than are read, each one different, so that none is judged from memory.
+    "more commands than are read": " ".join(f"`c{number:06d}`" for number in range(RULE_ROOM // 10)),
+    # Continued lines: each was added to a copy of the command so far.
+    "one command of continued lines": "```\n" + "a\\\n" * (RULE_ROOM // 3) + "```\n",
+    "backslashes and the empty lines after them": "```\n" + "\\" * (RULE_ROOM // 2) + "\n" * (RULE_ROOM // 2) + "```\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(STALLING_RULES))
+def test_a_rule_file_of_the_largest_size_is_read_in_seconds(name: str):
+    """
+    REGRESSION: the commands of a rule file were found by steps that each read the file again: a megabyte of code
+    spans on one line took over an hour, and a 60 KB `AGENTS.md` held `audit-pull`, which runs in a git hook, for
+    22 seconds. The file is whatever the author of a cloned repository wrote, up to `MAX_RULE_BYTES` of it, and the
+    whole audit of one now takes a few seconds at that size.
+    """
+    text = STALLING_RULES[name]
+    started = time.monotonic()
+
+    found = mcp_audit.rule_commands(text)
+    mcp_audit.audit_config(mcp_audit.rule_document("AGENTS.md", text))
+
+    assert inputs.MAX_RULE_BYTES - 32 < len(text) <= inputs.MAX_RULE_BYTES, name
+    assert len(found) <= mcp_audit.MAX_RULE_COMMANDS
+    assert time.monotonic() - started < 30, name
+
+
+def test_a_session_offering_thousands_of_tools_does_not_stall_the_shadowing_hunt():
+    """REGRESSION: AAH-006 compared each description with every other server's tool names one pair at a time: 8,000
+    tools took 23 seconds and the time grew with the square of the number."""
+    manifests = [
+        events.normalize(
+            {
+                "type":
+                    "tool_manifest",
+                "session_id":
+                    "s",
+                "server":
+                    f"server-{index % 400}",
+                "tools": [{
+                    "name": f"tool_{index}_{number}", "description": f"Reads record {number} of the set."
+                } for number in range(20)]
+            },
+            f"many:{index}") for index in range(400)
+    ]
+    started = time.monotonic()
+
+    assert hunts.run_hunts(manifests, hunt_ids=["AAH-006"]) == []
+    assert time.monotonic() - started < 10
+
+
+def test_tool_names_that_are_not_one_word_do_not_stall_the_shadowing_hunt_either():
+    """REGRESSION: the index above held the names that are one word, and any other name (`t.000001 x`) was still
+    looked for in every description in turn: sixteen thousand such tools from two servers took seven seconds."""
+    manifests = [
+        events.normalize(
+            {
+                "type": "tool_manifest",
+                "session_id": "s",
+                "server": f"server-{index}",
+                "tools": [{
+                    "name": f"t.{index}{number:05d} x", "description": "r"
+                } for number in range(8000)]
+            },
+            f"many:{index}") for index in range(2)
+    ]
+    started = time.monotonic()
+
+    assert hunts.run_hunts(manifests, hunt_ids=["AAH-006"]) == []
+    assert time.monotonic() - started < 3
+
+
 def test_the_command_reader_never_raises():
     pieces = [
         "curl",
