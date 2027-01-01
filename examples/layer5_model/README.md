@@ -198,7 +198,7 @@ be worse than one that refuses. That refusal is itself tested, in the container 
 
 ## The result
 
-Run on 2026-11-20 at 15:57 UTC, on an NVIDIA RTX 5000 Ada Generation Laptop GPU with `torch==2.4.0+cu124`,
+Run on 2026-12-31 at 20:49 UTC, on an NVIDIA RTX 5000 Ada Generation Laptop GPU with `torch==2.14.1+cu126`,
 seed 42 and 20 epochs, over the corpus's fortnight for six principals carrying 40, 40, 40, 56, 40 and 14
 usable rows: **all four checks passed.** The model's own double run was identical and its scores agreed across
 batch sizes 1, 8 and 64 within `BATCH_TOLERANCE`, 1e-5 of their size; the largest difference was 2.0e-6 of a
@@ -220,15 +220,22 @@ the committed models' section describes: a feature the fortnight never varied sc
 moves. `committed_models_match` is false, as expected: the card sums in a different order from the CPU that
 trained the committed models, and the committed file, not a recipe for it, is what CI pins.
 
-It took three attempts that day. The first two failed the batch check when it still compared rounded scores:
+The run before it, on 2026-11-20 at 15:57 UTC with `torch==2.4.0+cu124`, gave the same six digests, the same 155
+scored rows and the same `pipeline_mean_abs_z_max`, so moving from PyTorch 2.4 to 2.14 changed nothing the models
+learned. Only the batch comparison moved, in the last bits: 158 of the 230 scores differ between batch sizes where
+161 did, and the largest difference is the same. The newer run put the environment's C++ library first by hand with
+`LD_PRELOAD`, because importing Torch first loaded the system's older one; the containers built since pull request
+#195 are meant to do that themselves.
+
+The run of 2026-11-20 took three attempts. The first two failed the batch check when it still compared rounded scores:
 the card picks its matrix kernels by batch shape, the last bits of a float32 move with it, and one of bob's 234
 training-row scores sat on a rounding boundary, 0.2973 at batch size 1 and 0.2974 at 8 and 64. The check now
 compares unrounded scores within a tolerance that float32 rounding clears by a factor of five and that batch
 normalization left in training mode, the failure it exists for, cannot.
 
-The run before it, on 2026-10-03 at 23:53 UTC, passed on the five principals and the single week the corpus had
+The run before those, on 2026-10-03 at 23:53 UTC, passed on the five principals and the single week the corpus had
 then, with 26, 18, 26, 28 and 7 rows, 105 scored rows and a `pipeline_mean_abs_z_max` of 2.3823; its artifact is
-kept beside this one. It repeated the first passing run, 2026-09-19 at 23:17 UTC, on the tree after the
+kept beside these. It repeated the first passing run, 2026-09-19 at 23:17 UTC, on the tree after the
 layer 5 rules and context landed: the same row counts, the same 105 rows and the same
 `pipeline_mean_abs_z_max`. The September digests were not written down anywhere this repository keeps, so
 whether October's five matched them is not something this file can say; recording each run's digests here is
@@ -255,7 +262,7 @@ Same shape as `gpu_conformance.json`: what ran, on what card, with what result.
   "verdict": "passed",
   "at": "…",
   "device": "…",
-  "torch": "2.4.0+cu124",
+  "torch": "2.14.1+cu126",
   "seed": 42,
   "epochs": 20,
   "principals": {"alice@example.com": 40, "…": 0},
@@ -264,7 +271,7 @@ Same shape as `gpu_conformance.json`: what ran, on what card, with what result.
   "batch_invariant": true,
   "batch_sizes": [1, 8, 64],
   "batch_tolerance": 1e-05,
-  "batch_differences": {"1_vs_8": {"alice@example.com": {"rows": 40, "rows_different": 35, "…": 0}}},
+  "batch_differences": {"1_vs_8": {"alice@example.com": {"rows": 40, "rows_different": 37, "…": 0}}},
   "committed_models_match": false,
   "pipeline_double_run_reproducible": true,
   "pipeline_batch_invariant": true,

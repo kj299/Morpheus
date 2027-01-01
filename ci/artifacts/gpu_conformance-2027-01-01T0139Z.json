@@ -1,0 +1,55 @@
+{
+  "verdict": "passed",
+  "at": "2027-01-01T01:39:40.564256+00:00",
+  "device": "NVIDIA RTX 5000 Ada Generation Laptop GPU, 597.34, 8.9",
+  "commit": "da56e56148c943d65ade703681e133c8db83ccea",
+  "gpu_mode": {
+    "outcome": "exited cleanly",
+    "counts": {
+      "passed": 1061
+    },
+    "failures": [],
+    "died_in": null,
+    "counted_from": "pytest's summary",
+    "collected": 1061,
+    "unaccounted": 0,
+    "log": "/tmp/gpu_conformance_marked.log"
+  },
+  "unmarked_gpu_coverage": {
+    "outcome": "exited cleanly",
+    "counts": {
+      "passed": 4609,
+      "skipped": 2
+    },
+    "failures": [],
+    "died_in": null,
+    "counted_from": "pytest's summary",
+    "collected": 4611,
+    "unaccounted": 0,
+    "log": "/tmp/gpu_conformance_unmarked.log"
+  },
+  "cpp_tests": {
+    "exit_status": 0,
+    "device": true,
+    "discovered": 57,
+    "selected": 57,
+    "counts": {
+      "passed": 57,
+      "failed": 0
+    },
+    "failures": [],
+    "unaccounted": [],
+    "not_run": {}
+  },
+  "wider_upstream_suite": {
+    "outcome": "exited cleanly",
+    "counts": {
+      "passed": 951,
+      "skipped": 7
+    },
+    "failures": [],
+    "died_in": null,
+    "counted_from": "pytest's summary",
+    "log": "/tmp/gpu_conformance_wider.log"
+  }
+}
