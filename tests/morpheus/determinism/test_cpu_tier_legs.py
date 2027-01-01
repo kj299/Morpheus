@@ -669,6 +669,20 @@ def test_the_record_keeps_each_part_s_seconds_and_works_the_file_s_out_of_all_of
     assert cpu_tier_legs.stale_records(cpu_tier_legs.tier_files(root), seconds) == []
 
 
+def test_the_record_takes_no_split_file_s_seconds_from_a_report_that_does_not_say_the_part(
+        split_root, tmp_path, capsys):
+    (root, name, _, _) = split_root
+    report = tmp_path / "leg.xml"
+    report.write_text(_junit([(name, "test_a", 40.5), (_names(1)[0], "test_c", 2)]), encoding="utf-8")
+
+    assert cpu_tier_legs.main(["--root", root, "record", str(report), "--measured", "in a test"]) == 0
+
+    # A part's 40.5 seconds would stand as the whole file's 300, and the balance would be made by them.
+    assert cpu_tier_legs.recorded_seconds(root)[name] == 300.0
+    assert cpu_tier_legs.recorded_seconds(root)[_names(1)[0]] == 2.0
+    assert f"{name} is split" in capsys.readouterr().out
+
+
 def test_with_no_report_the_report_step_says_so_and_passes(tmp_path, capsys):
     assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml")]) == 0
     assert "::notice" in capsys.readouterr().out
@@ -1210,6 +1224,10 @@ def test_the_check_reads_the_result_of_every_job_it_needs():
     assert sorted(step["env"].values()) == sorted(f"${{{{ needs.{job}.result }}}}" for job in gate["needs"])
     # It runs whatever the steps before it did, and it is the job's last word.
     assert step["if"] == "always()" and gate["steps"][-1] == step
+    # The test below runs the script as GitHub runs a step that names no shell. A shell of its own, here or as a
+    # default, could be a program that ignores the script and succeeds.
+    assert set(step) == {"name", "if", "env", "run"}
+    assert "defaults" not in gate and "defaults" not in _workflow()
 
 
 def test_the_check_passes_only_when_every_needed_job_succeeded():
@@ -1336,3 +1354,18 @@ def test_the_jobs_that_read_the_history_check_all_of_it_out():
         (checkout, ) = [step for step in jobs[key]["steps"] if step.get("uses", "").startswith("actions/checkout@")]
 
         assert checkout["with"]["fetch-depth"] == 0, key
+
+
+def test_every_job_checks_out_the_tree_its_run_was_started_for():
+    # With a `ref:` or a `repository:` a job tests another tree than the pull request's, and passes for it.
+    jobs = _workflow()["jobs"]
+
+    for (key, job) in jobs.items():
+        (checkout, ) = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+
+        assert set(checkout) == {"name", "uses", "with"}, key
+        assert set(checkout["with"]) <= {"fetch-depth", "persist-credentials", "submodules"}, key
+        assert checkout["with"]["persist-credentials"] is False, key
+
+    # For this event the checkout takes the base branch and not the pull request's merge.
+    assert "pull_request_target" not in _workflow()[True]

@@ -165,7 +165,7 @@ jobs:
         run: |
           GIVEN="$(python ci/scripts/cpu_tier_legs.py arguments "${LEG}")"
           mapfile -t TIERS <<< "${GIVEN}"
-          echo "leg ${LEG}: ${#TIERS[@]} files and parts for pytest"
+          echo "leg ${LEG}: ${#TIERS[@]} arguments for pytest"
           export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
           python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider \
             -p tier_parts --junitxml="${RUNNER_TEMP}/cpu-tier-leg.xml"

@@ -48,7 +48,8 @@ that splits it, so a leg cannot be given a list nobody checked:
     cpu_tier_legs.py report JUNIT.xml    what a run measured for each file, for the job's log and summary; with
                                          --leg, for each unit of that leg
     cpu_tier_legs.py record REPORT...    rewrite the record from JUnit reports or from job logs holding `report`'s
-                                         lines, keeping what the reports do not cover
+                                         lines, keeping what the reports do not cover; a split
+                                         file's seconds are taken from those lines only
 """
 
 import argparse
@@ -527,7 +528,19 @@ def _record(arguments: argparse.Namespace) -> int:
 
     for path in arguments.reports:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            measured.update(measured_seconds(files, handle.read())[0])
+            report = handle.read()
+
+        seconds = measured_seconds(files, report)[0]
+
+        if (report.lstrip().startswith("<")):
+            # A JUnit report does not say which part of a file it ran, so a part's seconds would be kept as the
+            # whole file's. The lines `report --leg` prints do say.
+            for name in sorted(set(seconds) & set(live_splits(files))):
+                del seconds[name]
+                print(f"{path}: {name} is split, and a JUnit report does not say which part it ran: not recorded. "
+                      "Give the log of the leg, or what `report --leg` prints.")
+
+        measured.update(seconds)
 
     after.update({name: value for (name, value) in measured.items() if name in current})
 
