@@ -31,6 +31,13 @@ REPO_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." &> /dev/null && pwd )"
 
 cd "${REPO_ROOT}" || exit 2
 
+# Run by hand, this is the first of the two checks of CI's "Docs and lint" job. A change was pushed after this one
+# alone had passed and failed there on the second, the prose check, so say where both are.
+if [[ -z "${GITHUB_ACTIONS}" && -z "${FORK_BEFORE_PUSH}" ]]; then
+    echo "NOTE: this is the lint alone. CI also checks the prose and builds the documentation;"
+    echo "      ci/scripts/fork_before_push.sh runs this and that."
+fi
+
 MERGE_BASE="$(git merge-base "${BASE}" HEAD)" || { echo "cannot find where HEAD left ${BASE}"; exit 2; }
 mapfile -t FILES < <(git diff --name-only --diff-filter=AM "${MERGE_BASE}" HEAD -- '*.py')
 

@@ -13,12 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The fork's own CI: every test the GPU conformance runner names, in CPU execution mode, on an ordinary runner.
+# The fork's own CI: every test the GPU conformance runner names, in CPU execution mode, on ordinary runners.
 #
 # Upstream's pr.yaml, removed under audit ruling D6, delegated to NVIDIA's shared workflows and their runners, which
-# this fork has no access to, so until this file existed no GitHub Actions run had ever executed the suite here. This job installs the pinned CPU environment
+# this fork has no access to, so until this file existed no GitHub Actions run had ever executed the suite here. Each
+# leg of the CPU tiers installs the pinned CPU environment
 # (ci/scripts/cpu_env/linux-64-cpu.lock, released morpheus-core for its compiled library), overlays the repository's
-# Python sources onto it, and runs the two tiers
+# Python sources onto it, and runs its share of the two tiers
 # ci/scripts/gpu_conformance.sh keeps total, selecting the CPU variant of every mode-parametrized test. The GPU
 # variants still need a card and that script; this is the half that does not.
 
@@ -55,27 +56,23 @@ permissions:
 # check both in one of its pull requests the same way.
 
 jobs:
-  cpu-tiers:
-    name: CPU tiers
+  # The SID model and its validation set are the only Git LFS files the tiers read, and they live under
+  # models/inventory. Everything else stays a pointer: the fork's other tests build their corpora in code. The
+  # objects are cached by the pointers' content, so the 45 MB model is downloaded when it changes rather than on
+  # every run, which keeps the workflow inside the repository's LFS bandwidth. This job is the one that downloads
+  # and the one that saves the cache, and the jobs that read the model need it: started beside each other on a
+  # run with nothing cached, the eight legs and the throughput job would each have downloaded the model, nine
+  # times what the single job did. It costs every run the seconds of one short job before the legs start.
+  model-inventory:
+    name: Model inventory
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
-      # The whole history, so the GPU verdict below can count the commits since the last GPU run.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      # This runner has no GPU. Say so on every run, with how old the GPU verdict is against this code
-      # (guide 13, plan item 9); the step only reports, and never fails the run.
-      - name: Report the GPU verdict's age
-        run: python3 ci/scripts/gpu_verdict.py
-
-      # The SID model and its validation set are the only Git LFS files the tiers read, and they live under
-      # models/inventory. Everything else stays a pointer: the fork's other tests build their corpora in code. The
-      # objects are cached by the pointers' content, so the 45 MB model is downloaded when it changes rather than
-      # on every run, which keeps the job inside the repository's LFS bandwidth.
       - name: Restore the model inventory's LFS objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -85,6 +82,47 @@ jobs:
       # The repository's .lfsconfig sets fetchexclude = *, and an exclusion wins over an inclusion, so without
       # --exclude="" this pull downloads nothing and exits 0. ls-files marks a file still a pointer with "-", and the
       # step fails on one rather than letting the SID tests find it.
+      - name: Fetch the model inventory's LFS files
+        run: |
+          git lfs install --local
+          git lfs pull --exclude="" --include="models/inventory/**"
+          git lfs ls-files --include="models/inventory/**"
+          ! git lfs ls-files --include="models/inventory/**" | grep -q " - "
+
+  # The CPU tiers, as legs that run beside each other. They were one job and one pytest run of every file: 25 minutes
+  # of tests in a 27 minute job, while the other jobs finished in five. ci/scripts/cpu_tier_legs.py gives every test
+  # file of the tiers to exactly one leg, balanced by the seconds recorded for each file in
+  # ci/artifacts/cpu_tier_seconds.json; a file with no recorded time still runs. The matrix lists the legs that
+  # script makes, and tests/morpheus/determinism/test_cpu_tier_legs.py fails if the two disagree, if a file is in no
+  # leg or in two, or if the job named "CPU tiers" below could pass without every leg.
+  cpu-tier-legs:
+    name: CPU tier leg ${{ matrix.leg }}
+    needs: model-inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # Every leg runs to its end, as the single run reported every failing test and not only the first.
+      fail-fast: false
+      matrix:
+        leg: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      # The whole history: tests read the tags and upstream's commits from it.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The model's LFS objects, from the cache the job above filled or found. Every leg takes them, so a file can
+      # move to another leg without a step moving with it.
+      - name: Restore the model inventory's LFS objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs/objects
+          key: model-inventory-lfs-${{ hashFiles('models/inventory/**') }}
+
+      # The same command as in the job above. With the objects restored it writes the files out and downloads
+      # nothing; should the cache have gone between the two jobs it downloads them, and the leg still runs.
       - name: Fetch the model inventory's LFS files
         run: |
           git lfs install --local
@@ -109,23 +147,130 @@ jobs:
         shell: bash -el {0}
         run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
 
-      - name: Run the CPU tiers
+      # The list comes from the script as a value, so a script that fails stops the step here: a list read through
+      # a pipe would be empty and pytest would be given nothing. The JUnit report is for the step after this one.
+      # pytest is the step's last command, with nothing after it and nothing joined to it, so the step ends as
+      # pytest did: this shell has no pipefail, and a pipe or an `||` after pytest would pass a leg whose tests
+      # failed. tests/morpheus/determinism/test_cpu_tier_legs.py runs the step with a pytest that fails.
+      - name: Run this leg of the CPU tiers
         shell: bash -el {0}
+        env:
+          LEG: ${{ matrix.leg }}
         run: |
-          mapfile -t TIERS < <(sed -n '/^TARGETS=(/,/^)/p;/^UNMARKED=(/,/^)/p' ci/scripts/gpu_conformance.sh | grep -E '^\s+tests/' | tr -d ' ')
-          echo "${#TIERS[@]} test files"
+          FILES="$(python ci/scripts/cpu_tier_legs.py files "${LEG}")"
+          mapfile -t TIERS <<< "${FILES}"
+          echo "leg ${LEG}: ${#TIERS[@]} test files"
           export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
-          python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider
+          python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider \
+            --junitxml="${RUNNER_TEMP}/cpu-tier-leg.xml"
 
-      # Rows per second per telemetry and lineage stage, normalized by a calibration workload and compared with
-      # ci/artifacts/stage_throughput_baseline.json (guide 13, plan item 15). A stage below half its baseline is a
-      # warning and a row in the run's summary; the step never fails the run.
-      - name: Measure stage throughput
+      # What the run measured for each file, in the log and the summary: the seconds to balance the legs by the
+      # next time (`cpu_tier_legs.py record` reads them back from the log). With no report to read, because pytest
+      # stopped before it wrote one, it says so and passes: the step before it has failed the leg already.
+      - name: Report the seconds each file took
         if: success() || failure()
+        shell: bash -el {0}
+        env:
+          LEG: ${{ matrix.leg }}
+        run: python ci/scripts/cpu_tier_legs.py report "${RUNNER_TEMP}/cpu-tier-leg.xml" --title "CPU tier leg ${LEG}"
+
+  # Rows per second per telemetry and lineage stage, normalized by a calibration workload and compared with
+  # ci/artifacts/stage_throughput_baseline.json (guide 13, plan item 15). A stage below half its baseline is a
+  # warning and a row in the run's summary; the measurement never fails the run. It ran after the tests in the one
+  # job, and runs once still, beside the legs.
+  stage-throughput:
+    name: Stage throughput
+    needs: model-inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The layer 7 segment scores with the SID model, so the measurement reads the same two LFS files the tests do,
+      # from the same cache and held to the same check as in the legs above. It needs them: run with the two files
+      # still pointers, the measurement stops at the model.
+      - name: Restore the model inventory's LFS objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs/objects
+          key: model-inventory-lfs-${{ hashFiles('models/inventory/**') }}
+
+      - name: Fetch the model inventory's LFS files
+        run: |
+          git lfs install --local
+          git lfs pull --exclude="" --include="models/inventory/**"
+          git lfs ls-files --include="models/inventory/**"
+          ! git lfs ls-files --include="models/inventory/**" | grep -q " - "
+
+      - name: Create the environment
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          # The legs' environment, restored from the same cache.
+          micromamba-version: '2.9.0-0'
+          environment-name: morpheus
+          environment-file: ci/scripts/cpu_env/linux-64-cpu.lock
+          cache-environment: true
+          init-shell: bash
+
+      - name: Overlay the fork's sources onto the installed package
+        shell: bash -el {0}
+        run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
+
+      - name: Measure stage throughput
         shell: bash -el {0}
         run: |
           export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
           python ci/scripts/stage_throughput.py --repeats 3
+
+  # The one check that stands for the CPU tiers, under the name the single job had, which a branch rule may name.
+  # It needs every leg, the throughput job and the job that fetched the model for both, and passes only when each
+  # of them succeeded. `if: always()` is what makes that true: a job with `needs` and no `if` is skipped when a
+  # needed job fails or is cancelled, and a skipped check satisfies a branch rule; and a job with an `if` of its
+  # own no longer waits on success at all. So this job always runs, and its last step compares each result with
+  # `success` itself: a leg that failed, was cancelled or was skipped fails it.
+  #
+  # The price of `always()`: GitHub documents it as true for a cancelled run too, so a run that a newer push
+  # cancels (the concurrency group above) is expected to end with this job started and failed, a red `CPU tiers`
+  # on the commit that was superseded, and the newer run may wait for it. `!cancelled()` would leave the check
+  # skipped, and so satisfied, when somebody cancels a run on the head commit. Read from the documentation on
+  # 2027-01-01; not yet seen on a run here.
+  cpu-tiers:
+    name: CPU tiers
+    needs: [model-inventory, cpu-tier-legs, stage-throughput]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The whole history, so the GPU verdict below can count the commits since the last GPU run.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # This runner has no GPU. Say so on every run, with how old the GPU verdict is against this code
+      # (guide 13, plan item 9); the step only reports, and never fails the run.
+      - name: Report the GPU verdict's age
+        run: python3 ci/scripts/gpu_verdict.py
+
+      # Through the environment, as every value a step's script reads is here.
+      - name: Fail unless every leg, the throughput job and the model's job succeeded
+        if: always()
+        env:
+          MODEL: ${{ needs.model-inventory.result }}
+          LEGS: ${{ needs.cpu-tier-legs.result }}
+          THROUGHPUT: ${{ needs.stage-throughput.result }}
+        run: |
+          echo "model inventory: ${MODEL}; CPU tier legs: ${LEGS}; stage throughput: ${THROUGHPUT}"
+          for RESULT in "${MODEL}" "${LEGS}" "${THROUGHPUT}"; do
+            if [ "${RESULT}" != "success" ]; then
+              echo "::error title=CPU tiers::not every job of the CPU tiers succeeded"
+              exit 1
+            fi
+          done
 
   # The documentation and the lint (guide 13, plan item 14). A pull request that breaks the documentation build, links
   # to a page that does not exist, writes prose Vale refuses, or adds Python that yapf, isort or pylint refuses fails

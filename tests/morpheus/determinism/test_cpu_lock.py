@@ -182,10 +182,15 @@ def test_ci_installs_every_lock_and_nothing_else():
     with open(WORKFLOW, encoding="utf-8") as handle:
         workflow = yaml.safe_load(handle)
 
-    installed = sorted(step["with"]["environment-file"] for job in workflow["jobs"].values() for step in job["steps"]
-                       if "environment-file" in step.get("with", {}))
+    installed = [
+        step["with"]["environment-file"] for job in workflow["jobs"].values() for step in job["steps"]
+        if "environment-file" in step.get("with", {})
+    ]
 
-    assert installed == sorted(path.replace(os.sep, "/") for path in make_lock.ENVIRONMENTS.values())
+    # Each lock by at least one job, and no other file by any. More than one job installs the test environment: the
+    # legs of the CPU tiers and the throughput measurement.
+    assert sorted(set(installed)) == sorted(path.replace(os.sep, "/") for path in make_lock.ENVIRONMENTS.values())
+    assert len(installed) == len([job for job in workflow["jobs"].values() if "environment-file" in json.dumps(job)])
 
 
 def test_every_action_ci_runs_is_pinned_to_a_release_commit():
@@ -212,6 +217,86 @@ def test_no_job_keeps_the_checkout_s_token_or_runs_a_branch_s_name():
     assert len(checkouts) == len(workflow["jobs"])
     assert [step["with"].get("persist-credentials") for step in checkouts] == [False] * len(checkouts)
     assert not [step["run"] for step in steps if "${{" in step.get("run", "")]
+
+
+def test_every_job_stops_at_a_time_the_workflow_names():
+    # A job that names no limit runs for six hours before GitHub stops it. A pytest run that hangs in one leg would
+    # hold the check named for the tiers, and the pull request, that long.
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        jobs = yaml.safe_load(handle)["jobs"]
+
+    def minutes(limit) -> bool:
+        # A whole number, which `true` is to Python and is not here, and no more than an hour.
+        return isinstance(limit, int) and not isinstance(limit, bool) and 0 < limit <= 60
+
+    assert not {
+        key: job.get("timeout-minutes")
+        for (key, job) in jobs.items() if not minutes(job.get("timeout-minutes"))
+    }
+
+
+def test_one_command_runs_every_check_of_the_docs_and_lint_job():
+    # A change was pushed with the lint run and the prose check not, because they are two scripts and the page on
+    # contributing named one under its checks. `fork_before_push.sh` is every script the job's steps run, in the
+    # job's order, and the page names it.
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        job = yaml.safe_load(handle)["jobs"]["docs-and-lint"]
+
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "fork_before_push.sh"), encoding="utf-8") as handle:
+        commands = [line for line in handle if not line.strip().startswith("#")]
+
+    with open(os.path.join(REPO_ROOT, "docs", "source", "developer_guide", "fork_contributing.md"),
+              encoding="utf-8") as handle:
+        page = handle.read()
+
+    in_the_job = [
+        name for step in job["steps"] for name in re.findall(r"ci/scripts/(fork_\w+\.sh)", step.get("run", ""))
+    ]
+    in_the_command = [name for line in commands for name in re.findall(r"^\"\$\{SCRIPT_DIR\}/(fork_\w+\.sh)\"", line)]
+
+    assert in_the_job == ["fork_lint.sh", "fork_docs.sh"], "the job's checks changed: change fork_before_push.sh too"
+    assert in_the_command == in_the_job
+    # Neither is allowed to stop the other from running, as in the job, and either failing fails the command.
+    assert all(re.search(rf'{re.escape(name)}".* \|\| FAILED\+=', "".join(commands)) for name in in_the_job)
+    # The checks run with nothing taken out of them.
+    assert not [line for line in commands if "SKIP_" in line]
+
+    # The lint run by hand says it is one of two.
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "fork_lint.sh"), encoding="utf-8") as handle:
+        assert "fork_before_push.sh" in handle.read()
+
+    before_push = page.split("## Checks to run before you push")[1].split("\n## ")[0]
+
+    # The first command the section gives is the one that runs everything, and it says the prose is part of it.
+    assert re.search(r"```bash\n(.*?)```", before_push, re.DOTALL).group(1).strip() == "ci/scripts/fork_before_push.sh"
+    assert "prose" in before_push and "Vale" in before_push
+
+
+def test_the_one_command_runs_the_second_check_when_the_first_fails(tmp_path):
+    # With stand-ins for the two scripts: the first fails, the second still runs, and the command fails.
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    ran = tmp_path / "ran"
+
+    for (name, status) in (("fork_lint.sh", 1), ("fork_docs.sh", 0)):
+        (scripts / name).write_text(f'#!/bin/bash\necho "{name} $*" >> "{ran}"\nexit {status}\n', encoding="utf-8")
+        (scripts / name).chmod(0o755)
+
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "fork_before_push.sh"), encoding="utf-8") as handle:
+        (scripts / "fork_before_push.sh").write_text(handle.read(), encoding="utf-8")
+
+    done = subprocess.run(["bash", str(scripts / "fork_before_push.sh"), "origin/main"],
+                          capture_output=True,
+                          text=True,
+                          check=False)
+
+    assert ran.read_text(encoding="utf-8").splitlines() == ["fork_lint.sh origin/main", "fork_docs.sh "]
+    assert done.returncode == 1 and "FAILED before the push: fork_lint.sh" in done.stdout
+
+    (scripts / "fork_lint.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+
+    assert subprocess.run(["bash", str(scripts / "fork_before_push.sh")], capture_output=True,
+                          check=False).returncode == 0
 
 
 def test_the_prose_styles_are_committed_and_never_downloaded():
