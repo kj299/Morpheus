@@ -427,8 +427,8 @@ another link or nowhere, or whose target passes through another link on its way 
 opens as another folder than its words name), and a submodule, cannot be read that way: one that stands where such
 a file or folder does, or anywhere inside a skill, is reported as not cleared (`unreadable_entry`), and every other
 submodule the update changed is named under the table as not read, since its files are another repository's,
-whatever `.gitmodules` or the checkout's configuration says of ignoring it. Run the audit in the submodule's own
-checkout for those. At most 500 links are followed, through 200,000 file names; past that the table says how many
+whatever `.gitmodules` or the checkout's configuration says of ignoring it. Run the audit in the checkout of that
+submodule for those. At most 500 links are followed, through 200,000 file names; past that the table says how many
 were not.
 
 One audit reads at most 2 MiB of these files, the smallest first, and no file over 1 MiB: reading one costs

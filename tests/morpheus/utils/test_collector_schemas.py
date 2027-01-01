@@ -21,8 +21,9 @@ the samples.
 the feeds write them -- IPFIX in a packet capture, Entra ID sign-in records, Zeek `ssl.log`/`x509.log`, `http.log` and
 `dns.log`, unified audit log records, Sysmon events, Telegraf's SNMP metrics and MAC notification traps, ARP and TCP
 captures, FreeRADIUS detail files, a Kea lease log, osquery results, Zeek `conn.log`, a Workday report, Entra ID's
-audit log, ServiceNow's CMDB history and NetBox's changelog -- carrying only what each format carries. Reading them back through
-`FlowRecordNormalizeStage` and the `collector_schemas` schemas has to give the samples column for column, except
+audit log, ServiceNow's CMDB history and NetBox's changelog -- carrying only what each format carries. Reading them
+back through `FlowRecordNormalizeStage` and the `collector_schemas` schemas has to give the samples column for
+column, except
 what a format cannot carry, which is named here and has to be null rather than invented.
 """
 

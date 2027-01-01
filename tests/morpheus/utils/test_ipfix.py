@@ -225,12 +225,12 @@ def test_a_withdrawn_template_reads_no_records_and_the_read_ends(tmp_path):
 
     templates = {}
     ipfix.decode_message(_message((2, struct.pack("!HH", 256, 0))), "192.0.2.11", templates)
-    assert templates == {}
+    assert not templates
 
     zero = _message((2, struct.pack("!HH", 302, 1) + struct.pack("!HH", 1, 0)), (302, b"\x00" * 4))
     empty_variable = _message((2, struct.pack("!HH", 303, 1) + struct.pack("!HH", 82, 65535)), (303, b"\x00" * 3))
 
-    assert ipfix.decode_message(zero, "192.0.2.11", {}) == []
+    assert not ipfix.decode_message(zero, "192.0.2.11", {})
     # Three records of one empty variable-length field each: every one moves the read on by its length byte.
     assert len(ipfix.decode_message(empty_variable, "192.0.2.11", {})) == 3
 
