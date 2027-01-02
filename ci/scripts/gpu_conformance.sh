@@ -196,6 +196,7 @@ UNMARKED=(
     tests/morpheus/stages/test_kafka_source_provenance.py
     tests/morpheus/stages/test_lineage_stage_cli.py
     tests/morpheus/stages/test_partition_merge_stage.py
+    tests/morpheus/stages/test_preallocator_mixin.py
     tests/morpheus/stages/test_stage_checkpoint.py
     tests/morpheus/stages/test_telemetry_base.py
     tests/morpheus/utils/test_abp_scorer.py
