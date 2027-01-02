@@ -20,6 +20,8 @@ import logging
 import pytest
 
 from _utils.frames import column_values
+from _utils.frames import drive_batches
+from _utils.frames import every_cut
 from morpheus.config import Config
 from morpheus.messages import ControlMessage
 from morpheus.messages import MessageMeta
@@ -418,3 +420,90 @@ def test_aggregate_distinct_counts_the_values_a_window_takes(config: Config):
 def test_an_unknown_aggregate_is_refused(config: Config):
     with pytest.raises(ValueError, match="aggregate"):
         TC5DriftStage(config, aggregate="median")
+
+
+# A composed pipeline puts this stage behind a seal, which hands it a few whole windows however the source is cut, so a
+# sweep over the source's batches never gives it a small one. These drive the stage itself. The rows that must leave no
+# state behind are named.
+SCORES = [
+    # (principal, window, score, whether the stage keeps anything of it)
+    (ALICE, 100, 1.0, True),
+    (BOB, 100, 3.0, True),
+    (ALICE, 101, 1.2, True),
+    (BOB, 101, 2.5, True),
+    (ALICE, 102, 1.6, True),
+    (BOB, 102, None, False),
+    (ALICE, 101, 9.0, False),
+    (ALICE, 103, 2.1, True),
+    (BOB, 103, 2.7, True),
+    (ALICE, 104, 2.7, True),
+    (None, 104, 5.0, False),
+    (BOB, 104, 3.1, True),
+    (ALICE, 107, 2.0, True),
+    (BOB, 105, 3.6, True),
+    (ALICE, 108, 2.4, True),
+    (BOB, 106, 4.4, True),
+]
+SCORE_FRAME = {
+    "user_principal": [row[0] for row in SCORES],
+    "window_id": [row[1] for row in SCORES],
+    "mean_abs_z": [row[2] for row in SCORES],
+}
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_trajectory_is_the_same_however_the_stream_is_batched(config: Config):
+    whole = drive_batches(config, TC5DriftStage(config, ceiling=6.0), SCORE_FRAME, [len(SCORES)])
+
+    assert max(row["drift_rising_windows"] or 0 for row in whole) >= 4
+    assert any(row["drift_run_restarted"] for row in whole)
+    assert any(row["drift_windows_to_ceiling"] for row in whole)
+
+    for sizes in every_cut(len(SCORES)):
+        assert drive_batches(config, TC5DriftStage(config, ceiling=6.0), SCORE_FRAME, sizes) == whole, sizes
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_forgotten_window_would_be_seen(config: Config):
+    alone = [1] * len(SCORES)
+    whole = drive_batches(config, TC5DriftStage(config), SCORE_FRAME, alone)
+    seen = [
+        drive_batches(config, TC5DriftStage(config), SCORE_FRAME, alone, forget=position) != whole
+        for position in range(len(SCORES))
+    ]
+
+    # Nothing follows a principal's last window to miss it: the last two rows.
+    assert seen == [row[3] for row in SCORES[:-2]] + [False, False]
+
+
+# Three events a window: two of one principal and one of another. An aggregate reads a window from one message, which
+# is what the seal in front of it provides, so these batches are cut between windows and never inside one.
+WINDOW_ROWS = 3
+SEALED_SCORES = [1.0, 1.4, 3.0, 1.1, 1.9, 2.5, 2.0, 2.0, 2.9, 2.6, 2.2, 3.3, 2.1, 2.3, 3.8, 3.0, 3.6, 3.1]
+SEALED_WINDOWS = len(SEALED_SCORES) // WINDOW_ROWS
+SEALED_FRAME = {
+    "user_principal": [ALICE, ALICE, BOB] * SEALED_WINDOWS,
+    "window_id": [100 + position // WINDOW_ROWS for position in range(len(SEALED_SCORES))],
+    "mean_abs_z": SEALED_SCORES,
+}
+
+
+@pytest.mark.gpu_and_cpu_mode
+@pytest.mark.parametrize("aggregate", ["mean", "max", "distinct"])
+def test_sealed_windows_give_one_trajectory_however_many_arrive_together(config: Config, aggregate: str):
+
+    def _rows(sizes: list, forget: int = None) -> list:
+        return drive_batches(config,
+                             TC5DriftStage(config, aggregate=aggregate),
+                             SEALED_FRAME, [WINDOW_ROWS * size for size in sizes],
+                             forget=forget)
+
+    whole = _rows([SEALED_WINDOWS])
+
+    for sizes in every_cut(SEALED_WINDOWS):
+        assert _rows(sizes) == whole, sizes
+
+    # And a window forgotten would be seen, except the last, which nothing follows.
+    alone = [1] * SEALED_WINDOWS
+    assert [_rows(alone, forget=position) != whole
+            for position in range(SEALED_WINDOWS)] == [True] * (SEALED_WINDOWS - 1) + [False]

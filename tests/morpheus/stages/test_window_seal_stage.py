@@ -17,6 +17,8 @@
 import pandas as pd
 import pytest
 
+from _utils.frames import drive_batches
+from _utils.frames import every_cut
 from morpheus.common import TypeId
 from morpheus.config import Config
 from morpheus.config import ExecutionMode
@@ -455,3 +457,82 @@ def test_a_stop_and_restore_round_trip_keeps_the_clock(config: Config):
     flushed = _one_frame(resumed.on_completed())
 
     assert sorted(flushed["entity"]) == ["a", "b"]
+
+
+# --- Batching ---------------------------------------------------------------------------------------------------
+
+# period=100s, lateness=30s, as above. A composed pipeline can put only large messages in front of this stage however
+# its source is cut, so these drive the stage itself. Each window has one late row at most: late rows of one window
+# that arrive together are one publication and share a revision, and apart they are two, so there the answer does
+# follow the batches. `test_late_rows_never_join_a_published_window` holds the revisions.
+ROWS = [
+    # (event_uid, entity, seconds, whether a later answer depends on the stage having kept it)
+    ("u01", "a", 10, True),
+    ("u02", "b", 50, True),
+    ("u03", "a", 120, True),
+    ("u04", None, 40, True),
+    ("u05", "b", 20, True),
+    ("u06", "a", None, False),
+    ("u07", "a", 115, True),
+    ("u08", "b", 131, True),
+    ("u09", "a", 30, False),
+    ("u10", "b", 180, True),
+    ("u11", "a", YEARS_AHEAD_NS // SECOND_NS, False),
+    ("u12", "a", 231, True),
+    ("u13", "b", 150, False),
+    ("u14", "a", 210, True),
+    ("u15", "b", 205, True),
+    ("u16", "b", 390, True),
+    ("u17", "a", 460, True),
+    ("u18", "b", 455, True),
+]
+ROW_FRAME = {
+    "event_uid": [row[0] for row in ROWS],
+    "entity": [row[1] for row in ROWS],
+    "event_time": [None if row[2] is None else row[2] * SECOND_NS for row in ROWS],
+}
+
+
+def _published(config: Config, sizes: list, forget: int = None, **kwargs) -> dict:
+    """Every publication and its rows in the order they left. When a late, unreadable or refused row leaves follows the
+    batch it came in, so the order of the publications is not compared."""
+    publications = {}
+
+    for row in drive_batches(config, make_stage(config, entity_key_column="entity", **kwargs), ROW_FRAME, sizes,
+                             forget):
+        publications.setdefault((row["window_id"], row["sealed_by"], row["is_late"]), []).append(row)
+
+    return publications
+
+
+@pytest.mark.gpu_and_cpu_mode
+@pytest.mark.parametrize("order_columns", [None, ["event_time", "event_uid"]], ids=["arrival", "ordered"])
+def test_windows_are_published_the_same_however_the_stream_is_batched(config: Config, order_columns: list):
+    whole = _published(config, [len(ROWS)], order_columns=order_columns)
+
+    assert {
+        key: sorted(row["event_uid"] for row in rows)
+        for (key, rows) in whole.items()
+    } == {
+        (0, "watermark", False): ["u01", "u02", "u04", "u05"],
+        (1, "watermark", False): ["u03", "u07", "u08", "u10"],
+        (2, "watermark", False): ["u12", "u14", "u15"],
+        (3, "watermark", False): ["u16"],
+        (4, "flush", False): ["u17", "u18"],
+        (0, "watermark", True): ["u09"],
+        (1, "watermark", True): ["u13"],
+        (-1, "invalid", False): ["u06"],
+        (-1, "refused", False): ["u11"],
+    }
+
+    for sizes in every_cut(len(ROWS)):
+        assert _published(config, sizes, order_columns=order_columns) == whole, sizes
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_forgotten_row_would_be_seen(config: Config):
+    alone = [1] * len(ROWS)
+    whole = _published(config, alone)
+
+    assert [_published(config, alone, forget=position) != whole
+            for position in range(len(ROWS))] == [row[3] for row in ROWS]
