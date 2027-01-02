@@ -43,6 +43,10 @@ import envelope as universal_envelope  # noqa: E402
 import golden  # noqa: E402
 import telemetry_pipeline as tp  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 NS = tp.NS_PER_SECOND
 
 
@@ -153,12 +157,8 @@ def test_against_golden(result: pd.DataFrame):
 @pytest.mark.gpu_and_cpu_mode
 def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     # Control 5, batching must be irrelevant: one frame, three frames, and one frame per row, per class.
-    def split(frame: pd.DataFrame, parts: int) -> list[pd.DataFrame]:
-        size = max(1, len(frame) // parts)
-        return [frame.iloc[start:start + size].reset_index(drop=True) for start in range(0, len(frame), size)]
-
-    thirds = {name: split(frame, 3) for (name, frame) in corpus.items()}
-    by_row = {name: split(frame, len(frame)) for (name, frame) in corpus.items()}
+    thirds = {name: golden.split(frame, 3) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, tp.run_pipeline(pipeline_config, corpus, batches=thirds)) is None
     assert diff_frames(result, tp.run_pipeline(pipeline_config, corpus, batches=by_row)) is None

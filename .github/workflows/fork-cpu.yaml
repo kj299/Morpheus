@@ -158,10 +158,15 @@ jobs:
       # after this one. pytest is the step's last command, with nothing after it and nothing joined to it, so the
       # step ends as pytest did: this shell has no pipefail, and a pipe or an `||` after pytest would pass a leg
       # whose tests failed. tests/morpheus/determinism/test_cpu_tier_legs.py runs the step with a pytest that fails.
+      #
+      # A pull request runs the short batching sweep and everything else runs the full one, a batch for every row of
+      # every corpus: a push to the base, which is every merge, and a run started by hand. The sweep was most of the
+      # time of the largest files. tests/morpheus/determinism/golden.py says what the short one keeps.
       - name: Run this leg of the CPU tiers
         shell: bash -el {0}
         env:
           LEG: ${{ matrix.leg }}
+          MORPHEUS_BATCH_SWEEP: ${{ github.event_name == 'pull_request' && 'short' || 'full' }}
         run: |
           GIVEN="$(python ci/scripts/cpu_tier_legs.py arguments "${LEG}")"
           mapfile -t TIERS <<< "${GIVEN}"

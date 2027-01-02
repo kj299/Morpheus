@@ -111,8 +111,9 @@ by what happened to fall beside it.
 The next files are not split, by the same measurement: `test_application_harness.py` is its sweep for 785 of 818
 seconds, `test_network_harness.py` for 336 of 371, `test_estate_harness.py` for 426 of 463 and
 `test_telemetry_harness.py` for 299 of 331, so a part that holds the sweep is 90 to 96% of each file, and each of
-them fits in a leg as it is. What would shorten them is a shorter sweep, which is a change to the tests and not to
-where they run.
+them fits in a leg as it is. What shortens them is a shorter sweep, which a pull request has run since 2027-01-02
+(`fine_batches` in `tests/morpheus/determinism/golden.py`). The figures above are of the full sweep, which runs on the
+base. **Record the seconds from a pull request's run**: the legs are balanced for the run somebody waits for.
 """
 
 

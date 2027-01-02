@@ -45,6 +45,10 @@ import envelope as universal_envelope  # noqa: E402
 import estate_pipeline as ep  # noqa: E402
 import golden  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 NS = ep.NS_PER_SECOND
 
 THREE_LAYER_CHAINS = 15
@@ -170,7 +174,7 @@ def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFra
 def test_batch_split_sweep_by_row(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     # The same control at its extreme, one frame per row. Slow because the union then arrives as more than a
     # thousand single-row messages, which is the point: nothing about a chain may depend on that.
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, ep.run_pipeline(pipeline_config, corpus, batches=by_row)) is None
 

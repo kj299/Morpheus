@@ -244,7 +244,7 @@ def test_against_golden(result: pd.DataFrame):
 @pytest.mark.gpu_and_cpu_mode
 def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     thirds = {name: golden.split(frame, 3) for (name, frame) in corpus.items()}
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, np_.run_pipeline(pipeline_config, corpus, batches=thirds)) is None
     assert diff_frames(result, np_.run_pipeline(pipeline_config, corpus, batches=by_row)) is None
