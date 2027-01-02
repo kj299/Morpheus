@@ -39,6 +39,14 @@ def pandas_frame(meta: MessageMeta) -> pd.DataFrame:
     return df.to_pandas() if hasattr(df, "to_pandas") else df
 
 
+def _records(messages: list) -> list:
+    """Every row of `messages` as a dictionary with its gaps as `None`."""
+    return [{
+        name: cell(value)
+        for (name, value) in row.items()
+    } for message in messages for row in pandas_frame(message).to_dict("records")]
+
+
 def drive(config: Config, stage, payload: dict) -> pd.DataFrame:
     """`payload` through `stage.on_data` once, as the execution mode's frame type, and the result as pandas."""
     meta = MessageMeta(get_df_class(config.execution_mode)(payload))
@@ -64,7 +72,8 @@ def every_cut(rows: int) -> list:
 def drive_batches(config: Config, stage, payload: dict, sizes: list, forget: int = None) -> list:
     """
     `payload` through one `stage` in consecutive batches of `sizes` rows, and every row that came out as a dictionary
-    with its gaps as `None`.
+    with its gaps as `None`. A stage that emits messages of its own rather than writing on the one it was handed is
+    also told that the stream has ended, so what it was still holding comes out too.
 
     With `forget`, the stage is put back to the state it had before the batch at that position: the defect a test of
     batching exists to find, planted so that the test can show its rows would reveal it.
@@ -75,13 +84,21 @@ def drive_batches(config: Config, stage, payload: dict, sizes: list, forget: int
 
     for (position, size) in enumerate(sizes):
         before = {name: copy.deepcopy(getattr(stage, name)) for name in stage._checkpoint_attributes}
-        df = drive(config, stage, {name: values[start:start + size] for (name, values) in payload.items()})
-        rows.extend({name: cell(value) for (name, value) in row.items()} for row in df.to_dict("records"))
+        meta = MessageMeta(
+            get_df_class(config.execution_mode)({
+                name: values[start:start + size]
+                for (name, values) in payload.items()
+            }))
+        emitted = stage.on_data(meta)
+        rows.extend(_records(emitted if isinstance(emitted, list) else [meta]))
         start += size
 
         if (position == forget):
             for (name, value) in before.items():
                 setattr(stage, name, value)
+
+    if (isinstance(emitted, list)):
+        rows.extend(_records(stage.on_completed() or []))
 
     return rows
 
