@@ -226,7 +226,8 @@ Documentation lives under `docs/source` and in the `README.md` files beside the 
 ```bash
 micromamba create -n morpheus-docs -f ci/scripts/cpu_env/linux-64-docs.lock
 micromamba activate morpheus-docs
-python -m pip install --no-deps -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt
+python -m pip install --no-deps --require-hashes --only-binary :all: \
+  -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt
 python ci/scripts/cpu_env/overlay_fork_sources.py "${MORPHEUS_ROOT}"
 ci/scripts/fork_docs.sh
 ```

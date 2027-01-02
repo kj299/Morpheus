@@ -190,14 +190,13 @@ files:
 
   # dfp example conda dependencies
 
+# Those that supply a package, and no others: whoever controls a channel can publish a package under any name, and a
+# solve prefers the first channel that has the name. ci/conda/recipes/run_conda_build.sh builds from the same four.
 channels:
   - conda-forge
-  - huggingface
   - rapidsai
-  - rapidsai-nightly
   - nvidia
   - nvidia/label/dev
-  - pytorch
 
 dependencies:
 

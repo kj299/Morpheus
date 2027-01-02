@@ -139,7 +139,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                      action="append",
                      dest="allow_hosts",
                      help="a destination that is ordinary here, added to the default list; a leading dot allows "
-                     "every host under a domain")
+                     "every host under a domain, and github.com/acme is an account on GitHub")
     run.add_argument("--replace-allowlist",
                      action="store_true",
                      help="use only the --allow-host values, without the default list")

@@ -76,9 +76,11 @@ All of the following instructions assume that the given variable has been define
 
 ```bash
 export MORPHEUS_ROOT=$(pwd)/morpheus
-git clone https://github.com/nv-morpheus/Morpheus.git $MORPHEUS_ROOT
+git clone https://github.com/kj299/Morpheus.git $MORPHEUS_ROOT
 cd $MORPHEUS_ROOT
 ```
+
+This is the fork, whose files the rest of this page describes. To work on the upstream project instead, clone `https://github.com/nv-morpheus/Morpheus.git` and follow the guide in that repository.
 
 Ensure all submodules are checked out:
 
@@ -101,7 +103,7 @@ This workflow utilizes a Docker container to set up most dependencies ensuring a
    ```bash
    ./docker/build_container_dev.sh
    ```
-   1. The container tag will default to `morpheus:YYMMDD` where `YYMMDD` is the current 2 digit year, month and day respectively. The tag can be overridden by setting `DOCKER_IMAGE_TAG`. For example,
+   1. The container image will default to `morpheus:dev-YYMMDD-amd64` where `YYMMDD` is the current 2 digit year, month and day respectively. The tag can be overridden by setting `DOCKER_IMAGE_TAG`. For example,
       ```bash
       DOCKER_IMAGE_TAG=my_tag ./docker/build_container_dev.sh
       ```
@@ -111,8 +113,9 @@ This workflow utilizes a Docker container to set up most dependencies ensuring a
    ```bash
    ./docker/run_container_dev.sh
    ```
-   1. The container tag follows the same rules as `build_container_dev.sh` and will default to the current `YYMMDD`. Specify the desired tag with `DOCKER_IMAGE_TAG`. For example, `DOCKER_IMAGE_TAG=my_tag ./docker/run_container_dev.sh`
+   1. The container tag follows the same rules as `build_container_dev.sh` and will default to the `dev-YYMMDD-amd64` of the current day. To run an image built on another day, or under another tag, specify it with `DOCKER_IMAGE_TAG`. For example, `DOCKER_IMAGE_TAG=my_tag ./docker/run_container_dev.sh`
    2. This will automatically mount the current working directory to `/workspace`.
+   3. The container cannot use your `ssh-agent` unless you start it with `DOCKER_FORWARD_SSH_AGENT=1`, for instance to push over SSH from inside it. While it runs, everything in it can then sign in with your keys.
 
 3. Compile Morpheus
    ```bash
@@ -147,9 +150,9 @@ The fork's own CI environments, `cpu-test`, `cpu-docs` and `cpu-build`, are defi
 ##### Updating Morpheus Dependencies
 Changes to Morpheus dependencies can be made in the `dependencies.yaml` file, then run `rapids-dependency-file-generator` to update the individual environment files in the `conda/environments` directory  .
 
-Install `rapids-dependency-file-generator` into the base Conda environment:
+Install `rapids-dependency-file-generator` into the base Conda environment, at the release `.pre-commit-config.yaml` names:
 ```bash
-conda run -n base --live-stream pip install rapids-dependency-file-generator
+conda run -n base --live-stream pip install rapids-dependency-file-generator==1.13.11
 ```
 
 Then to generate update the individual environment files run:
@@ -169,7 +172,7 @@ When ready, commit both the changes to the `dependencies.yaml` file and the upda
 1. Set up environment variables and clone the repo:
    ```bash
    export MORPHEUS_ROOT=$(pwd)/morpheus
-   git clone https://github.com/nv-morpheus/Morpheus.git $MORPHEUS_ROOT
+   git clone https://github.com/kj299/Morpheus.git $MORPHEUS_ROOT
    cd $MORPHEUS_ROOT
    ```
 1. Ensure all submodules are checked out:
@@ -219,6 +222,7 @@ When ready, commit both the changes to the `dependencies.yaml` file and the upda
       ```bash
       python ./ci/scripts/download_kafka.py
       ```
+      The script compares the archive with the SHA-512 written in it before it unpacks anything. To use another archive, set `MORPHEUS_KAFKA_URL` to its address, `MORPHEUS_KAFKA_TAR_DIR` to the folder inside it, and `MORPHEUS_KAFKA_SHA512` to its digest; without a digest the script stops.
 
    - Run all tests (this will skip over tests that require optional dependencies which are not installed):
       ```bash
@@ -238,83 +242,39 @@ When ready, commit both the changes to the `dependencies.yaml` file and the upda
 
 ### Quick Launch Kafka Cluster
 
-Launching a full production Kafka cluster is outside the scope of this project; however, if a quick cluster is needed for testing or development, one can be quickly launched via Docker Compose. The following commands outline that process. Refer to [this](https://medium.com/big-data-engineering/hello-kafka-world-the-complete-guide-to-kafka-with-docker-and-python-f788e2588cfc) guide for more in-depth information:
+Launching a full production Kafka cluster is outside the scope of this project; however, if a quick cluster is needed for testing or development, a single broker can be launched with Docker. The following commands outline that process. They use the image the Apache Kafka project publishes; refer to [its guide](https://github.com/apache/kafka/blob/3.9.2/docker/examples/README.md) for more in-depth information:
 
-1. Install `docker-compose-plugin` if not already installed:
-
-   ```bash
-   apt-get update
-   apt-get install docker-compose-plugin
-   ```
-2. Clone the `kafka-docker` repo from the Morpheus repo root:
+1. Name the image, in each terminal that launches a container from it:
 
    ```bash
-   git clone https://github.com/wurstmeister/kafka-docker.git
+   export KAFKA_IMAGE=apache/kafka:3.9.2@sha256:05b4616e0702ef2729327705d54ad6b50ea70b271c4b730fabd2320789fb7b02
    ```
-3. Change directory to `kafka-docker`:
+   Docker goes by the digest, so this is the same image on every machine and on every day. It holds the same Kafka release that `ci/scripts/download_kafka.py` downloads for the tests.
+2. Launch Kafka:
 
    ```bash
-   cd kafka-docker
+   docker run -d --rm --name morpheus-kafka -p 127.0.0.1:9092:9092 ${KAFKA_IMAGE}
    ```
-4. Export the IP address of your Docker `bridge` network:
-
-   ```bash
-   export KAFKA_ADVERTISED_HOST_NAME=$(docker network inspect bridge | jq -r '.[0].IPAM.Config[0].Gateway')
-   ```
-5. Update the `kafka-docker/docker-compose.yml`, performing two changes:
-   1. Update the `ports` entry to:
-      ```yaml
-      ports:
-         - "0.0.0.0::9092"
-      ```
-      This will prevent the containers from attempting to map IPv6 ports.
-   1. Change the value of `KAFKA_ADVERTISED_HOST_NAME` to match the value of the `KAFKA_ADVERTISED_HOST_NAME` environment variable from the previous step. For example, the line should be similar to:
-
-      ```yaml
-      environment:
-         KAFKA_ADVERTISED_HOST_NAME: 172.17.0.1
-      ```
-      Which should match the value of `$KAFKA_ADVERTISED_HOST_NAME` from the previous step:
-
-      ```bash
-      $ echo $KAFKA_ADVERTISED_HOST_NAME
-      "172.17.0.1"
-      ```
-   1. Change the value of `DOCKER_API_VERSION` to an updated version. The default version `1.22` is no longer supported by Kafka. The supported version can be obtained by running `docker version` command and looking into `API version` field. For example, if the `API version` of the machine is `1.47`, the configuration should be updated to:
-
-      ```yaml
-      environment:
-         DOCKER_API_VERSION: 1.47
-      ```
-6. Launch Kafka with 3 instances:
-
-   ```bash
-   docker compose up -d --scale kafka=3
-   ```
-   In practice, 3 instances have been shown to work well. Use as many instances as required. Keep in mind each instance takes about 1 GB of memory.
-7. Launch the Kafka shell
-   1. To configure the cluster, you will need to launch into a container that has the Kafka shell.
+   This is one broker, which needs no ZooKeeper. Morpheus reaches it with `--bootstrap_servers localhost:9092`; the value `auto` does not find it. The broker asks for no password, so it is published on `127.0.0.1` and not on every interface. Before Docker 28.0.0, other machines on the same network segment [could still reach such a port](https://docs.docker.com/engine/network/port-publishing/). The broker is ready when `docker logs morpheus-kafka` shows `Kafka Server started`.
+3. Launch the Kafka shell
+   1. To configure the cluster, you will need to launch a second container, which has the Kafka command line tools.
    2. You can do this with:
-      ```bash
-      ./start-kafka-shell.sh $KAFKA_ADVERTISED_HOST_NAME
-      ```
-   3. However, this makes it difficult to load data into the cluster. Instead, you can manually launch the Kafka shell by running:
       ```bash
       # Change to the morpheus root to make it easier for mounting volumes
       cd ${MORPHEUS_ROOT}
 
       # Run the Kafka shell Docker container
-      docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock \
-         -e HOST_IP=$KAFKA_ADVERTISED_HOST_NAME -e ZK=$2 \
-         -v $PWD:/workspace wurstmeister/kafka /bin/bash
+      docker run --rm -it --network container:morpheus-kafka \
+         -v $PWD:/workspace:ro -w /workspace ${KAFKA_IMAGE} /bin/bash
       ```
-      Note the `-v $PWD:/workspace`. This will make anything in your current directory available in `/workspace`.
-   4. Once the Kafka shell has been launched, you can begin configuring the cluster. All of the following commands require the argument `--bootstrap-server`. To simplify things, set the `BOOTSTRAP_SERVER` and `MY_TOPIC` variables:
+      Note the `-v $PWD:/workspace:ro`. This will make anything in your current directory available in `/workspace`, to read and not to change. The `--network container:morpheus-kafka` gives the shell the network of the broker, which is `localhost:9092` there too.
+   3. Once the Kafka shell has been launched, you can begin configuring the cluster. All of the following commands require the argument `--bootstrap-server`. To simplify things, put the tools on the path and set the `BOOTSTRAP_SERVER` and `MY_TOPIC` variables:
       ```bash
-      export BOOTSTRAP_SERVER=$(broker-list.sh)
+      export PATH=$PATH:/opt/kafka/bin
+      export BOOTSTRAP_SERVER=localhost:9092
       export MY_TOPIC="your-topic-here"
       ```
-8. Create the topic
+4. Create the topic
 
    ```bash
    # Create the topic
@@ -328,7 +288,7 @@ Launching a full production Kafka cluster is outside the scope of this project; 
    ```
    **Note:** If you are using `to-kafka`, ensure your output topic is also created.
 
-9. Generate input messages
+5. Generate input messages
    1. In order for Morpheus to read from Kafka, messages need to be published to the cluster. You can use the `kafka-console-producer.sh` script to load data:
 
       ```bash
@@ -344,6 +304,11 @@ Launching a full production Kafka cluster is outside the scope of this project; 
       ```
 
       **Note:** This will consume messages.
+6. Stop Kafka. The topics are kept in the broker's container, which this removes:
+
+   ```bash
+   docker stop morpheus-kafka
+   ```
 
 ### Troubleshooting the Build
 
@@ -352,9 +317,12 @@ Due to the large number of dependencies, it's common to run into build issues. T
  - Issues with the build cache
    - To avoid rebuilding every compilation unit for all dependencies after each change, a fair amount of the build is cached. By default, the cache is located at `${MORPHEUS_ROOT}/.cache`. The cache contains both compiled object files, source repositories, ccache files, clangd files and even the cuDF build.
    - The entire cache folder can be deleted at any time and will be redownload/recreated on the next build
- - Message indicating `git apply ...` failed
-   - Many of the dependencies require small patches to make them work. These patches must be applied once and only once. If this error displays, try deleting the offending package from the `build/_deps/<offending_package>` directory or from `.cache/cpm/<offending_package>`.
-   - If all else fails, delete the entire `build/` directory and `.cache/` directory.
+ - Message indicating that a package could not be fetched at a commit, or that a patch does not apply
+   - The build takes the sources of RAPIDS-CMake, CCCL, MatX, pybind11 and RxCpp at one commit each, written in `CMakeLists.txt` and `cmake/dependencies_core.cmake`, applies the small patches some of them need, and keeps the result in `.cache/cpm/pinned/<package>-<version>-<key>`. A package that failed leaves nothing there, so running the configure step again is enough once the network is back. A patch that does not apply means the commit was moved without its patch.
+ - Message indicating `CPM: <package> not found via find_package`
+   - Every other package has to be installed, and the build downloads none of them: a release tag or a branch can be moved to other code, which would then run on your machine. Create the environment again from `conda/environments/`, or install the package it names. To let the build download what it does not find, from wherever the tag points that day, add `-DMORPHEUS_DOWNLOAD_UNPINNED=ON` to `CMAKE_CONFIGURE_EXTRA_ARGS`.
+ - Building from your own copy of a package, or on a machine that cannot reach GitHub
+   - Add `-DCPM_<package>_SOURCE=<folder>` to `CMAKE_CONFIGURE_EXTRA_ARGS`, with the name as it is written in `cmake/dependencies_core.cmake`, or `-DFETCHCONTENT_SOURCE_DIR_RAPIDS-CMAKE=<folder>` for RAPIDS-CMake. The folder is used as it is: no patch is applied to it.
  - Older build artifacts when performing an in-place build.
    - When built with `MORPHEUS_PYTHON_INPLACE_BUILD=ON` compiled libraries will be deployed in-place in the source tree, and older build artifacts exist in the source tree. Remove these with:
        ```bash

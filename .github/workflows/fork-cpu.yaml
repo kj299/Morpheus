@@ -133,6 +133,11 @@ jobs:
           git lfs ls-files --include="models/inventory/**"
           ! git lfs ls-files --include="models/inventory/**" | grep -q " - "
 
+      # The program that installs the environment, held to its SHA-256: the action would download it by its version and
+      # check nothing. The action is then given the file and told to download none, in every job that uses it.
+      - name: Fetch micromamba and check it
+        run: ci/scripts/cpu_env/fetch_micromamba.sh "${RUNNER_TEMP}/micromamba-checked/micromamba"
+
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
@@ -140,7 +145,8 @@ jobs:
           # of dependencies.yaml, and ci/scripts/cpu_env/make_lock.py generates this lock from it. A fresh solve on
           # the runner went wrong twice in two different ways (sharded repodata missing dlpack 0.8; a libarrow build
           # without libgflags), which is the argument for installing exactly what was verified.
-          micromamba-version: '2.9.0-0'
+          micromamba-binary-path: ${{ runner.temp }}/micromamba-checked/micromamba
+          download-micromamba: false
           environment-name: morpheus
           environment-file: ci/scripts/cpu_env/linux-64-cpu.lock
           cache-environment: true
@@ -219,11 +225,15 @@ jobs:
           git lfs ls-files --include="models/inventory/**"
           ! git lfs ls-files --include="models/inventory/**" | grep -q " - "
 
+      - name: Fetch micromamba and check it
+        run: ci/scripts/cpu_env/fetch_micromamba.sh "${RUNNER_TEMP}/micromamba-checked/micromamba"
+
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
           # The legs' environment, restored from the same cache.
-          micromamba-version: '2.9.0-0'
+          micromamba-binary-path: ${{ runner.temp }}/micromamba-checked/micromamba
+          download-micromamba: false
           environment-name: morpheus
           environment-file: ci/scripts/cpu_env/linux-64-cpu.lock
           cache-environment: true
@@ -302,19 +312,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Fetch micromamba and check it
+        run: ci/scripts/cpu_env/fetch_micromamba.sh "${RUNNER_TEMP}/micromamba-checked/micromamba"
+
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
-          micromamba-version: '2.9.0-0'
+          micromamba-binary-path: ${{ runner.temp }}/micromamba-checked/micromamba
+          download-micromamba: false
           environment-name: morpheus-docs
           environment-file: ci/scripts/cpu_env/linux-64-docs.lock
           cache-environment: true
           init-shell: bash
 
-      # An explicit conda list cannot hold a package only pip carries; make_lock.py pins those beside the lock.
+      # An explicit conda list cannot hold a package only pip carries; make_lock.py pins those beside the lock, each to
+      # its wheel's SHA-256. pip is told to require the digests and to take no source archive, whose build would run
+      # code of its own.
       - name: Install what only pip carries
         shell: bash -el {0}
-        run: python -m pip install --no-deps -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt
+        run: |
+          python -m pip install --no-deps --require-hashes --only-binary :all: \
+            -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt
 
       - name: Overlay the fork's sources onto the installed package
         shell: bash -el {0}
@@ -348,12 +366,16 @@ jobs:
           submodules: true
           persist-credentials: false
 
+      - name: Fetch micromamba and check it
+        run: ci/scripts/cpu_env/fetch_micromamba.sh "${RUNNER_TEMP}/micromamba-checked/micromamba"
+
       - name: Create the environment
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
           # The compilers, the CUDA toolkit and the libraries the core is built against, pinned package by package:
           # the cpu-build file key of dependencies.yaml, locked by ci/scripts/cpu_env/make_lock.py.
-          micromamba-version: '2.9.0-0'
+          micromamba-binary-path: ${{ runner.temp }}/micromamba-checked/micromamba
+          download-micromamba: false
           environment-name: morpheus-build
           environment-file: ci/scripts/cpu_env/linux-64-build.lock
           cache-environment: true

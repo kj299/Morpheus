@@ -57,8 +57,8 @@ class KafkaSourceStage(PreallocatorMixin, GpuAndCpuMixin, SingleOutputSource):
     c : `morpheus.config.Config`
         Pipeline configuration instance.
     bootstrap_servers : str
-        Comma-separated list of bootstrap servers. If using Kafka created via `docker-compose`, this can be set to
-        'auto' to automatically determine the cluster IPs and ports
+        Comma-separated list of bootstrap servers. The value 'auto' asks the Docker daemon, which needs access to
+        Docker's socket, and finds only the brokers of a Docker Compose project named `kafka-docker`.
     input_topic : typing.List[str], default = ["test_pcap"]
         Name of the Kafka topic from which messages will be consumed. To consume from multiple topics,
         repeat the same option multiple times.

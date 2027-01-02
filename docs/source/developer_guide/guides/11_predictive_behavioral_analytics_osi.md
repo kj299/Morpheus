@@ -3959,7 +3959,9 @@ plain JSON types with its entity order kept, so two snapshots of the same histor
 hash seed; every stage that remembers lists the attributes that are its memory and gains `checkpoint_state` and
 `restore_state` from {py:class}`~morpheus.pipeline.checkpoint_mixin.CheckpointMixin`; and
 {py:mod}`~morpheus.utils.stage_checkpoint` snapshots and restores a whole composition and keeps the snapshots in a
-directory a runner restores from on start. Every linear segment of every composed pipeline is cut at its halfway
+directory a runner restores from on start. A snapshot can name only the classes and functions that the modules of the
+trackers define, so a changed one cannot name a program to start. Everything else it says is believed, so only what
+runs the pipeline should be able to write to that directory. Every linear segment of every composed pipeline is cut at its halfway
 row, and only the snapshot's bytes cross the cut. Of the twelve composed then, ten passed on the first run; the eleventh was a
 binding closer that compared a NaN attribute equal to itself only while both sides held the same NaN object,
 which closed every resumed lease as displaced by its own address and is fixed in the closer; the twelfth, the
@@ -5013,7 +5015,7 @@ matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mod
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
 thirteen did again on 2026-12-30, on 2026-12-31 and on 2027-01-01.
 That is sixty-five stages and fifty-eight supporting
-modules, covered by 3,467 distinct tests, itemized in
+modules, covered by 3,541 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a

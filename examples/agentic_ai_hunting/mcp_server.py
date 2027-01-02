@@ -163,7 +163,8 @@ TOOLS = (
                     },
                     "maxItems": 500,
                     "description": "Destinations ordinary for these agents, added to the default list. A "
-                                   "leading dot allows every host under a domain."
+                                   "leading dot allows every host under a domain, and github.com/acme is "
+                                   "an account on GitHub."
                 },
                 "replace_allowlist": {
                     "type": "boolean", "description": "Use only allow_hosts, without the default list."

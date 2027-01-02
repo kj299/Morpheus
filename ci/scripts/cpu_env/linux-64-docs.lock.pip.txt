@@ -1,4 +1,4 @@
-accessible-pygments==0.0.5
-exhale==0.3.7
-nvidia-sphinx-theme==0.0.9.post1
-pydata-sphinx-theme==0.26.0
+accessible-pygments==0.0.5 --hash=sha256:88ae3211e68a1d0b011504b2ffc1691feafce124b845bd072ab6f9f66f34d4b7
+exhale==0.3.7 --hash=sha256:698fe5612bdfb4955ce780ea2441d085fe30c6174b12ef29839dd232c7363504
+nvidia-sphinx-theme==0.0.9.post1 --hash=sha256:21ca60206dff2f380d7783d64bbaf71a5b9cacae53c7d0686f089c16b5a3d45a
+pydata-sphinx-theme==0.26.0 --hash=sha256:485d3947bac0631a143e2c54288e4055b6a66fe1fa5adae91f0728be1ea6d88c

@@ -41,6 +41,8 @@ More advanced users, or those who are interested in using the latest pre-release
 
 > **Note for Arm64/AArch64 users:**
 >
+> This is about upstream's pre-built containers. The container this fork builds is for `amd64` only.
+>
 > In testing, performance issues were observed running on Ubuntu 22.04 and switching to Ubuntu 24.04 resolved the issues. Arm64 users should consider upgrading to the latest release of their Linux distribution.
 > In addition to this, Arm64 users should be aware that most but not all Morpheus pipelines are supported on Arm64. Refer to the [Known Issues](./extra_info/known_issues.md) document for more information.
 
@@ -52,22 +54,25 @@ More advanced users, or those who are interested in using the latest pre-release
 ### Pull the Morpheus Image
 1. Go to [https://catalog.ngc.nvidia.com/orgs/nvidia/teams/morpheus/containers/morpheus/tags](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/morpheus/containers/morpheus/tags)
 1. Choose a version
-1. Download the selected version, for example for `25.10`:
+1. Download the selected version, for example for `25.06`, the newest release on 2027-01-02. The sources of this fork carry the version 25.10, for which upstream has released no container:
     ```bash
-    docker pull nvcr.io/nvidia/morpheus/morpheus:25.10-runtime
+    docker pull nvcr.io/nvidia/morpheus/morpheus:25.06-runtime@sha256:d0e62171420ee98d30ecd40958ecb08695f0a28e49c8cb2e3a478f70ee8325bf
     ```
 
 > **Note about Morpheus versions:**
 >
-> Morpheus uses Calendar Versioning ([CalVer](https://calver.org/)). For each Morpheus release there will be an image tagged in the form of `YY.MM-runtime` this tag will always refer to the latest point release for that version. In addition to this there will also be at least one point release version tagged in the form of `vYY.MM.00-runtime` this will be the initial point release for that version (ex. `v25.10.00-runtime`). In the event of a major bug, we may release additional point releases (ex. `v25.10.01-runtime`, `v25.10.02-runtime` etc...), and the `YY.MM-runtime` tag will be updated to reference that point release.
+> Morpheus uses Calendar Versioning ([CalVer](https://calver.org/)). For each Morpheus release there will be an image tagged in the form of `YY.MM-runtime` this tag will always refer to the latest point release for that version. In addition to this there will also be at least one point release version tagged in the form of `vYY.MM.00-runtime` this will be the initial point release for that version (ex. `v25.06.00-runtime`). In the event of a major bug, we may release additional point releases (ex. `v25.02.03-runtime`), and the `YY.MM-runtime` tag will be updated to reference that point release.
 >
 > Users who want to ensure they are running with the latest bug fixes should use a release image tag (`YY.MM-runtime`). Users who need to deploy a specific version into production should use a point release image tag (`vYY.MM.00-runtime`).
+>
+> Either tag can be moved to another image. The digest after the `@` cannot, and Docker goes by it when it is there. To print the digest of another version, run `docker buildx imagetools inspect nvcr.io/nvidia/morpheus/morpheus:<tag>`.
 
 ### Starting the Morpheus Container
 1. Ensure that [The NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html#installation) is installed.
 1. Start the container downloaded from the previous section:
 ```bash
-docker run --rm -ti --runtime=nvidia --gpus=all --net=host -v /var/run/docker.sock:/var/run/docker.sock nvcr.io/nvidia/morpheus/morpheus:25.10-runtime bash
+docker run --rm -ti --runtime=nvidia --gpus=all --net=host \
+  nvcr.io/nvidia/morpheus/morpheus:25.06-runtime@sha256:d0e62171420ee98d30ecd40958ecb08695f0a28e49c8cb2e3a478f70ee8325bf bash
 ```
 
 Note about some of the flags above:
@@ -76,7 +81,6 @@ Note about some of the flags above:
 | `--runtime=nvidia` | Choose the NVIDIA docker runtime. This enables access to the GPU inside the container. This flag isn't needed if the `nvidia` runtime is already set as the default runtime for Docker. |
 | `--gpus=all` | Specify which GPUs the container has access to. Alternately, a specific GPU could be chosen with `--gpus=<gpu-id>` |
 | `--net=host` | Gives the container the host system's network, so pipelines can reach services such as Kafka running elsewhere on the host; production deployments may opt for an explicit network configuration. |
-| `-v /var/run/docker.sock:/var/run/docker.sock` | Enables access to the Docker socket file from within the running container. This allows launching other Docker containers from within the Morpheus container. |
 
 Skip ahead to the [Models](#models) section.
 
@@ -91,7 +95,7 @@ For details on these libraries and how to use them, refer to the [Morpheus Conda
 
 ```bash
 MORPHEUS_ROOT=$(pwd)/morpheus
-git clone https://github.com/nv-morpheus/Morpheus.git $MORPHEUS_ROOT
+git clone https://github.com/kj299/Morpheus.git $MORPHEUS_ROOT
 cd $MORPHEUS_ROOT
 ```
 

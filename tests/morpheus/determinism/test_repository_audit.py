@@ -49,6 +49,30 @@ IMPORTS_FROM_HISTORY = {
 evaluation measures upstream's `morpheus_dfp` and extracts it from the upstream commit with `git archive` before it
 imports it. Only the named package is excused, and only in the named file."""
 
+NAMES_NO_FILE = {
+    # The names a reader gives files of their own
+    "docs/source/developer_guide/fork_contributing.md": ("tests/morpheus/determinism/golden_CORPUS_expected.csv",
+                                                         "tests/morpheus/stages/test_my_stage.py"),
+    # Files of the upstream commit that each of these names beside them
+    "models/inventory/abp-pcap-xgb/conversion_check.json": ("tests/tests_data/", ),
+    "models/inventory/inventory.json": ("examples/abp_pcap_detection/",
+                                        "models/data/",
+                                        "models/datasets/",
+                                        "models/model-information.csv",
+                                        "models/training-tuning-scripts/"),  # kj299/siem_fun's exporter
+    ".claude/skills/agentic-detection-engineering/references/portable-behavior-list.md": ("scripts/export_behaviors.py",
+                                                                                          ),
+    "examples/agentic_ai_hunting/README.md": ("scripts/export_behaviors.py", "docs/conf/settings.json"),
+    # An agent's configuration file in a repository under attack, as in the README above
+    "python/morpheus/morpheus/utils/agentic_hunt/service.py": ("docs/conf/settings.json", ),
+    # Where the image build puts the environment file it copies
+    "docker/Dockerfile": ("conda/environments/dev.yaml", ),
+}
+"""Paths a file names on purpose although the tree does not hold them, each by its start."""
+
+WRITTEN_PATH = re.compile(r"(?<![\w/.:@$%{}~-])((?:tests|ci|docs|scripts|docker|cmake|conda|python|examples|models)/"
+                          r"(?:[\w.-]+/)*[\w.-]+\.(?:py|sh|ya?ml|json|csv|md|cmake|txt|lock|conf))(?![\w/-])")
+
 
 def _tracked() -> list:
     out = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, check=True, capture_output=True, text=True).stdout
@@ -239,6 +263,67 @@ def test_an_import_of_a_deleted_module_is_seen():
                        "import numpy\n")
 
     assert _unresolved(source, index) == {"morpheus.modules.input.multi_file_source", "morpheus_llm.llm"}
+
+
+def _paths_that_are_gone(name: str, text: str, tracked: set) -> set:
+    """
+    The paths of this repository that `text` names and the tree does not hold. A path may be written from the root or
+    from a folder below it, so one that ends a tracked path is there. What is part of an address is not read: the
+    pages link removed upstream files at the commit that held them, with the path as the link's own words.
+    """
+    gone = set()
+
+    for line in text.splitlines():
+        for written in WRITTEN_PATH.findall(re.sub(r"\[[^\]]*\]\(https?://[^)]*\)", "", line)):
+            if (written not in tracked and not any(path.endswith(f"/{written}") for path in tracked)):
+                gone.add(written)
+
+    return {path for path in gone if not path.startswith(NAMES_NO_FILE.get(name, ("//", )))}
+
+
+def test_a_page_a_script_and_a_recipe_name_only_files_that_are_there():
+    # The conda recipe sent its reader to `test_conda_recipe.py` for the check of its requirements until 2027-01-02.
+    # The check is in test_container_build.py, and no file of the other name was ever committed.
+    tracked = set(_tracked())
+    gone = {}
+
+    for name in sorted(tracked):
+        # Tests make files up. The audit's own tables and the two guides beside them name what was removed, and so do
+        # the change log and the submodule's folder.
+        if (name.startswith(("tests/", "ci/artifacts/", "external/", "examples/agentic_ai_hunting/fixtures/"))
+                or name == "CHANGELOG.md" or re.search(r"guides/1[23]_", name)):
+            continue
+
+        if (name.endswith((".md", ".sh", ".yaml", ".yml", ".py", ".cmake", ".toml", ".txt", ".json"))
+                or os.path.basename(name) == "Dockerfile"):
+            with open(os.path.join(REPO_ROOT, name), encoding="utf-8") as handle:
+                found = _paths_that_are_gone(name, handle.read(), tracked)
+
+            if (found):
+                gone[name] = sorted(found)
+
+    assert gone == {}, f"files that name a path the tree does not have: {gone}"
+
+
+def test_every_path_excused_is_still_named_and_still_gone():
+    tracked = set(_tracked())
+
+    for (name, starts) in NAMES_NO_FILE.items():
+        with open(os.path.join(REPO_ROOT, name), encoding="utf-8") as handle:
+            written = _paths_that_are_gone("", handle.read(), tracked)
+
+        for start in starts:
+            assert any(path.startswith(start) for path in written), f"{name} no longer names a missing {start}"
+
+
+def test_a_path_that_is_gone_is_seen():
+    tracked = {"ci/scripts/a.sh", "python/morpheus/morpheus/stages/b.py"}
+
+    assert _paths_that_are_gone("x", "see `ci/scripts/a.sh` and ./ci/scripts/a.sh, or ci/scripts/gone.sh.",
+                                tracked) == {"ci/scripts/gone.sh"}
+    assert _paths_that_are_gone("x", "[`ci/c.py`](https://github.com/a/b/blob/c6a3b56d/ci/c.py) was removed",
+                                tracked) == set()
+    assert _paths_that_are_gone("x", "[a page](docs/gone.md)", tracked) == {"docs/gone.md"}
 
 
 def test_the_guide_quotes_the_manifest_s_counts(manifest: dict):

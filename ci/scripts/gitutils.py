@@ -34,15 +34,9 @@ def _run_cmd(exe: str, *args: str):
     # Join the args to make the command string (for logging only)
     cmd_str = " ".join(cmd_list)
 
-    # If we only passed in one executable (could be piping commands together) then use a shell
-    shell = len(args) <= 0
-
-    if (shell):
-        # For logging purposes, if we only passed in one executable, then clear the exe name to make logging better
-        exe = ""
-
     try:
-        ret = subprocess.check_output(cmd_list, stderr=subprocess.PIPE, shell=shell)
+        # Never through a shell: the arguments hold file names, and a shell runs what a name like `$(...)` says
+        ret = subprocess.check_output(cmd_list, stderr=subprocess.PIPE)
         output = ret.decode("UTF-8").rstrip("\n")
 
         logging.debug("Running %s command: `%s`, Output: '%s'", exe, cmd_str, output)
@@ -267,13 +261,14 @@ class GitWrapper:
     @staticmethod
     def add_files(*files_to_add):
         """Runs git add on file"""
-        return _git("add", *files_to_add)
+        return _git("add", "--", *files_to_add)
 
     @functools.lru_cache
     @staticmethod
     def get_file_add_date(file_path):
         """Return the date a given file was added to git"""
-        date_str = _run_cmd(f"git log --follow --format=%as -- {file_path} | tail -n 1")
+        # The last line is the oldest commit
+        date_str = _git("log", "--follow", "--format=%as", "--", file_path).rpartition("\n")[2]
         return datetime.datetime.strptime(date_str, "%Y-%m-%d")
 
     @staticmethod

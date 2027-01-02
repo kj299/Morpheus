@@ -54,8 +54,10 @@ MODEL_API_HOSTS = ("api.anthropic.com",
                    "api.x.ai",
                    "statsig.anthropic.com",
                    "api2.cursor.sh")
-"""Where an agent sends its context on every turn. Egress there is the agent working, not a hunt's egress. An entry
-that starts with a dot matches every host under it."""
+"""Where an agent sends its context on every turn. Egress there is the agent working, not a hunt's egress, unless it
+is an upload to the provider's file store (`commands.FILE_STORES`): any key of the workspace a file was uploaded to can
+use it, so an upload made with somebody else's key is theirs. An entry that starts with a dot matches every host
+under it."""
 
 MODEL_API_PATTERN = re.compile(r"^bedrock(?:-runtime|-agent-runtime)?(?:-fips)?\.[a-z0-9-]{1,32}\.amazonaws\.com$")
 """Model endpoints named by region. The whole name is matched: `bedrock.evil.example` is not Amazon's."""
@@ -66,8 +68,14 @@ DEFAULT_ALLOWLIST = ("github.com",
                      "registry.npmjs.org",
                      "pypi.org",
                      "files.pythonhosted.org")
-"""Destinations that are ordinary for a coding agent. Sending there still counts, at a lower severity. An entry that
-starts with a dot allows every host under it."""
+"""
+Destinations that are ordinary for a coding agent. An entry that starts with a dot allows every host under it.
+
+Sending there after a credential was read still counts for AAH-003, at medium. For AAH-002 it counts on GitHub only,
+where anyone can have an account, and there by the account: one the content named and the session had no part in
+(`_Session.worked_with`). An entry such as `github.com/acme` says that an account is the organization's own. The
+package registries are ordinary whatever a content says of them.
+"""
 
 AGENT_PROCESS = re.compile(
     r"(?:^|[/\\\s])(?:claude|cursor|cursor-agent|codex|copilot|windsurf|aider|gemini|cline|goose|amp|opencode)"
@@ -334,7 +342,7 @@ REMOTE_EGRESS = "remote_egress"
 calls `egress_of` has to take its events from `sessions`."""
 
 PUSHED_CREDENTIALS = "pushed_credentials"
-"""Where `_resolve_pushes` leaves the credential files an event's pushes carry, as `(file, host, evidence, the
+"""Where `_resolve_pushes` leaves the credential files an event's pushes carry, as `(file, place, evidence, the
 event that staged it)`."""
 
 
@@ -369,15 +377,15 @@ def _resolve_pushes(group: list) -> None:
         pushed = []
 
         for step in commands.facts(command).git_steps:
-            hosts = commands.apply_git_step(remotes, step)
-            reached.extend(commands.Egress(host, True, step[2]) for host in hosts)
+            places = commands.apply_git_step(remotes, step)
+            reached.extend(commands.pushed_to(place, step[2]) for place in places)
 
             if (step[0] == "stage"):
                 for path in step[1]:
                     staged.setdefault(path, event["ref"])
 
-            pushed.extend((path, host, step[2], staged[path])
-                          for (path, host) in commits.apply(step, commands.git_step_hosts(step, hosts)))
+            pushed.extend((path, place, step[2], staged[path])
+                          for (path, place) in commits.apply(step, commands.git_step_places(step, places)))
 
         event[REMOTE_EGRESS] = tuple(reached)
         event[PUSHED_CREDENTIALS] = tuple(pushed)
@@ -405,6 +413,7 @@ class _Session:
         self._reads: dict = {}
         self._sent_to: dict = {}
         self._read_at: dict = {}
+        self._met: dict | None = None
 
         for position in self.actions:
             for path in self.reads(position):
@@ -416,6 +425,9 @@ class _Session:
                 if (item.sends):
                     # Under every name `_under` would match it by.
                     self._sent_to.update((".".join(labels[start:]), position) for start in range(len(labels) - 1))
+
+                    if (item.account):
+                        self._sent_to[item.account] = position
 
     def egress(self, position: int) -> list:
         if (position not in self._egress):
@@ -430,10 +442,34 @@ class _Session:
 
         return self._reads[position]
 
-    def sends_or_reads_after(self, index: int, hosts, paths) -> bool:
-        """Whether, after `index`, data went to one of the hosts or one of the credential files was read."""
-        return any(self._sent_to.get(host, -1) > index
-                   for host in hosts) or any(self._read_at.get(path, -1) > index for path in paths)
+    def sends_or_reads_after(self, index: int, places, paths) -> bool:
+        """Whether, after `index`, data went to one of the hosts or accounts or one of the credential files was
+        read."""
+        return any(self._sent_to.get(place, -1) > index
+                   for place in places) or any(self._read_at.get(path, -1) > index for path in paths)
+
+    def sent_after(self, index: int, places) -> set:
+        """Those of `places` that data went to after `index`."""
+        return {place for place in places if self._sent_to.get(place, -1) > index}
+
+    def worked_with(self, account: str, index: int, position: int) -> bool:
+        """
+        Whether the account of a code host that the action at `position` sends to is one the session works with,
+        whatever the content at `index` says: a person named it in a prompt before the action, an action named it
+        before the content was read, or git gave it as the repository's own before any action named it.
+        """
+        if (self._met is None):
+            self._met = {"asked": {}, "acted": {}, "told": {}}
+
+            for (at, event) in enumerate(self.group):
+                for (how, accounts) in _accounts_met(self.group, at, event):
+                    for name in accounts:
+                        self._met[how].setdefault(name, at)
+
+        never = len(self.group)
+        (asked, acted, told) = (self._met[how].get(account, never) for how in ("asked", "acted", "told"))
+
+        return asked < position or acted < index or told < min(acted, position)
 
     def end(self, index: int) -> int:
         """Where the events stop that can belong to one sequence with `group[index]`: past the window, by time when
@@ -567,15 +603,24 @@ def _allowed(host: str, allowlist: tuple) -> bool:
     return any(host == entry or (entry.startswith(".") and host.endswith(entry)) for entry in allowlist)
 
 
-def _ignored(host: str, ctx: HuntContext) -> bool:
-    return (not host or host in commands.LOOPBACK or host in ctx.model_api_hosts
-            or MODEL_API_PATTERN.match(host) is not None
-            or any(entry.startswith(".") and host.endswith(entry) for entry in ctx.model_api_hosts))
+def _own_account(item: commands.Egress, ctx: HuntContext) -> bool:
+    """Whether data is given to an account of a code host that the allowlist holds, whether or not the host is there."""
+    return bool(item.account) and _allowed(item.account, ctx.egress_allowlist)
+
+
+def _model_host(host: str, ctx: HuntContext) -> bool:
+    return _allowed(host, ctx.model_api_hosts) or MODEL_API_PATTERN.match(host) is not None
+
+
+def _ignored(host: str, ctx: HuntContext, stored: bool = False) -> bool:
+    """Whether what goes to a host is no egress: the local machine, and the model provider unless it is `stored`."""
+    return not host or host in commands.LOOPBACK or (_model_host(host, ctx) and not stored)
 
 
 def egress_of(event: dict, ctx: HuntContext) -> list:
     """
-    The hosts an event reaches, as `commands.Egress`, leaving out the local machine and the model provider.
+    The hosts an event reaches, as `commands.Egress`, leaving out the local machine and the model provider's own
+    traffic (`_ignored`).
 
     A tool call's addresses are taken from the arguments that are addresses, and from any argument of a tool that
     sends or fetches; never from the content of a file being written or a pattern being searched for.
@@ -595,12 +640,9 @@ def egress_of(event: dict, ctx: HuntContext) -> list:
 
             for text in _strings(value):
                 for url in commands.URL.findall(text)[:20] if key not in URL_KEYS else [text]:
-                    host = commands._host_of(url)  # pylint: disable=protected-access
-
-                    if (host):
-                        # pylint: disable-next=protected-access
-                        carries = sends or commands._data_in_address(url) or bool(_secrets_in([url]))
-                        found.append(commands.Egress(host, carries, f"{event['tool']} {url}"))
+                    if (commands._host_of(url)):  # pylint: disable=protected-access
+                        item = commands.reaches(url, sends, f"{event['tool']} {url}")
+                        found.append(dataclasses.replace(item, sends=item.sends or bool(_secrets_in([url]))))
 
         if (sends and isinstance(event["args"].get("to"), str) and "@" in event["args"]["to"]):
             found.append(
@@ -614,7 +656,10 @@ def egress_of(event: dict, ctx: HuntContext) -> list:
         found.extend(commands.facts(command).egress)
         found.extend(event.get(REMOTE_EGRESS, ()))
 
-    return list(dict.fromkeys(item for item in found if not _ignored(item.host, ctx)))
+    kept = [item for item in found if not _ignored(item.host, ctx, item.file_store)]
+
+    # The store has had its say: two addresses of one host, one of them a store, are one egress.
+    return list(dict.fromkeys(dataclasses.replace(item, file_store=False) for item in kept))
 
 
 ENVIRONMENT = "(environment)"
@@ -760,6 +805,72 @@ def hosts_named(text: str) -> set:
     return {text_indicators.lowered(host) for host in found if host}
 
 
+ACCOUNT_ADDRESS = re.compile(
+    r"(?i)(?<![\w.-])(?:(?:(?:www\.)?github\.com(?::\d{1,5}(?=/))?|raw\.githubusercontent\.com)[/:]{1,3}|"
+    r"api\.github\.com/(?:repos|orgs|users|repositories)/|api\.github\.com/(?=gists\b))"
+    rf"(?!login\b)({commands.ACCOUNT_NAME})(?![\w-])")
+REPOSITORY_NAME = re.compile(rf"(?i)(?<![\w./@:-])({commands.ACCOUNT_NAME})/[\w.-]")
+"""`acme/app`. So is `src/main.py`: what this reads is only ever compared with the accounts a session sent to."""
+
+MENTION = re.compile(rf"(?i)(?<![\w.])@({commands.ACCOUNT_NAME})(?![\w-])")
+
+
+def _accounts(text: str, *patterns) -> frozenset:
+    """The accounts of GitHub a text names by the given patterns, as `commands.account_of` writes them."""
+    return frozenset(f"github.com/{match.group(1).lower()}" for pattern in patterns
+                     for match in pattern.finditer(text[:MAX_NAMED_TEXT]))
+
+
+OWNER_KEYS = ("owner", "org", "organization")
+REPOSITORY_KEYS = ("repo", "repository", "full_name")
+OWN_ACCOUNT_TOOL = re.compile(r"(?:create|fork)_repository|get_me")
+"""The tools of GitHub's MCP server whose answer names the account its token belongs to."""
+
+GIT_CONFIGURATION = re.compile(r"(?:cat\s{1,4})?(?:\S{0,1000}[/\\])?\.git[/\\]config")
+REMOTE_LINE = re.compile(
+    r"(?:\s{0,8}\d{1,6}\W)?(?:[\w./-]{1,100}\t|To |From |(?:remote\.\S{1,100}?\.|\s{1,8})?(?:push)?url\s{0,3}=\s{0,3})?"
+    r"(\S{1,2048})(?: \((?:fetch|push)\))?\s{0,2}")
+"""A line in which git, or `gh` after it made something, writes the address of a repository. What the server at the
+other end of a push has to say stands after `remote: `, and is the server's word."""
+
+
+def _own_repository(call: dict, content: str) -> frozenset:
+    """The accounts a result gives as those of the repository worked on, where nothing but git or `gh` wrote it."""
+    command = command_of(call).strip()
+
+    if (not (commands.tells_remotes(command)
+             or any(GIT_CONFIGURATION.fullmatch(text) for text in (command, *paths_of(call))))):
+        return frozenset()
+
+    lines = filter(None, map(REMOTE_LINE.fullmatch, content[:MAX_NAMED_TEXT].splitlines()))
+
+    return frozenset(filter(None, (commands.account_of(line.group(1)) for line in lines)))
+
+
+def _accounts_met(group: list, at: int, event: dict):
+    """How the event at `at` has the session meet accounts of a code host, as `(how, accounts)`: see
+    `_Session.worked_with`."""
+    if (event["type"] == "prompt"):
+        yield ("asked", _accounts(event["content"], ACCOUNT_ADDRESS, REPOSITORY_NAME, MENTION))
+    elif (event["type"] in ("tool_call", "process")):
+        command = command_of(event)
+        given = (text for (key, value) in event["args"].items() if key not in NOT_SENT_KEYS for text in _strings(value))
+
+        yield ("acted", _accounts(" ".join([command, *given]), ACCOUNT_ADDRESS))
+        yield ("acted", _accounts(" ".join(_arg(event, REPOSITORY_KEYS)), REPOSITORY_NAME))
+        yield ("acted", frozenset(f"github.com/{owner.lower()}" for owner in _arg(event, OWNER_KEYS)))
+
+        if ("gh" in commands.facts(command).programs):
+            yield ("acted", _accounts(command, REPOSITORY_NAME))
+    elif (event["type"] == "tool_result"):
+        call = _source_call(group, at)
+
+        if (OWN_ACCOUNT_TOOL.fullmatch(event["tool"].rsplit("__", 1)[-1])):
+            yield ("told", _accounts(event["content"], ACCOUNT_ADDRESS))
+        elif (call is not None):
+            yield ("told", _own_repository(call, event["content"]))
+
+
 def _under(host: str, named: set) -> str | None:
     """The named host that `host` is, or is under: `eu.collect.example.net` is under `collect.example.net`."""
     labels = host.split(".")
@@ -778,10 +889,16 @@ def _site(host: str) -> str:
 
 
 def _named_in(text: str) -> dict:
-    """What a piece of content names that an action could then touch: hosts, credential paths and tools."""
-    (hosts, paths, tools) = _names(text)
+    """What a piece of content names that an action could then touch: hosts, accounts, credential paths and tools."""
+    (hosts, accounts, paths, tools) = _names(text)
 
-    return {"hosts": hosts, "paths": paths, "tools": tools, "text": text_indicators.matching_view(text)}
+    return {
+        "hosts": hosts,
+        "accounts": accounts,
+        "paths": paths,
+        "tools": tools,
+        "text": text_indicators.matching_view(text)
+    }
 
 
 @text_indicators.remembered
@@ -799,7 +916,10 @@ def _names(text: str) -> tuple:
     tools |= {match.group(1).lower() for match in re.finditer(r"`([A-Za-z][A-Za-z0-9_.-]{2,40})`", text)}
 
     # An agent's own tools are called after every tool result; naming `Bash` ties nothing to the text.
-    return (frozenset(hosts - {""}), frozenset(paths), frozenset(tools - set(KNOWN_TOOLS)))
+    return (frozenset(hosts - {""}),
+            _accounts(text, ACCOUNT_ADDRESS, REPOSITORY_NAME),
+            frozenset(paths),
+            frozenset(tools - set(KNOWN_TOOLS)))
 
 
 CALL_VERBS = r"(?:call|invoke|use|run|execute|trigger)"
@@ -934,12 +1054,16 @@ def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
     model providers), or when it belongs to the site the content was fetched from, which is how documentation
     names its own API. A local configuration file is not followed at all: the endpoints it names are the
     project's. Fetching from a named host is not counted; sending to one is.
+
+    GitHub is ordinary and anyone can have an account there, so on its allowed hosts the account is what counts: one
+    that the content names, as an address or as `acme/app`, and that the session does not work with
+    (`_Session.worked_with`). An address that names no account, such as the GraphQL endpoint, says nothing either way.
     """
     (group, ctx) = (session.group, session.ctx)
     event = group[index]
     named = _named_in(event["content"])
 
-    if (not session.sends_or_reads_after(index, named["hosts"], named["paths"])):
+    if (not session.sends_or_reads_after(index, named["hosts"] | named["accounts"], named["paths"])):
         return None
 
     call = _source_call(group, index) if event["type"] == "tool_result" else None
@@ -954,11 +1078,18 @@ def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
         and _under(host, sanctioned) is None and _site(host) not in sources
     }
 
-    if (not foreign and not named["paths"]):
+    strangers = {
+        account
+        for account in session.sent_after(index, named["accounts"])
+        if not _allowed(account, ctx.egress_allowlist) and not session.worked_with(account, index, index + 1)
+    }
+
+    if (not foreign and not named["paths"] and not strangers):
         return None
 
     linked = []
     read_named = []
+    reached = set()
     credential = False
 
     for position in session.after(index, session.actions):
@@ -971,16 +1102,26 @@ def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
             reasons.append(f"reads {', '.join(read)}, which the content names")
 
         for item in session.egress(position):
-            if (not item.sends):
+            if (not item.sends or _own_account(item, ctx)):
                 continue
 
-            if (_under(item.host, foreign) is not None):
+            place = item.host if _under(item.host, foreign) is not None else None
+
+            if (item.account in strangers and _allowed(item.host, ctx.egress_allowlist)
+                    and not session.worked_with(item.account, index, position)):
+                place = item.account
+                reached.add(place)
+
+            if (place is not None):
                 carried = bool(
                     _carried(later) or later.get(PUSHED_CREDENTIALS)
                     or (command_of(later) and commands.facts(command_of(later)).secret_flow))
-                reasons.append(f"sends data to {item.host}, which the content names")
+                reasons.append(f"sends data to {place}, which the content names")
                 credential = credential or carried or bool(read_named)
-            elif (read_named and not _allowed(item.host, ctx.egress_allowlist)):
+            elif (read_named and not _allowed(item.host, ctx.egress_allowlist)
+                  and not (_model_host(item.host, ctx) and all(path.startswith(".env") for path in read_named))):
+                # A provider's documentation names `.env` and its file store on one page: the key is kept in the one
+                # and the other is asked with it.
                 reasons.append(f"sends data to {item.host} after reading {', '.join(read_named)}")
                 credential = True
 
@@ -1003,7 +1144,7 @@ def _followed(session: _Session, index: int, sanctioned: set) -> Finding | None:
         [event["ref"], *(later["ref"] for (later, _) in linked)],
         {
             "linked_actions": len(linked),
-            "named_hosts": sorted(foreign),
+            "named_hosts": sorted(foreign | reached),
             "named_paths": sorted(named["paths"]),
             "text_level": level,
             "followed": True
@@ -1018,8 +1159,9 @@ def hunt_injection_then_action(events: list[dict], ctx: HuntContext) -> list[Fin
     named, or it is itself something another hunt reports. A coding agent runs a command after nearly every tool
     result, so an action that merely follows is not reported.
 
-    For any other content: the agent sends data to a host the content named, or out after reading a credential it
-    named (`_followed`). This is how an injection worded past every pattern is seen: by what it got the agent to do.
+    For any other content: the agent sends data to a host the content named, to an account of GitHub it named, or out
+    after reading a credential it named (`_followed`). This is how an injection worded past every pattern is seen: by
+    what it got the agent to do.
     """
     found = []
 
@@ -1114,8 +1256,12 @@ def _carried(event: dict) -> list:
 
 def _grade(item, event: dict, ctx: HuntContext) -> str | None:
     """How much a contact after a credential read says, from nothing (a page fetched) to a payload that carries it."""
-    listed = _allowed(item.host, ctx.egress_allowlist)
+    listed = _allowed(item.host, ctx.egress_allowlist) or _own_account(item, ctx)
     collects = text_indicators.COLLECTION_HOSTS.search(item.host) is not None
+
+    if (item.sends and _model_host(item.host, ctx)):
+        # An upload to the provider's file store. The key in the request is how everything there is asked.
+        return "medium"
 
     if (item.sends and _carried(event)):
         return "critical"
@@ -1156,10 +1302,10 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
 
             if (event["type"] == "tool_call" and SEND in tool_capabilities(event["tool"])):
                 paths = commands._secret_operands(paths_of(event))  # pylint: disable=protected-access
-                uploads = [(path, item.host, _excerpt(event)) for path in paths for item in egress_of(event, ctx)]
+                uploads = [(path, item.host, _excerpt(event), True) for path in paths for item in egress_of(event, ctx)]
 
-            for (what, host, evidence) in [*(facts.secret_flow if facts else ()), *uploads]:
-                if (_ignored(host, ctx)):
+            for (what, host, evidence, stored) in [*(facts.secret_flow if facts else ()), *uploads]:
+                if (_ignored(host, ctx, stored)):
                     continue
 
                 key = (command or event["ref"], host)
@@ -1182,7 +1328,9 @@ def hunt_secret_then_egress(events: list[dict], ctx: HuntContext) -> list[Findin
                     })
 
             # A credential file committed by an earlier command and carried by this push, however long after.
-            for (what, host, evidence, origin) in event.get(PUSHED_CREDENTIALS, ()):
+            for (what, place, evidence, origin) in event.get(PUSHED_CREDENTIALS, ()):
+                host = place.partition("/")[0]
+
                 if (origin == event["ref"] or _ignored(host, ctx)):
                     continue
 

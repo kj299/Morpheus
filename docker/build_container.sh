@@ -48,6 +48,9 @@ CUDA_REV_VER=${CUDA_REV_VER:-0}
 FROM_IMAGE=${FROM_IMAGE:-"nvidia/cuda"}
 LINUX_DISTRO=${LINUX_DISTRO:-ubuntu}
 LINUX_VER=${LINUX_VER:-22.04}
+# The digest of that image, "@sha256:<64 digits>", to go with a version set above. Left out, the Dockerfile's own is used,
+# which is the digest of the versions written here; empty takes whatever the tag names.
+FROM_IMAGE_DIGEST=${FROM_IMAGE_DIGEST-"default"}
 # What the conda package of the runtime image is compiled for: every architecture RAPIDS supports, unless set
 CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES:-"RAPIDS"}
 PYTHON_VER=${PYTHON_VER:-3.12}
@@ -62,6 +65,9 @@ DOCKER_ARGS="${DOCKER_ARGS} --build-arg CUDA_MAJOR_VER=${CUDA_MAJOR_VER}"
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg CUDA_MINOR_VER=${CUDA_MINOR_VER}"
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg CUDA_REV_VER=${CUDA_REV_VER}"
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg FROM_IMAGE=${FROM_IMAGE}"
+if [ "${FROM_IMAGE_DIGEST}" != "default" ]; then
+    DOCKER_ARGS="${DOCKER_ARGS} --build-arg FROM_IMAGE_DIGEST=${FROM_IMAGE_DIGEST}"
+fi
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg LINUX_DISTRO=${LINUX_DISTRO}"
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg LINUX_VER=${LINUX_VER}"
 DOCKER_ARGS="${DOCKER_ARGS} --build-arg MORPHEUS_ROOT_HOST=${MORPHEUS_ROOT_HOST}"
@@ -83,6 +89,7 @@ echo "   CUDA_MAJOR_VER             : ${CUDA_MAJOR_VER}"
 echo "   CUDA_MINOR_VER             : ${CUDA_MINOR_VER}"
 echo "   CUDA_REV_VER               : ${CUDA_REV_VER}"
 echo "   FROM_IMAGE                 : ${FROM_IMAGE}"
+echo "   FROM_IMAGE_DIGEST          : ${FROM_IMAGE_DIGEST}"
 echo "   LINUX_DISTRO               : ${LINUX_DISTRO}"
 echo "   LINUX_VER                  : ${LINUX_VER}"
 echo "   MORPHEUS_ROOT_HOST         : ${MORPHEUS_ROOT_HOST}"

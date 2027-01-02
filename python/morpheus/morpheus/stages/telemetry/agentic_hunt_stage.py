@@ -246,7 +246,9 @@ class AgenticHuntStage(CheckpointMixin, TelemetryStage):
         How long a sequence (injected content then an action, a credential read then egress) may span, and so how
         long each session's events are kept between batches.
     egress_allowlist : list of str, default = `morpheus.utils.agentic_hunt.hunts.DEFAULT_ALLOWLIST`
-        Destinations that are ordinary here. Egress to them still counts, at a lower severity.
+        Destinations that are ordinary here. Egress to them still counts, at a lower severity. Anyone can have an
+        account on GitHub, so AAH-002 asks there whose account was sent to. Name the organization's own as
+        `github.com/acme`: a prompt or a clone from before the window is not known any more.
     min_severity : str, default = "info"
         The least severe finding written.
     tool_baseline : dict, optional

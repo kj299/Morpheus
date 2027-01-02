@@ -9,8 +9,9 @@
 services:
   splunk:
     # The exact build every recorded run reports (Splunk 10.2.8, build 981c2d735e4d). A floating tag would let a
-    # rerun use another version and still read as a reproduction of the recorded one.
-    image: splunk/splunk:10.2.8
+    # rerun use another version and still read as a reproduction of the recorded one, and a tag can be moved to another
+    # image, so the digest is what names it: docker does not look at the tag in front of one.
+    image: splunk/splunk:10.2.8@sha256:30048391fa936358bda8bc1eab3f11792fdd5523baf99bdd5c980233535dafe1
     container_name: morpheus-lineage-validate
     environment:
       SPLUNK_START_ARGS: --accept-license

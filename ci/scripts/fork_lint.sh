@@ -39,7 +39,10 @@ if [[ -z "${GITHUB_ACTIONS}" && -z "${FORK_BEFORE_PUSH}" ]]; then
 fi
 
 MERGE_BASE="$(git merge-base "${BASE}" HEAD)" || { echo "cannot find where HEAD left ${BASE}"; exit 2; }
-mapfile -t FILES < <(git diff --name-only --diff-filter=AM "${MERGE_BASE}" HEAD -- '*.py')
+mapfile -d '' -t FILES < <(git diff -z --name-only --diff-filter=AM "${MERGE_BASE}" HEAD -- '*.py')
+# A name that begins with a dash is read as an option, by pylint 4.1 even after `--`, and pylint runs the code in an
+# `--init-hook=`. In front of such a name, `./` keeps it a name.
+FILES=("${FILES[@]/#-/./-}")
 
 if [[ "${#FILES[@]}" == "0" ]]; then
     echo "No Python file added or modified since ${BASE}"

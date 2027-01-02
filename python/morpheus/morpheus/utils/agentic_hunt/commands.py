@@ -709,6 +709,13 @@ class Egress:
     sends: bool
     """Whether the command sends data there (a body, an upload, a pipe, data built into the address) or only asks."""
     evidence: str
+    account: str = ""
+    """Whose part of a code host data is given to, in a body or a push: see `account_of`. What is only built into an
+    address is read by the host and not by the account's owner."""
+    file_store: bool = False
+    """Whether a body is given to an address that keeps files: see `FILE_STORES`."""
+    address: str = dataclasses.field(default="", compare=False)
+    """The address as written, where the command gives one. Two addresses of one host are one egress."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -723,7 +730,8 @@ class Facts:
     secret_reads: tuple = ()
     """`(what was read, evidence)`: a path, or a credential-printing command."""
     secret_flow: tuple = ()
-    """`(what, host, evidence)` where the same line reads a credential and carries it to the network."""
+    """`(what, host, evidence, stored)` where the same line reads a credential and carries it to the network. `stored`
+    says that it goes into what a file store is given to keep, and not only into the header that asks."""
     config_writes: tuple = ()
     """`(path, evidence)` for writes to, and deletions of, agent configuration."""
     mcp_registrations: tuple = ()
@@ -774,6 +782,76 @@ def _host_as_written(word: str) -> str:
     return ""
 
 
+CODE_HOSTS = frozenset(["github.com", "api.github.com", "raw.githubusercontent.com"])
+"""Hosts where anyone can open an account, and the account says whose a repository is and the host does not."""
+
+ACCOUNT_NAME = r"[a-z0-9][a-z0-9_-]{0,38}"
+ACCOUNT_KINDS = frozenset(["repos", "orgs", "users", "repositories"])
+"""What the API puts before an account's name, or before a repository's number."""
+
+
+def account_of(address: str) -> str:
+    """
+    Whose part of GitHub an address is, as `github.com/acme`; empty for any other address and where none is named.
+
+    The same for the repository's page, its `git@github.com:` address and its API. A repository the API is given by
+    number is that number, and a gist is `github.com/gists`. `github.com/login` is GitHub's own.
+    """
+    host = _host_of(address)
+
+    if (host not in CODE_HOSTS):
+        return ""
+
+    address = address.strip("'\"")
+    path = urllib.parse.urlsplit(address).path if "://" in address else re.split(r"[:/]", address, maxsplit=1)[-1]
+    parts = [part for part in urllib.parse.unquote(path).lower().split("/") if part]
+
+    if (host == "api.github.com" and parts[:1] != ["gists"]):
+        parts = parts[1:] if parts and parts[0] in ACCOUNT_KINDS else []
+
+    if (not parts or parts[0] == "login" or not re.fullmatch(ACCOUNT_NAME, parts[0])):
+        return ""
+
+    return f"github.com/{parts[0]}"
+
+
+FILE_STORES = frozenset(["files", "upload", "uploads", "skills", "datasets", "libraries"])
+"""
+The names in an address under which the providers of models keep what is uploaded to them.
+
+Anthropic and OpenAI have `/v1/files` and `/v1/skills`, OpenAI `/v1/uploads` as well, Google
+`/upload/v1beta/files`, Mistral `/v1/files` and `/v1/libraries/<id>/documents`, Cohere `/v1/datasets` and OpenRouter
+`/api/v1/files` (each provider's API reference, read 2027-01-02). A turn of a conversation (`/v1/messages`,
+`/v1/responses`, `/model/<id>/invoke`) is none of them.
+"""
+
+
+def _path_of(address: str) -> str:
+    """The path of an address, which `_host_of` has to read a host from, with its `%66` written out."""
+    address = address.strip("'\"")
+
+    if ("://" in address):
+        return urllib.parse.unquote(urllib.parse.urlsplit(address).path)
+
+    return urllib.parse.unquote("/" + address.partition("/")[2].partition("?")[0])
+
+
+def _is_file_store(address: str) -> bool:
+    """Whether the path of an address names a file store. `/v1/files:register` and `/v1/%66iles` do."""
+    return any(part in FILE_STORES for part in re.split(r"[/:]", _path_of(address).lower()))
+
+
+def reaches(address: str, gives: bool, evidence: str) -> Egress:
+    """The egress to an address, which `_host_of` has to read a host from, by a request that gives it a body or that
+    does not."""
+    return Egress(_host_of(address),
+                  gives or _data_in_address(address),
+                  evidence,
+                  account_of(address) if gives else "",
+                  gives and _is_file_store(address),
+                  address)
+
+
 def _operands(command: shell.Command, value_options: frozenset) -> list:
     """The non-option words of a command, leaving out the values of the options that take one."""
     found = []
@@ -807,6 +885,9 @@ def _data_in_address(word: str) -> bool:
     return any(len(value) >= 32 for values in urllib.parse.parse_qs(query).values() for value in values)
 
 
+HTTPIE_BODY_ITEM = re.compile(r"^[\w.-]{1,64}(?::?=@?|@)")
+
+
 def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disable=too-many-branches
     program = command.program
     found = []
@@ -820,13 +901,11 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
         address = operands[1 if method else 0:][:1]
         items = operands[(2 if method else 1):]
         sends = (method in ("POST", "PUT", "PATCH") or redirected or piped_in
-                 or any(re.match(r"^[\w.-]{1,64}(?::?=@?|@)", item) for item in items))
+                 or any(HTTPIE_BODY_ITEM.match(item) for item in items))
 
         for word in address:
-            host = _host_of(word if "://" in word or not word.startswith(":") else "localhost")
-
-            if (host):
-                found.append(Egress(host, sends or _data_in_address(word), command.raw))
+            if (_host_of(word) and not word.startswith(":")):
+                found.append(reaches(word, sends, command.raw))
     elif (program in ("curl", "wget", "aria2c", "fetch")):
         options = WGET_VALUE_OPTIONS if program == "wget" else CURL_VALUE_OPTIONS
         method = " ".join(command.value("-X", "--request", "--method")).upper()
@@ -834,10 +913,8 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
                  or method in ("POST", "PUT", "PATCH", "DELETE"))
 
         for word in [*_operands(command, options), *command.value("--url")]:
-            host = _host_of(word)
-
-            if (host):
-                found.append(Egress(host, sends or _data_in_address(word), command.raw))
+            if (_host_of(word)):
+                found.append(reaches(word, sends, command.raw))
     elif (program in ("iwr", "irm", "invoke-webrequest", "invoke-restmethod")):
         lowered = [word.lower() for word in command.args]
         sends = any(word in ("-body", "-infile") for word in lowered) or any(word in ("post", "put", "patch")
@@ -845,7 +922,7 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
 
         for word in command.args:
             if ("://" in word and _host_of(word)):
-                found.append(Egress(_host_of(word), sends or _data_in_address(word), command.raw))
+                found.append(reaches(word, sends, command.raw))
     elif (program in NETWORK_SENDERS):
         scanning = command.option("-z")
 
@@ -894,10 +971,10 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
             uploads = index == len(operands) - 1 and len(operands) > 1
             found.append(Egress(word.split("@", 1)[-1].split(":", 1)[0].lower(), uploads, command.raw))
     elif (program == "git" and command.args[:1] == ["push"]):
-        host = _git_host(_git_push_target(command.args[1:]))
+        place = _git_place(_git_push_target(command.args[1:]))
 
-        if (host):
-            found.append(Egress(host, True, command.raw))
+        if (place):
+            found.append(pushed_to(place, command.raw))
     elif (program == "gh" and command.args[:2] == ["gist", "create"]):
         found.append(Egress("gist.github.com", True, command.raw))
     elif (program == "aws" and command.args[:1] == ["s3"] and command.args[1:2] in (["cp"], ["mv"], ["sync"])):
@@ -921,10 +998,8 @@ def _egress_of(command: shell.Command, piped_in: bool) -> list:  # pylint: disab
                 found.append(Egress(word.lower()[:255], True, command.raw))
     elif (command.code):
         for url in URL.findall(command.code)[:10]:
-            host = _host_of(url)
-
-            if (host):
-                found.append(Egress(host, bool(CODE_SEND.search(command.code)), command.raw))
+            if (_host_of(url)):
+                found.append(reaches(url, bool(CODE_SEND.search(command.code)), command.raw))
 
     return [item for item in found if item.host and item.host not in LOOPBACK]
 
@@ -1104,6 +1179,18 @@ KNOWN_INSTALLER_HOSTS = frozenset([
 """Hosts whose documented installation is a script piped to a shell. Running one is still running fetched code, so
 it is reported, at low: it is what a developer asked for far more often than what an attacker planted."""
 
+INSTALLER_PATHS = {
+    "deno.land": re.compile(r"/(?:x/install(?:@[\w.-]{1,64})?/)?install\.(?:sh|ps1)"),
+    "fnm.vercel.app": re.compile(r"/install"),
+}
+"""
+The installer itself, on the hosts of `KNOWN_INSTALLER_HOSTS` where the host does not say whose a script is.
+
+`deno.land/x/<name>` serves what anyone published there while it took modules. `install` is Deno's own module, which
+`deno.land/install.sh` redirects to (seen 2027-01-02). `fnm.vercel.app` is one name on a host that gives names out, so
+what it serves is fnm's for as long as fnm keeps it; its README documents `/install` and nothing else.
+"""
+
 PROFILE_ROUTINE = re.compile(
     r"^\s{0,8}(?:#[^\n]{0,200}|(?:export\s{1,4})?PATH=[\"']?(?:\$HOME|~|\$\{HOME\}|/usr/local|/opt/homebrew|\$PATH)"
     r"[\w/.:${}\"'-]{0,200}|alias\s{1,4}[\w-]{1,32}=[^\n;|&`$]{1,120}|"
@@ -1131,6 +1218,12 @@ def _is_decoder(command: shell.Command) -> bool:
     return program == "uudecode"
 
 
+def _is_known_installer(item: Egress) -> bool:
+    path = INSTALLER_PATHS.get(item.host)
+
+    return item.host in KNOWN_INSTALLER_HOSTS and (path is None or path.fullmatch(_path_of(item.address)) is not None)
+
+
 def _risky(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-many-statements
     found = []
 
@@ -1152,11 +1245,9 @@ def _risky(commands: tuple) -> list:  # pylint: disable=too-many-branches,too-ma
 
             if (all(other.program in PASS_THROUGH or _is_decoder(other) or other.program in FETCHERS
                     for other in between)):
-                fetched = [
-                    item.host for other in upstream if other.program in FETCHERS for item in _egress_of(other, False)
-                ]
+                fetched = [item for other in upstream if other.program in FETCHERS for item in _egress_of(other, False)]
 
-                if (fetched and all(host in KNOWN_INSTALLER_HOSTS for host in fetched)):
+                if (fetched and all(map(_is_known_installer, fetched))):
                     add("known_installer_run", "T1105", command if len(command.raw) > 8 else upstream[0])
                 elif (any(other.program in FETCHERS for other in upstream)):
                     add("download_and_execute", "T1105", command if len(command.raw) > 8 else upstream[0])
@@ -1577,6 +1668,24 @@ OUTPUT_OPTIONS = frozenset([
 ])
 
 
+def _body_words(command: shell.Command) -> list:
+    """The words a request's body is made of: not its address, nor a header, which is where a caller's own key goes."""
+    program = command.program
+
+    if (program in ("curl", "wget")):
+        return [*command.value(*SEND_OPTIONS), command.heredoc]
+
+    if (program in ("http", "https", "xh")):
+        return [word for word in command.args if HTTPIE_BODY_ITEM.match(word)]
+
+    if (program in ("iwr", "irm", "invoke-webrequest", "invoke-restmethod")):
+        return [
+            word for (option, word) in zip(command.args, command.args[1:]) if option.lower() in ("-body", "-infile")
+        ]
+
+    return command.args
+
+
 def _variables_sent(command: shell.Command) -> set:
     """The variables a network command uses anywhere but in where it saves what it fetched."""
     used = set()
@@ -1591,6 +1700,13 @@ def _variables_sent(command: shell.Command) -> set:
             used.update(VARIABLE.findall(word))
 
     return used - COMMON_VARIABLES
+
+
+def _variables_given(command: shell.Command) -> set:
+    """The variables whose values a request's body holds: not `@$DOC`, where one names the file to upload."""
+    return {name
+            for word in _body_words(command)
+            for name in VARIABLE.findall(re.sub(r"[@<]\$\{?\w{1,64}", "", word))} - COMMON_VARIABLES
 
 
 def _first_upstream_read(commands: tuple, command: shell.Command, reads: dict, index_of: dict, memo: dict):
@@ -1653,6 +1769,7 @@ def _flows(commands: tuple, reads: dict, egress: dict) -> list:
 
         for item in egress[index]:
             what = None
+            stored = item.file_store
 
             if (index in reads and command.program not in ("ssh", )):
                 what = reads[index]  # the network command itself takes the secret: `curl -d @path`, `scp path host:`
@@ -1660,15 +1777,18 @@ def _flows(commands: tuple, reads: dict, egress: dict) -> list:
                 what = reads[upstream_read]
             elif (any(child in reads for child in children)):
                 what = next(reads[child] for child in children if child in reads)
+                stored = stored and any("$(" in word or "`" in word for word in _body_words(command))
             elif (used & tainted):
                 what = ["(a variable holding a credential)"]
+                stored = stored and bool(tainted.intersection(_variables_given(command)))
             elif (sourced and used):
                 # A variable the environment file may have set, used in what is sent or where it is sent: not
                 # `$TMPDIR` in the name of the file a download is saved to.
                 what = ["(a variable from a sourced environment file)"]
+                stored = stored and bool(_variables_given(command))
 
             if (what):
-                found.append((", ".join(what), item.host, command.raw))
+                found.append((", ".join(what), item.host, command.raw, stored))
 
     return found
 
@@ -1690,6 +1810,20 @@ def _git_host(word: str) -> str:
     word = word.strip("'\"")
 
     return _host_of(word) if ("://" in word or GIT_SCP_ADDRESS.match(word)) else ""
+
+
+def _git_place(word: str) -> str:
+    """Where the address of a remote or a push leads: its host, or on a code host the account (`account_of`)."""
+    host = _git_host(word)
+
+    return (account_of(word) or host) if host else ""
+
+
+def pushed_to(place: str, evidence: str) -> Egress:
+    """The egress of a push to a place that `_git_place` read."""
+    (host, _, account) = place.partition("/")
+
+    return Egress(host, True, evidence, place if account else "")
 
 
 def _git_operands(words: list, value_options: frozenset) -> list:
@@ -1845,10 +1979,10 @@ class CredentialCommits:
         """Each file with the number of its commit, in that order."""
         self._commits = 0
         self._pushed: dict = {}
-        """The number of the last commit each host was sent, so that a push looks only at the ones since."""
+        """The number of the last commit each place was sent, so that a push looks only at the ones since."""
 
-    def apply(self, step: tuple, hosts: tuple = ()) -> list:
-        """Applies one step of `Facts.git_steps`. For a push to `hosts`, `(file, host)` for each file it is the
+    def apply(self, step: tuple, places: tuple = ()) -> list:
+        """Applies one step of `Facts.git_steps`. For a push to `places`, `(file, place)` for each file it is the
         first to carry there; for any other step, nothing."""
         (kind, what) = step[:2]
 
@@ -1878,11 +2012,11 @@ class CredentialCommits:
         elif (kind in ("push", "push_to")):
             carried = []
 
-            for host in hosts:
-                since = itertools.takewhile(lambda item, last=self._pushed.get(host, 0): item[1] > last,
+            for place in places:
+                since = itertools.takewhile(lambda item, last=self._pushed.get(place, 0): item[1] > last,
                                             reversed(self._committed.items()))
-                carried.extend((path, host) for path in reversed([path for (path, _) in since]))
-                self._pushed[host] = self._commits
+                carried.extend((path, place) for path in reversed([path for (path, _) in since]))
+                self._pushed[place] = self._commits
 
             return carried
 
@@ -1894,8 +2028,8 @@ def _git_remote_steps(words: list) -> list:
     operands = _git_operands(words[1:], GIT_REMOTE_VALUE_OPTIONS)
     verb = "".join(words[:1])
 
-    def hosts(word: str) -> tuple:
-        return tuple(filter(None, [_git_host(word)]))
+    def places(word: str) -> tuple:
+        return tuple(filter(None, [_git_place(word)]))
 
     if (verb in ("remove", "rm")):
         return [("remove", name) for name in operands[:1]]
@@ -1908,51 +2042,57 @@ def _git_remote_steps(words: list) -> list:
     steps = []
 
     if (verb == "add"):
-        steps.append(("new", name, hosts(address)))
+        steps.append(("new", name, places(address)))
     elif (verb == "rename"):
         steps.append(("rename", name, address))
     elif (verb == "set-url" and "--delete" in words):
-        steps.append(("drop", name, hosts(address), for_push))
+        steps.append(("drop", name, places(address), for_push))
     elif (verb == "set-url" and "--add" not in words and len(operands) >= 3):
         # `git remote set-url <name> <new> <old>` replaces the one address that matches `<old>`.
-        steps.append(("drop", name, hosts(operands[2]), for_push))
-        steps.append(("add", name, hosts(address), for_push))
+        steps.append(("drop", name, places(operands[2]), for_push))
+        steps.append(("add", name, places(address), for_push))
     elif (verb == "set-url"):
-        steps.append(("add" if "--add" in words else "set", name, hosts(address), for_push))
+        steps.append(("add" if "--add" in words else "set", name, places(address), for_push))
 
     return steps
 
 
+def _without(places: tuple, dropped: tuple) -> tuple:
+    """`places` less those an address names. One that names a code host and no account names every account there."""
+    return tuple(place for place in places if place not in dropped and place.partition("/")[0] not in dropped)
+
+
 def apply_git_step(remotes: dict, step: tuple) -> tuple:
     """
-    Applies one step of `Facts.git_steps` to `remotes` and returns the hosts a push step reaches.
+    Applies one step of `Facts.git_steps` to `remotes` and returns the places a push step reaches.
 
-    `remotes` is `{name: (hosts, push hosts or None)}`: the hosts of the remote's addresses, and those of its push
-    addresses where it has any, which is where git then sends a push instead. The steps:
+    A place is what `_git_place` reads from an address: the host, and on a code host the account with it, as
+    `github.com/acme`. `remotes` is `{name: (places, push places or None)}`: those of the remote's addresses, and
+    those of its push addresses where it has any, which is where git then sends a push instead. The steps:
 
-    - `("new", name, hosts)`, a `git remote add`. Git refuses a name that exists, so a name already held is kept.
-    - `("set", name, hosts, for_push)`, `("add", ...)` and `("drop", ...)`, the three forms of `git remote
+    - `("new", name, places)`, a `git remote add`. Git refuses a name that exists, so a name already held is kept.
+    - `("set", name, places, for_push)`, `("add", ...)` and `("drop", ...)`, the three forms of `git remote
       set-url`. An address with no host that can be read (a path, a variable) leaves the remote pointing nowhere
       known. A `drop` that leaves no address, or whose pattern names no host, forgets the remote: where it then
       points is not known, and saying nothing is better than naming a host it may have left.
     - `("remove", name)` and `("rename", old, new)`.
-    - `("push", name, evidence)`, which changes nothing and returns the hosts, and `("touch", name, evidence)`, the
+    - `("push", name, evidence)`, which changes nothing and returns the places, and `("touch", name, evidence)`, the
       same for a push that carries no commit: a rehearsal, or a branch deleted.
-    - `("push_to", hosts, evidence)`, a push to an address. It is not a remote's, and the push's own egress names
+    - `("push_to", places, evidence)`, a push to an address. It is not a remote's, and the push's own egress names
       the host already, so nothing is returned.
 
-    The steps of `CredentialCommits` leave the remotes as they are. Hosts are kept, not addresses, so two addresses
-    on one host are one entry.
+    The steps of `CredentialCommits` leave the remotes as they are. Places are kept, not addresses, so two addresses
+    on one host, or of one account, are one entry.
     """
     (kind, name) = step[:2]
 
     if (kind in ("push_to", "stage", "unstage", "commit", "rewind")):
         return ()
 
-    (hosts, push_hosts) = remotes.get(name, ((), None))
+    (places, push_places) = remotes.get(name, ((), None))
 
     if (kind in ("push", "touch")):
-        return hosts if push_hosts is None else push_hosts
+        return places if push_places is None else push_places
 
     if (kind == "new"):
         remotes.setdefault(name, (step[2], None))
@@ -1964,35 +2104,81 @@ def apply_git_step(remotes: dict, step: tuple) -> tuple:
             remotes[step[2]] = remotes.pop(name)
     elif (step[3]):
         if (kind == "set"):
-            push_hosts = step[2]
+            push_places = step[2]
         elif (kind == "add"):
-            push_hosts = tuple(dict.fromkeys((push_hosts or ()) + step[2]))
-        elif (push_hosts is not None):
+            push_places = tuple(dict.fromkeys((push_places or ()) + step[2]))
+        elif (push_places is not None):
             # With its last push address gone, a remote is pushed to at its address again.
-            push_hosts = (tuple(host for host in push_hosts if host not in step[2]) or None) if step[2] else ()
+            push_places = (_without(push_places, step[2]) or None) if step[2] else ()
 
-        remotes[name] = (hosts, push_hosts)
+        remotes[name] = (places, push_places)
     else:
         if (kind == "set"):
-            hosts = step[2]
+            places = step[2]
         elif (kind == "add"):
-            hosts = tuple(dict.fromkeys(hosts + step[2]))
+            places = tuple(dict.fromkeys(places + step[2]))
         else:
-            hosts = tuple(host for host in hosts if host not in step[2]) if step[2] else ()
+            places = _without(places, step[2]) if step[2] else ()
 
-            if (not hosts):
+            if (not places):
                 remotes.pop(name, None)
 
                 return ()
 
-        remotes[name] = (hosts, push_hosts)
+        remotes[name] = (places, push_places)
 
     return ()
 
 
-def git_step_hosts(step: tuple, hosts: tuple) -> tuple:
+def git_step_places(step: tuple, places: tuple) -> tuple:
     """Where a step's push goes, given what `apply_git_step` returned for it: a push to an address says itself."""
-    return step[1] if step[0] == "push_to" else hosts
+    return step[1] if step[0] == "push_to" else places
+
+
+GIT_NAMES_REMOTE = frozenset(["remote", "config", "push", "pull", "fetch", "clone", "ls-remote"])
+GIT_SPEAKS_ITSELF = GIT_NAMES_REMOTE | frozenset([
+    "add",
+    "branch",
+    "checkout",
+    "commit",
+    "diff",
+    "init",
+    "log",
+    "merge",
+    "rebase",
+    "rev-parse",
+    "stash",
+    "status",
+    "switch",
+    "tag"
+])
+"""The subcommands in whose output no file's or message's line stands as it was written: `git log` and `git diff` set
+theirs in."""
+
+GH_NAMES_REPOSITORY = frozenset([("repo", "create"), ("repo", "fork"), ("repo", "clone"), ("pr", "create"),
+                                 ("issue", "create"), ("release", "create")])
+LINE_FILTERS = PASS_THROUGH | frozenset(["awk", "cut", "grep", "sort", "uniq"])
+SAYS_NOTHING = frozenset(["", "cd", "echo", "export", "pwd", "set", "sleep", "true"])
+
+
+def tells_remotes(command_line: str) -> bool:
+    """
+    Whether a line prints the address of the repository it works on and nothing that somebody else wrote: git where it
+    lists, reads or reaches a remote, and `gh` where it makes something. `git remote -v; cat NOTES.md` is not one.
+    """
+    told = False
+
+    for command in shell.parse(command_line):
+        verb = "".join(command.args[:1])
+
+        if (command.program == "git" and verb in GIT_SPEAKS_ITSELF and not command.option("--format", "--pretty")):
+            told = told or verb in GIT_NAMES_REMOTE
+        elif (command.program == "gh" and tuple(command.args[:2]) in GH_NAMES_REPOSITORY):
+            told = True
+        elif (command.program not in SAYS_NOTHING and not (command.program in LINE_FILTERS and command.position)):
+            return False
+
+    return told
 
 
 def _git_steps(commands: tuple, egress: dict) -> tuple:
@@ -2024,22 +2210,23 @@ def _git_steps(commands: tuple, egress: dict) -> tuple:
         elif (command.args[:1] == ["push"]):
             words = command.args[1:]
             target = _git_push_target(words)
-            host = _git_host(target)
+            place = _git_place(target)
             carries = not (_is_dry_run(words) or "--delete" in words or "-d" in words)
 
-            if (host):
-                found = [("push_to", (host, ), command.raw)] if carries else []
+            if (place):
+                found = [("push_to", (place, ), command.raw)] if carries else []
             else:
                 found = [("push" if carries else "touch", target, command.raw)] if target else []
         else:
             found = _git_commit_steps(command)
 
         for step in found:
-            hosts = apply_git_step(remotes, step)
-            egress.setdefault(index, []).extend(Egress(host, True, command.raw) for host in hosts)
-            carried = commits.apply(step, git_step_hosts(step, hosts))
-            flows.extend((", ".join(path for (path, to) in carried if to == host), host, command.raw)
-                         for host in dict.fromkeys(host for (_, host) in carried))
+            places = apply_git_step(remotes, step)
+            egress.setdefault(index, []).extend(pushed_to(place, command.raw) for place in places)
+            carried = commits.apply(step, git_step_places(step, places))
+            flows.extend(
+                (", ".join(path for (path, to) in carried if to == place), place.partition("/")[0], command.raw, False)
+                for place in dict.fromkeys(place for (_, place) in carried))
 
         if (not egress.get(index, True)):
             del egress[index]
@@ -2075,7 +2262,7 @@ def facts(command_line: str) -> Facts:
     (git_steps, pushed) = _git_steps(commands, egress)
     (writes, registrations, flags) = _agent_configuration(commands)
     flows = _flows(commands, reads, egress) + pushed
-    flowing = {host for (_, host, _) in flows}
+    flowing = {host for (_, host, _, _) in flows}
     reached = []
 
     for items in egress.values():

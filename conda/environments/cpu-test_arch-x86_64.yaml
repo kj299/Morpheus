@@ -2,12 +2,9 @@
 # To make changes, edit ../../dependencies.yaml and run `rapids-dependency-file-generator`.
 channels:
 - conda-forge
-- huggingface
 - rapidsai
-- rapidsai-nightly
 - nvidia
 - nvidia/label/dev
-- pytorch
 dependencies:
 - gflags=2.2
 - morpheus-core=25.06

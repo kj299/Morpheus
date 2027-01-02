@@ -41,7 +41,9 @@ else
     DOCKER_ARGS="${DOCKER_ARGS} --runtime=nvidia --gpus=all"
 fi
 
-if [[ -n "${SSH_AUTH_SOCK}" ]]; then
+# The user's ssh-agent is forwarded only when DOCKER_FORWARD_SSH_AGENT=1 asks for it: whatever runs in the container can
+# then sign in with the user's keys, and a socket that is mounted read-only can still be used.
+if [[ "${DOCKER_FORWARD_SSH_AGENT}" == "1" && -n "${SSH_AUTH_SOCK}" ]]; then
    echo -e "${b}Setting up ssh-agent auth socket${x}"
    DOCKER_ARGS="${DOCKER_ARGS} -v $(readlink -f $SSH_AUTH_SOCK):/ssh-agent:ro -e SSH_AUTH_SOCK=/ssh-agent"
 fi

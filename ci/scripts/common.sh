@@ -58,7 +58,7 @@ function get_merge_base() {
    local result=$(git merge-base ${BASE_SHA:-$(get_merge_base)} ${COMMIT_SHA:-HEAD})
 
    if [[ "$__resultvar" ]]; then
-      eval $__resultvar="'${result}'"
+      printf -v "$__resultvar" '%s' "${result}"
    else
       echo "${result}"
    fi
@@ -67,6 +67,9 @@ function get_merge_base() {
 # Determine the changed files. First argument is the (optional) regex filter on
 # the results. Second argument is the (optional) variable with the returned
 # results. Otherwise the output is printed to stdout. Result is an array
+# The names are data: they come from a branch that may be someone else's, and
+# nothing here or in the callers may split one, expand it or run it. One that
+# begins with a dash gets a `./` in front, so that no tool reads it as an option.
 function get_modified_files() {
    local  __resultvar=$2
 
@@ -74,18 +77,20 @@ function get_modified_files() {
    local GIT_DIFF_BASE=${GIT_DIFF_BASE:-$(get_merge_base)}
 
    # If invoked by a git-commit-hook, this will be populated
-   local result=( $(git diff ${GIT_DIFF_ARGS} ${GIT_DIFF_BASE} | grep -P ${1:-'.*'}) )
+   local result=()
+   mapfile -d '' -t result < <(git diff -z ${GIT_DIFF_ARGS} ${GIT_DIFF_BASE} | grep -zP "${1:-.*}")
 
    local files=()
 
    for i in "${result[@]}"; do
       if [[ -e "${i}" ]]; then
-         files+=(${i})
+         files+=("${i/#-/./-}")
       fi
    done
 
    if [[ "$__resultvar" ]]; then
-      eval $__resultvar="( ${files[@]} )"
+      local -n __result=$__resultvar
+      __result=("${files[@]}")
    else
       echo "${files[@]}"
    fi
@@ -97,10 +102,13 @@ function get_modified_files() {
 function get_unified_diff() {
    local  __resultvar=$2
 
-   local result=$(git diff --no-color --relative -U0 $(get_merge_base) -- $(get_modified_files $1))
+   local modified=()
+   get_modified_files "$1" modified
+
+   local result=$(git diff --no-color --relative -U0 $(get_merge_base) -- "${modified[@]}")
 
    if [[ "$__resultvar" ]]; then
-      eval $__resultvar="'${result}'"
+      printf -v "$__resultvar" '%s' "${result}"
    else
       echo "${result}"
    fi

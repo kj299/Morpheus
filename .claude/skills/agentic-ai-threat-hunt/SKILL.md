@@ -56,7 +56,8 @@ standing hunt over a live stream rather than files, a Morpheus pipeline runs the
    and `truncated` before concluding anything from the list. Narrow with `hunt_ids` / `--hunt` and
    `min_severity` / `--min-severity` once a lead is clear. Tune instead of discarding:
    - `allow_hosts` / `--allow-host` with the organization's own destinations, which are added to the default list
-     (`.example.com` allows every host under a domain; `replace_allowlist` / `--replace-allowlist` uses only yours);
+     (`.example.com` allows every host under a domain, and `github.com/acme` is an account on GitHub, where anyone
+     can have one; `replace_allowlist` / `--replace-allowlist` uses only yours);
    - `window_seconds` / `--window` for slower attack chains (default 600 s);
    - `calls_per_minute`, `distinct_files`, `injection_threshold` (and the same flags) for the rate, breadth and
      score thresholds, none of which has a baseline behind its default (`hunt.py measure <ordinary logs>` counts what

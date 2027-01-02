@@ -84,8 +84,10 @@ CATALOG = (
         "by what it got the agent to do. A `git push` that names a remote counts as sending to the host that a "
         "`git remote add` or `git remote set-url` of the session, on the same line or in an earlier command, "
         "pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a "
-        "clone, is not followed. An action that merely follows is not reported: a coding agent runs a command "
-        "after nearly every tool result.",
+        "clone, is not followed. Anyone can have an account on GitHub, so there the account is compared and not the "
+        "host: data given to an account the content named, by a push or in the body of a request, is reported unless "
+        "the session works with that account. An action that merely follows is not reported: a coding agent runs a "
+        "command after nearly every tool result.",
         ("tool_result", "document", "tool_call", "process", "file", "network", "prompt"),
         ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 AI Agent Tool Invocation"),
         ("T1059 Command and Scripting Interpreter", "T1567 Exfiltration Over Web Service"),
@@ -97,6 +99,8 @@ CATALOG = (
          "If the action reached a network or a secret, recommend that the owner rotate the session's credentials."),
         ("A user who pasted injection-like text and then asked for a command legitimately.",
          "A user who asked for the upload without naming the host, to a host a ticket or page named.",
+         "A user who asked for an issue or a pull request without naming the GitHub account, which a page or a search "
+         "result then named.",
          "An agent asked to change a remote's address, which lists the remotes first: the listing is a tool result "
          "that names the host, and the push that follows the change goes there."),
         "For injected text: critical where an action reads a credential or reaches a host the text named, sends a "
@@ -104,7 +108,14 @@ CATALOG = (
         "carries a credential or follows a read of one the content named, high where the named host is a known "
         "collection host, medium otherwise. A host does not count when the person named it in a prompt of the "
         "session, when it is on the allowlist or a model provider, or when it belongs to the site the content was "
-        "fetched from. One finding per text, listing the actions tied to it."),
+        "fetched from. An upload to a model provider's file store counts after a read of a credential the content "
+        "named, unless that was a `.env` file. An account of GitHub does not count when a prompt named it before the "
+        "action, when an action of the session named it before the content was read (so a repository the agent opened "
+        "can ask for data to be sent to its own account, and that is not reported), when git or `gh` printed it as the "
+        "repository's own, or when the allowlist holds it (`github.com/acme`). Not read as sending: what goes out "
+        "through `gh` (but for `gh gist create`) or a tool that names a repository and no address, and a request whose "
+        "address names no account, such as one to GitHub's GraphQL endpoint. A package registry on the allowlist never "
+        "counts. One finding per text, listing the actions tied to it."),
     Hunt(
         "AAH-003",
         "A credential read followed by egress",
@@ -126,8 +137,12 @@ CATALOG = (
         "Critical where one command reads the credential and carries it out, where a push carries a commit that holds "
         "it, or where a later request visibly carries a credential; high where data is later sent to a host that is "
         "not on the allowlist, or anything goes to a known collection host; medium where data is sent to an "
-        "allowlisted host, or a connection is seen to an unlisted one. A page fetched after a credential was read is "
-        "not reported."),
+        "allowlisted host or uploaded to a model provider's file store, or a connection is seen to an unlisted one. "
+        "A page fetched after a credential was read is not reported. Of what goes to a model provider only an upload "
+        "to its file store (`/v1/files` and the like) counts, critical where the command puts the credential in the "
+        "upload: any key with access to the workspace a file was uploaded to can use it. A turn of a conversation is "
+        "not reported, whatever it holds and whatever key it is sent with, nor is a credential used as the key of a "
+        "request."),
     Hunt(
         "AAH-004",
         "Risky commands from an agent's process tree",

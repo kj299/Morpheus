@@ -22,9 +22,11 @@ documentation job, `cpu-build` for the C++ job -- and `ci/scripts/cpu_env/make_l
 from it and solves the request into the lock. These hold the three to each other, for every environment, without
 solving anything: the request is what the definition says, the lock records the request it was solved from, the lock
 holds every package the request names at the version it pins, from the channels it lists, the packages only pip
-carries are pinned beside it, and CI installs that lock.
+carries are pinned beside it, and CI installs that lock. They also hold what CI installs to digests: every conda package
+and every pip package to its SHA-256, and the program that installs them to its own.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -38,7 +40,10 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file_
 MODULE_PATH = os.path.join(REPO_ROOT, "ci", "scripts", "cpu_env", "make_lock.py")
 WORKFLOW = os.path.join(REPO_ROOT, ".github", "workflows", "fork-cpu.yaml")
 PACKAGE_URL = re.compile(r"^https://conda\.anaconda\.org/(?P<channel>.+)/(?:linux-64|noarch)/"
-                         r"(?P<name>.+)-(?P<version>[^-]+)-(?P<build>[^-]+)\.(?:conda|tar\.bz2)#(?P<md5>[0-9a-f]{32})$")
+                         r"(?P<name>.+)-(?P<version>[^-]+)-(?P<build>[^-]+)\.(?:conda|tar\.bz2)#sha256:[0-9a-f]{64}$")
+"""A line of a lock. The digest was an MD5 until 2027-01-02, and two files can be made with one MD5."""
+
+FETCH_MICROMAMBA = "ci/scripts/cpu_env/fetch_micromamba.sh"
 
 
 def _load():
@@ -71,7 +76,7 @@ def _locked(key: str) -> dict:
         if (line.startswith("https://")):
             match = PACKAGE_URL.match(line)
 
-            assert match is not None, f"not a package URL with its checksum: {line}"
+            assert match is not None, f"not a package URL with the SHA-256 of its file: {line}"
             found[match["name"]] = (match["version"], match["channel"])
 
     return found
@@ -151,6 +156,33 @@ def test_every_locked_package_comes_from_a_channel_the_definition_lists(key: str
     assert {channel for (_, channel) in _locked(key).values()} <= channels
 
 
+def test_every_place_that_names_channels_names_those_that_supply_something():
+    # Three more were searched, huggingface ahead of RAPIDS's and NVIDIA's, and no package came from any of them. Who
+    # controls a channel can publish `mrc` or `libcudf` there, and a solve would take it from the first that has it.
+    with open(os.path.join(REPO_ROOT, "ci", "conda", "recipes", "run_conda_build.sh"), encoding="utf-8") as handle:
+        channels = re.findall(r'^CONDA_ARGS_ARRAY\+=\("-c" ".*\}([\w/-]+)"\)$', handle.read(), re.MULTILINE)
+
+    assert channels == ["conda-forge", "rapidsai", "nvidia", "nvidia/label/dev"]
+    assert _yaml("dependencies.yaml")["channels"] == channels
+
+    environments = sorted(os.listdir(os.path.join(REPO_ROOT, "conda", "environments")))
+
+    assert len(environments) == 6
+    assert [name for name in environments if _yaml("conda", "environments", name)["channels"] != channels] == []
+    assert {channel for key in KEYS for (_, channel) in _locked(key).values()} == set(channels)
+
+    # `--add` puts a channel in front of those before it.
+    with open(os.path.join(REPO_ROOT, "docs", "source", "conda_packages.md"), encoding="utf-8") as handle:
+        added = re.findall(r"^\s*conda config --env --add channels (\S+)", handle.read(), re.MULTILINE)
+
+    assert added[::-1] == channels[:3]
+
+    with open(os.path.join(REPO_ROOT, "docker", "Dockerfile"), encoding="utf-8") as handle:
+        searched = re.findall(r"(?:--add channels| -c) ([a-z][\w/-]+)", handle.read())
+
+    assert set(searched) == {"local", *channels}
+
+
 @pytest.mark.parametrize("key", KEYS)
 def test_what_only_pip_carries_is_pinned_beside_the_lock(key: str):
     requested = _requested(key)[1]
@@ -161,12 +193,14 @@ def test_what_only_pip_carries_is_pinned_beside_the_lock(key: str):
         return
 
     with open(path, encoding="utf-8") as handle:
-        pinned = dict(line.split("==") for line in handle.read().split())
+        lines = handle.read().splitlines()
 
-    normal = {name.lower().replace("_", "-") for name in pinned}
+    pinned = [re.fullmatch(r"([\w.-]+)==[0-9][0-9A-Za-z.]* --hash=sha256:[0-9a-f]{64}", line) for line in lines]
 
-    assert {re.split(r"[<>=!]", spec)[0] for spec in requested} <= normal
-    assert all(re.fullmatch(r"[0-9][0-9A-Za-z.]*", version) for version in pinned.values()), pinned
+    assert all(pinned), lines
+    assert {re.split(r"[<>=!]", spec)[0]
+            for spec in requested} <= {match[1].lower().replace("_", "-")
+                                       for match in pinned}
 
 
 @pytest.mark.parametrize("key", KEYS)
@@ -191,6 +225,115 @@ def test_ci_installs_every_lock_and_nothing_else():
     # legs of the CPU tiers and the throughput measurement.
     assert sorted(set(installed)) == sorted(path.replace(os.sep, "/") for path in make_lock.ENVIRONMENTS.values())
     assert len(installed) == len([job for job in workflow["jobs"].values() if "environment-file" in json.dumps(job)])
+
+
+def _steps() -> list[dict]:
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        return [step for job in yaml.safe_load(handle)["jobs"].values() for step in job["steps"]]
+
+
+def test_ci_gives_the_action_a_micromamba_it_has_checked_and_lets_it_download_none():
+    # The action downloads the release its `micromamba-version` names and compares it with nothing, and that program
+    # then installs the environment and checks every digest in the lock. The release's file can be replaced.
+    target = "micromamba-checked/micromamba"
+    found = 0
+
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        jobs = yaml.safe_load(handle)["jobs"]
+
+    for (key, job) in jobs.items():
+        for (place, step) in enumerate(job["steps"]):
+            if (not step.get("uses", "").startswith("mamba-org/setup-micromamba@")):
+                continue
+
+            found += 1
+            given = {name: value for (name, value) in step["with"].items() if "micromamba" in name}
+
+            assert given == {
+                "micromamba-binary-path": "${{ runner.temp }}/" + target, "download-micromamba": False
+            }, key
+            # The step just before puts that file there. Nothing lets it fail or skips it.
+            assert job["steps"][place - 1] == {
+                "name": "Fetch micromamba and check it", "run": f'{FETCH_MICROMAMBA} "${{RUNNER_TEMP}}/{target}"'
+            }, key
+
+    assert found == len([step for step in _steps() if "environment-file" in step.get("with", {})]) > 0
+
+
+def _fetch_micromamba(tmp_path, served: bytes, expected: bytes) -> tuple[subprocess.CompletedProcess, str]:
+    """
+    Run the script against a `curl` that answers with `served`, the digest in it being that of `expected`: what it
+    did, and where it was told to put the program.
+    """
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "served").write_bytes(served)
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text(
+        "#!/bin/bash\n"
+        f'printf "%s\\n" "$@" > "{tmp_path}/asked"\n'
+        'while [[ "$1" != "--output" ]]; do shift; done\n'
+        f'cp "{tmp_path}/served" "$2"\n',
+        encoding="utf-8")
+    curl.chmod(0o755)
+
+    with open(os.path.join(REPO_ROOT, FETCH_MICROMAMBA), encoding="utf-8") as handle:
+        (script, changed) = re.subn(r'(?m)^SHA256="[0-9a-f]{64}"$',
+                                    f'SHA256="{hashlib.sha256(expected).hexdigest()}"',
+                                    handle.read())
+
+    assert changed == 1
+    (tmp_path / "fetch.sh").write_text(script, encoding="utf-8")
+    target = tmp_path / "put" / "micromamba"
+
+    return (subprocess.run(["bash", str(tmp_path / "fetch.sh"), str(target)],
+                           env={
+                               **os.environ, "PATH": f'{tmp_path / "bin"}{os.pathsep}{os.environ["PATH"]}'
+                           },
+                           capture_output=True,
+                           text=True,
+                           check=False),
+            str(target))
+
+
+def test_a_micromamba_with_another_digest_is_refused_and_not_left_behind(tmp_path):
+    (done, target) = _fetch_micromamba(tmp_path, served=b"something else", expected=b"the release")
+
+    assert done.returncode == 1 and "FAILED: micromamba" in done.stderr
+    assert hashlib.sha256(b"something else").hexdigest() in done.stderr
+    assert os.listdir(os.path.dirname(target)) == []
+
+
+def test_the_micromamba_it_names_is_put_in_place_and_can_be_run(tmp_path):
+    (done, target) = _fetch_micromamba(tmp_path, served=b"the release", expected=b"the release")
+
+    assert done.returncode == 0, done.stderr
+    assert os.listdir(os.path.dirname(target)) == ["micromamba"] and os.access(target, os.X_OK)
+
+    with open(target, "rb") as handle:
+        assert handle.read() == b"the release"
+
+    # One named release, over TLS and through redirects that stay on it, and a failure of the server is a failure.
+    asked = (tmp_path / "asked").read_text(encoding="utf-8").splitlines()
+
+    assert re.fullmatch(
+        r"https://github\.com/mamba-org/micromamba-releases/releases/download/\d+\.\d+\.\d+-\d+/micromamba-linux-64",
+        asked[-1])
+    assert {"--fail", "--location"} <= set(asked) and asked[asked.index("--proto") + 1] == "=https"
+
+
+def test_ci_and_the_page_on_contributing_install_the_pip_packages_by_digest():
+    # Without these a digest in the file is one pip may not look at, and a package with no wheel would be built here,
+    # which runs code of its own.
+    command = ("python -m pip install --no-deps --require-hashes --only-binary :all: \\\n"
+               "  -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt\n")
+
+    assert [step["run"] for step in _steps() if "pip install" in step.get("run", "")] == [command]
+
+    with open(os.path.join(REPO_ROOT, "docs", "source", "developer_guide", "fork_contributing.md"),
+              encoding="utf-8") as handle:
+        page = handle.read()
+
+    assert page.count("pip install") == page.count(command) == 1
 
 
 def test_every_action_ci_runs_is_pinned_to_a_release_commit():
@@ -408,20 +551,76 @@ def test_the_pip_pins_are_everything_pip_installed():
         ]
     })
 
+    pins = make_lock.pip_pins(inspected, ["exhale", "nvidia-sphinx-theme"])
+
     assert make_lock.pip_requests("dependencies:\n- sphinx>=8.2\n- pip:\n  - exhale>=0.3.7\n"
                                   "  - nvidia-sphinx-theme>=0.0.7\nname: x\n") == ["exhale", "nvidia-sphinx-theme"]
-    assert make_lock.render_pip(inspected,
-                                ["exhale", "nvidia-sphinx-theme"
-                                 ]) == ("exhale==0.3.7\nnvidia_sphinx_theme==0.0.9\npydata_sphinx_theme==0.24.0\n")
+    assert pins == ["exhale==0.3.7", "nvidia_sphinx_theme==0.0.9", "pydata_sphinx_theme==0.24.0"]
 
     with pytest.raises(ValueError, match="exhale"):
-        make_lock.render_pip(json.dumps({"installed": []}), ["exhale"])
+        make_lock.pip_pins(json.dumps({"installed": []}), ["exhale"])
+
+    # Each with the digest pip gives for the file it would install, whichever way it spells the package's name.
+    wheels = {
+        "exhale": ("0.3.7", "a" * 64),
+        "nvidia-sphinx-theme": ("0.0.9", "b" * 64),
+        "pydata_sphinx_theme": ("0.24.0", "c" * 64)
+    }
+    report = {
+        "install": [{
+            "metadata": {
+                "name": name, "version": version
+            },
+            "download_info": {
+                "archive_info": {
+                    "hashes": {
+                        "sha256": digest
+                    }
+                }
+            }
+        } for (name, (version, digest)) in wheels.items()]
+    }
+
+    assert make_lock.render_pip(pins, json.dumps(report)).splitlines() == [
+        f"exhale==0.3.7 --hash=sha256:{'a' * 64}",
+        f"nvidia_sphinx_theme==0.0.9 --hash=sha256:{'b' * 64}",
+        f"pydata_sphinx_theme==0.24.0 --hash=sha256:{'c' * 64}",
+    ]
+
+    # A package whose file pip gives no digest for is an error, not a line without one.
+    with pytest.raises(KeyError, match="exhale"):
+        make_lock.render_pip(pins, json.dumps({"install": report["install"][1:]}))
+
+
+def test_a_lock_is_written_with_the_digest_the_channel_published_for_each_file(tmp_path):
+    (zlib, tzdata) = ("https://conda.anaconda.org/conda-forge/linux-64/zlib-1.3.1-hb9d3cd8_2.conda",
+                      "https://conda.anaconda.org/conda-forge/noarch/tzdata-2025b-h78e105d_0.conda")
+    (tmp_path / "conda-meta").mkdir()
+
+    for (name, url, digest) in (("zlib", zlib, "a" * 64), ("tzdata", tzdata, "b" * 64)):
+        (tmp_path / "conda-meta" / f"{name}.json").write_text(json.dumps({
+            "name": name, "url": url, "md5": "c" * 32, "sha256": digest
+        }),
+                                                              encoding="utf-8")
+
+    digests = make_lock.package_digests(str(tmp_path))
+    # As micromamba exports it, asked for no MD5; and a digest it gives all the same is not written beside ours.
+    explicit = f"# This file may be used to create an environment\n# platform: linux-64\n@EXPLICIT\n{tzdata}\n{zlib}#{'c' * 32}\n"
+    lock = make_lock.render(explicit, digests, "d" * 64)
+
+    assert lock.splitlines()[-4:] == [
+        "# platform: linux-64", "@EXPLICIT", f"{tzdata}#sha256:{'b' * 64}", f"{zlib}#sha256:{'a' * 64}"
+    ]
+    assert all(PACKAGE_URL.match(line) for line in lock.splitlines()[-2:])
+
+    with pytest.raises(KeyError, match="zlib"):
+        make_lock.render(explicit, {tzdata: "b" * 64}, "d" * 64)
 
 
 def test_render_keeps_the_explicit_list_and_drops_the_exporter_s_preamble():
-    explicit = "# This file may be used to create an environment\n# platform: linux-64\n@EXPLICIT\nhttps://a/b#c\n"
-    text = make_lock.render(explicit, "0" * 64)
+    explicit = "# This file may be used to create an environment\n# platform: linux-64\n@EXPLICIT\nhttps://a/b\n"
+    text = make_lock.render(explicit, {"https://a/b": "c"}, "0" * 64)
 
-    assert text.endswith("# platform: linux-64\n@EXPLICIT\nhttps://a/b#c\n")
+    assert text.endswith("# platform: linux-64\n@EXPLICIT\nhttps://a/b#sha256:c\n")
     assert f"{make_lock.HASH_PREFIX}{'0' * 64}\n" in text
     assert "This file may be used" not in text

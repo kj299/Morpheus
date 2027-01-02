@@ -16,7 +16,7 @@
 list(APPEND CMAKE_MESSAGE_CONTEXT "dep")
 
 # morpheus_utils_initialize_cpm makes this directory the CPM source cache
-morpheus_fetch_cpm("${MORPHEUS_CACHE_DIR}/cpm")
+morpheus_fetch_cpm("${MORPHEUS_CACHE_DIR}/cpm" 0.40.0 7b354f3a5976c4626c876850c93944e52c83ec59a159ae5de5be7983f0e17a2a)
 morpheus_utils_initialize_cpm(MORPHEUS_CACHE_DIR)
 
 # Show some setup variables (only prints if VERBOSE)

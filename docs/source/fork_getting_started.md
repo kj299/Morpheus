@@ -36,7 +36,8 @@ is checked separately, on a machine with a card, and is not needed to follow thi
 
 - Linux on x86-64. The environment is pinned for that platform only.
 - [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), to create the
-  environment.
+  environment. `ci/scripts/cpu_env/fetch_micromamba.sh ~/.local/bin/micromamba`, run from the clone made in step 1,
+  downloads the release the tests are run with and installs it only if its SHA-256 is the one the script names.
 - Git, and Git LFS if you want the sensitive-information model (see step 2).
 - About 6 GB of disk for the environment.
 
@@ -69,8 +70,8 @@ micromamba create -n morpheus -f ci/scripts/cpu_env/linux-64-cpu.lock
 micromamba activate morpheus
 ```
 
-The lock file lists every package with its exact build, so you get the environment the tests were run in, with no
-dependency solving on your machine.
+The lock file lists every package with its exact build and the SHA-256 of its file, so you get the environment the
+tests were run in, with no dependency solving on your machine, and a package whose file was replaced is refused.
 
 ## 4. Overlay the fork's sources
 

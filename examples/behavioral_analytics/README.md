@@ -48,7 +48,9 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   With `--not-final`, which says another run follows, it also writes a checkpoint when the run stops, keeping open
   windows and bindings for the next one. Without it the run is the last over its data: it flushes as a replay does
   and writes no checkpoint, so a second run into the same `--output` is refused as a cold start. Rows carry
-  the digest of the checkpoint they resumed from as `resumed_from_state`.
+  the digest of the checkpoint they resumed from as `resumed_from_state`. Keep `DIR` writable only by what runs the
+  segment, and do not restore a checkpoint a stranger sent: one cannot name a program to start, but what it says the
+  stages remember, and the rows it says they still held, are believed.
 - **`--policy examples/behavioral_analytics/minimization_policy.example.yaml`** pseudonymizes before the wire, with
   the key from the environment variable the policy names, `MORPHEUS_MINIMIZATION_KEY` in this one. The example policy says how it was arrived at and what it costs.
 

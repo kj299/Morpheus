@@ -34,8 +34,19 @@ randomized per process, and are encoded sorted, so the same set always produces 
 numpy integer, a timestamp with its zone. A tracker that stored `numpy.int64(3)` and resumed holding `3` would emit a
 differently typed column, which the golden comparison would catch only after the fact.
 
-**Only Morpheus classes are rebuilt.** A snapshot names the classes it holds, and a loader that imported whatever a
-file named would be `pickle` with extra steps. `decode` refuses any class outside the `morpheus` package.
+**Only what a tracker's own module defines is rebuilt.** A snapshot names the classes it holds, and a loader that
+called whatever a file named would be `pickle` with extra steps. `decode` takes a name only when all of this holds: the
+module is under `morpheus` and defines a tracker, which keeps out the modules that start processes, send requests or
+open files; the name is the one the class or function gives itself, so that what the module imported is not reached
+through it; and it is what the entry says, a class of that kind or a function. An attribute whose name begins and ends
+with two underscores is refused as well, since numpy reads an address in memory out of one of those. `encode` keeps to
+the same names, so a snapshot that could not be read back is not written.
+
+**A snapshot is believed, so it is not for reading from a stranger.** Whoever can write one decides what every tracker
+remembers, which silences a rule as easily as it raises one, and which rows a stage was still holding, and those are
+delivered as if they had been scored. It can also make the load fail or use up the memory, and name a local file for
+pandas to open as a time zone. The digest says which snapshot was read and not who wrote it. Keep the directory it is
+in writable only by what runs the pipeline.
 
 The encoding is JSON-safe: `to_bytes` gives the canonical bytes, and `state_digest` their SHA-256, which is what a
 scored row carries to name the state it was scored against.
@@ -45,6 +56,7 @@ import base64
 import collections
 import datetime
 import enum
+import functools
 import hashlib
 import importlib
 import json
@@ -62,17 +74,25 @@ TAG = "$t"
 """Key marking an encoded value that is not a JSON scalar or list."""
 
 ALLOWED_MODULE_PREFIX = "morpheus."
-"""Classes are rebuilt only from modules under this package."""
+"""Classes are rebuilt only from modules under this package, and of those only from the ones that define a tracker."""
 
 
 class StateError(ValueError):
     """A value cannot be encoded, or a snapshot cannot be decoded."""
 
 
-def _qualified_name(cls: type) -> str:
-    return f"{cls.__module__}:{cls.__qualname__}"
+def _qualified_name(named: typing.Union[type, types.FunctionType]) -> str:
+    return f"{named.__module__}:{named.__qualname__}"
 
 
+def _defines_a_tracker(module: types.ModuleType) -> bool:
+    return any(
+        isinstance(value, type) and issubclass(value, StateMixin) and value.__module__ == module.__name__
+        for value in vars(module).values() if value is not StateMixin)
+
+
+# A snapshot names the same few classes for every entity it holds, so each is looked up once.
+@functools.lru_cache(maxsize=None)
 def _resolve_attribute(name: str) -> typing.Any:
     (module_name, _, qualname) = name.partition(":")
 
@@ -80,19 +100,43 @@ def _resolve_attribute(name: str) -> typing.Any:
         raise StateError(f"Refusing to rebuild {name!r}: snapshots may only name classes and functions under "
                          f"{ALLOWED_MODULE_PREFIX!r}")
 
-    target: typing.Any = importlib.import_module(module_name)
+    module = importlib.import_module(module_name)
+
+    # Morpheus has classes that start processes as they are made and functions that take a command or an address, and
+    # a tracker calls what it was handed. None of them is in a module that defines a tracker.
+    if (not _defines_a_tracker(module)):
+        raise StateError(f"Refusing to rebuild {name!r}: {module_name!r} defines no tracker")
+
+    target: typing.Any = module
 
     for part in qualname.split("."):
-        target = getattr(target, part)
+        # What a module or a class itself holds, where `getattr` would run a property on the way.
+        target = vars(target).get(part) if isinstance(target, (types.ModuleType, type)) else None
+
+    # A module holds what it imported too, so a name under `morpheus.` can lead to `subprocess.Popen`. `encode` writes
+    # the name a class or a function gives itself, and no other is read back.
+    defined_as = f"{getattr(target, '__module__', None)}:{getattr(target, '__qualname__', None)}"
+
+    if (defined_as != name):
+        raise StateError(f"Refusing to rebuild {name!r}: {module_name!r} defines no such class or function")
 
     return target
 
 
-def _resolve_class(name: str) -> type:
+def _resolve_class(name: str, base: type = object) -> type:
     target = _resolve_attribute(name)
 
-    if (not isinstance(target, type)):
-        raise StateError(f"{name!r} is not a class")
+    if (not isinstance(target, type) or not issubclass(target, base)):
+        raise StateError(f"Refusing to rebuild {name!r}: it is not a class of the kind the snapshot says")
+
+    return target
+
+
+def _resolve_function(name: str) -> types.FunctionType:
+    target = _resolve_attribute(name)
+
+    if (not isinstance(target, types.FunctionType)):
+        raise StateError(f"Refusing to rebuild {name!r}: it is not a function")
 
     return target
 
@@ -255,18 +299,30 @@ def _encode_function(value: types.FunctionType) -> dict:
     if (not value.__module__.startswith(ALLOWED_MODULE_PREFIX) or "<" in value.__qualname__):
         raise StateError(f"Cannot encode {value!r}: only module-level Morpheus functions can be named in a snapshot")
 
-    return {TAG: "func", "name": f"{value.__module__}:{value.__qualname__}"}
+    name = _qualified_name(value)
+    _resolve_function(name)
+
+    return {TAG: "func", "name": name}
+
+
+def _encode_enum(value: enum.Enum) -> dict:
+    name = _qualified_name(type(value))
+    _resolve_class(name, enum.Enum)
+
+    return {TAG: "enum", "cls": name, "v": encode(value.value)}
 
 
 def _encode_object(value: typing.Any) -> dict:
     cls = type(value)
 
-    if (isinstance(value, tuple) and hasattr(cls, "_fields")):
-        return {TAG: "namedtuple", "cls": _qualified_name(cls), "items": [encode(item) for item in value]}
-
     if (not cls.__module__.startswith(ALLOWED_MODULE_PREFIX)):
         raise StateError(f"Cannot encode a {_qualified_name(cls)}: only Morpheus classes and plain values are "
                          f"state, and a callable or a handle is configuration")
+
+    _resolve_class(_qualified_name(cls))
+
+    if (isinstance(value, tuple) and hasattr(cls, "_fields")):
+        return {TAG: "namedtuple", "cls": _qualified_name(cls), "items": [encode(item) for item in value]}
 
     return {
         TAG: "obj",
@@ -292,13 +348,14 @@ def encode(value: typing.Any) -> typing.Any:
     Raises
     ------
     StateError
-        If the value holds something with no faithful encoding, such as a lambda or an open file.
+        If the value holds something with no faithful encoding, such as a lambda or an open file, or an object of a
+        class whose module defines no tracker.
     """
     # Order matters: an enum or a numpy scalar is also an int or a float, and bool is an int too.
     if (value is None or isinstance(value, (bool, str))):
         result = value
     elif (isinstance(value, enum.Enum)):
-        result = {TAG: "enum", "cls": _qualified_name(type(value)), "v": encode(value.value)}
+        result = _encode_enum(value)
     elif (isinstance(value, np.generic)):
         result = {TAG: "np", "dtype": value.dtype.str, "v": encode(value.item())}
     elif (isinstance(value, int)):
@@ -329,15 +386,33 @@ def _decode_ndarray(state: dict) -> np.ndarray:
     return np.array(values, dtype=np.dtype(state["dtype"])).reshape(state["shape"])
 
 
-def _decode_object(state: dict) -> typing.Any:
-    cls = _resolve_class(state["cls"])
-    obj = cls.__new__(cls)
+def _restore_attributes(obj: typing.Any, attrs: list) -> None:
+    for (name, attr) in attrs:
+        # numpy takes an object's `__array_interface__` for the address and length of an array in memory, and looks for
+        # it in the instance. No tracker keeps an attribute of this form.
+        if (name.startswith("__") and name.endswith("__")):
+            raise StateError(f"Refusing to set {name!r} on a {_qualified_name(type(obj))}: it is not an attribute a "
+                             f"tracker keeps")
 
-    for (name, attr) in state["attrs"]:
         # object.__setattr__ rather than setattr, so a frozen dataclass is rebuilt as it was.
         object.__setattr__(obj, name, decode(attr))
 
+
+def _decode_object(state: dict) -> typing.Any:
+    cls = _resolve_class(state["cls"])
+    obj = cls.__new__(cls)
+    _restore_attributes(obj, state["attrs"])
+
     return obj
+
+
+def _decode_namedtuple(state: dict) -> tuple:
+    cls = _resolve_class(state["cls"], tuple)
+
+    if (not hasattr(cls, "_fields")):
+        raise StateError(f"Refusing to rebuild {state['cls']!r}: it is not a named tuple")
+
+    return cls(*_decode_items(state))
 
 
 def _decode_pairs(state: dict) -> list[tuple]:
@@ -352,7 +427,7 @@ SPECIAL_FLOATS = {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}
 
 _DECODERS: dict[str, typing.Callable[[dict], typing.Any]] = {
     "float": lambda state: SPECIAL_FLOATS[state["v"]],
-    "enum": lambda state: _resolve_class(state["cls"])(decode(state["v"])),
+    "enum": lambda state: _resolve_class(state["cls"], enum.Enum)(decode(state["v"])),
     "np": lambda state: np.dtype(state["dtype"]).type(decode(state["v"])),
     "nat": lambda state: pd.NaT,
     "na": lambda state: pd.NA,
@@ -369,8 +444,8 @@ _DECODERS: dict[str, typing.Callable[[dict], typing.Any]] = {
     "set": lambda state: set(_decode_items(state)),
     "frozenset": lambda state: frozenset(_decode_items(state)),
     "tuple": lambda state: tuple(_decode_items(state)),
-    "namedtuple": lambda state: _resolve_class(state["cls"])(*_decode_items(state)),
-    "func": lambda state: _resolve_attribute(state["name"]),
+    "namedtuple": _decode_namedtuple,
+    "func": lambda state: _resolve_function(state["name"]),
     "obj": _decode_object,
 }
 
@@ -392,7 +467,7 @@ def decode(state: typing.Any) -> typing.Any:
     Raises
     ------
     StateError
-        If the state names an unknown tag or a class outside the `morpheus` package.
+        If the state names an unknown tag, or a class or function that `encode` does not write.
     """
     if (state is None or isinstance(state, (bool, int, float, str))):
         return state
@@ -482,8 +557,7 @@ class StateMixin:
 
         obj = cls.__new__(cls)
 
-        for (name, attr) in state["attrs"]:
-            object.__setattr__(obj, name, decode(attr))
+        _restore_attributes(obj, state["attrs"])
 
         for (name, value) in excluded.items():
             object.__setattr__(obj, name, value)

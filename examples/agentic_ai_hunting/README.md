@@ -62,6 +62,8 @@ one named on the command line is read as given. A hunt that compared less than t
 in one session. The
 thresholds are flags: `--window`, `--calls-per-minute`, `--distinct-files`, `--injection-threshold`, and
 `--allow-host`, which adds to the default list of ordinary destinations (`--replace-allowlist` to use only yours).
+GitHub is on that list, and anyone can have an account there, so AAH-002 compares the account and not the host:
+`--allow-host github.com/acme` says that an account is your own.
 
 ## The hunts
 
@@ -108,6 +110,11 @@ repository and Python 3.10 or later, and nothing else: no Morpheus install, no G
 git clone https://github.com/kj299/Morpheus.git
 export MORPHEUS="$PWD/Morpheus"
 ```
+
+A later `git pull` in that checkout changes what your hunter runs and, where the skills are linked, what it reads as
+instructions. Read what it brought, with `git log -p ORIG_HEAD..`, before you start the hunter again, or stay at a
+commit you have read. [`hunt.py audit-pull`](#what-a-pull-brings-in) lists the agent files among the changes; it is
+part of the checkout itself, so it comes after that reading and does not replace it.
 
 | Your hunter | Import the hunts as | What it gets |
 | --- | --- | --- |
@@ -327,7 +334,12 @@ organization that runs neither repository's tools. Each record gives the pattern
 (named by what the log is, not by a product's table name), and its ATT&CK IDs where it has any. A hunt from this package
 also carries its OWASP mapping and triage steps, and its ATLAS mapping and how a finding's severity is set where the
 catalog gives them, and names its telemetry types as log sources, such as agent tool calls and MCP tool listings, so
-a team can see which of its agents' records it would need to collect. The
+a team can see which of its agents' records it would need to collect.
+
+Both addresses follow `main`, so a push there changes what they return, and the file holds searches you will run. To
+load a version you can name, take the commit that `git ls-remote https://github.com/kj299/siem_fun.git refs/heads/main`
+prints, put it in place of `main` in the address, and keep it beside the file. Before you load an update, read the
+difference between the two commits. The
 [porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment)
 are in that repository's README.
 

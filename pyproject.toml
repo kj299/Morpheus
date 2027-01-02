@@ -1,12 +1,3 @@
-[build-system]
-build-backend = "setuptools.build_meta"
-requires = [
-  "nvidia-pyindex",
-  "setuptools",
-  "versioneer-518",
-  "wheel",
-]
-
 # List any markers that users would reasonable want to filter by.
 # These show up when querying `pytest --markers`
 [tool.pytest.ini_options]
