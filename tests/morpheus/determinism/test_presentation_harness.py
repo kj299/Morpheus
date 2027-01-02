@@ -45,6 +45,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import golden  # noqa: E402
 import presentation_pipeline as pp_  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 SETTLED_HANDSHAKES = 20
 """Prior handshakes R-B-L6-001 requires before a host's new stack is a finding. The corpus separates its two
 hosts at 34 and 2, so any floor between them serves and the assertion is not on the threshold."""
@@ -172,7 +176,7 @@ def test_against_golden(result: pd.DataFrame):
 @pytest.mark.gpu_and_cpu_mode
 def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     thirds = {name: golden.split(frame, 3) for (name, frame) in corpus.items()}
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, pp_.run_pipeline(pipeline_config, corpus, batches=thirds)) is None
     assert diff_frames(result, pp_.run_pipeline(pipeline_config, corpus, batches=by_row)) is None

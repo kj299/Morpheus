@@ -25,7 +25,9 @@ is a place a fix lands in one file and not the other. These hold the tree to one
   names, each of which resolves to the same definition, followed through the module's own constants and functions
   to what it imports;
 - only `morpheus.utils.splunk_conf` parses a Splunk `.conf` file;
-- `run_golden.py` is the one golden driver.
+- `run_golden.py` is the one golden driver;
+- `golden.fine_batches` is the one place a corpus is cut at every row, and its short form keeps what a single row is
+  there to catch.
 
 Two bodies that read alike but bind a module's own constant are not copies: `at(day)` in a corpus counted from
 another epoch is another function. The fork's files are the manifest's `fork_added` rows that are kept.
@@ -34,9 +36,18 @@ another epoch is another function. The fork's files are the manifest's `fork_add
 import ast
 import builtins
 import csv
+import glob
 import os
+import re
+import sys
 
+import pandas as pd
 import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# pylint: disable=wrong-import-position
+import golden  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 MANIFEST = os.path.join(REPO_ROOT, "ci", "artifacts", "repository_audit_manifest.csv")
@@ -245,3 +256,76 @@ def test_there_is_one_golden_driver():
     drivers = sorted(name for name in os.listdir(determinism) if name.startswith("run_") and name.endswith(".py"))
 
     assert drivers == ["run_golden.py"]
+
+
+# ---- the batching check's cuts ----
+
+
+def _numbered(rows: int, null_rows=()) -> pd.DataFrame:
+    return pd.DataFrame({"row": range(rows), "value": [None if row in null_rows else f"v{row}" for row in range(rows)]})
+
+
+@pytest.mark.parametrize("asked", [None, "full"])
+def test_the_sweep_is_a_batch_for_every_row_unless_the_short_one_is_asked_for(monkeypatch, asked):
+    monkeypatch.delenv(golden.SWEEP_VARIABLE, raising=False)
+
+    if (asked is not None):
+        monkeypatch.setenv(golden.SWEEP_VARIABLE, asked)
+
+    assert [len(batch) for batch in golden.fine_batches(_numbered(300))] == [1] * 300
+
+
+@pytest.mark.parametrize("asked", ["", "Short", "shrot", "1"])
+def test_a_sweep_nobody_defined_is_refused(monkeypatch, asked: str):
+    monkeypatch.setenv(golden.SWEEP_VARIABLE, asked)
+
+    with pytest.raises(ValueError, match=golden.SWEEP_VARIABLE):
+        golden.fine_batches(_numbered(3))
+
+
+@pytest.mark.parametrize("rows", [1, golden.SHORT_SWEEP_WHOLE_ROWS, golden.SHORT_SWEEP_WHOLE_ROWS + 1, 1000])
+def test_the_short_sweep_loses_no_row_and_keeps_their_order(monkeypatch, rows: int):
+    monkeypatch.setenv(golden.SWEEP_VARIABLE, "short")
+    frame = _numbered(rows, null_rows=(70, 71, 500))
+    batches = golden.fine_batches(frame)
+
+    assert [row for batch in batches for row in batch["row"]] == list(range(rows))
+    assert all(len(batch) > 0 and list(batch.index) == list(range(len(batch))) for batch in batches)
+    assert all(list(batch.dtypes) == list(frame.dtypes) for batch in batches)
+
+    if (rows <= golden.SHORT_SWEEP_WHOLE_ROWS):
+        assert len(batches) == rows
+
+
+def test_the_short_sweep_is_short_and_has_every_size_it_names(monkeypatch):
+    monkeypatch.setenv(golden.SWEEP_VARIABLE, "short")
+    sizes = [len(batch) for batch in golden.fine_batches(_numbered(3000))]
+
+    assert len(sizes) < 3000 / 6
+    assert set(sizes) >= set(golden.SHORT_SWEEP_SIZES)
+    # Single rows one straight after another, which is where a stage that forgets what a single row told it shows.
+    assert any(pair == (1, 1) for pair in zip(sizes, sizes[1:]))
+
+
+def test_the_short_sweep_gives_each_pattern_of_nulls_a_batch_of_its_own(monkeypatch):
+    monkeypatch.setenv(golden.SWEEP_VARIABLE, "short")
+    # Row 137 falls inside one of the larger batches when nothing asks for it alone.
+    assert not [batch for batch in golden.fine_batches(_numbered(300)) if list(batch["row"]) == [137]]
+
+    batches = golden.fine_batches(_numbered(300, null_rows=(137, 138, 139)))
+
+    assert [batch for batch in batches if list(batch["row"]) == [137]]
+
+
+def test_no_harness_cuts_a_corpus_at_every_row_by_itself():
+    # A harness with its own cut runs the full sweep on every pull request, whatever was asked for.
+    own_cut = re.compile(r"split\((\w+), len\(\1\)\)")
+    harnesses = glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_*_harness.py"))
+    texts = {}
+
+    for path in harnesses:
+        with open(path, encoding="utf-8") as handle:
+            texts[os.path.basename(path)] = handle.read()
+
+    assert [name for (name, text) in texts.items() if own_cut.search(text)] == []
+    assert len([name for (name, text) in texts.items() if "golden.fine_batches(" in text]) >= 10

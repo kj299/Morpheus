@@ -17,9 +17,11 @@ What every composed corpus's harness asks of its golden file, written once (guid
 A harness holds its composition to `golden_<corpus>_expected.csv`: run twice in fresh interpreters under different
 hash seeds, the bytes agree (`cross_restart_outputs`), and the in-process result renders to the file
 (`assert_matches_golden`). Both go through `run_golden.py`, the one driver that regenerates a golden. The
-batching and permutation checks cut and shuffle a corpus the same way everywhere (`split`, `permuted`).
+batching and permutation checks cut and shuffle a corpus the same way everywhere (`split`, `fine_batches`,
+`permuted`).
 """
 
+import itertools
 import os
 import subprocess
 import sys
@@ -45,6 +47,19 @@ DRIVER = os.path.join(HERE, "run_golden.py")
 
 HASH_SEEDS = ("0", "4242")
 """Two `PYTHONHASHSEED` values; a composition whose output depends on set or dict order differs between them."""
+
+SWEEP_VARIABLE = "MORPHEUS_BATCH_SWEEP"
+"""
+`short` asks the batching check for fewer batches; `full`, or nothing, for one batch for every row.
+
+The full sweep was most of the time of the largest harnesses, because a composition pays for its hundred or so columns
+once a message and not once a row. CI asks for the short one on a pull request and runs the full one on the base after
+every merge (.github/workflows/fork-cpu.yaml).
+"""
+SHORT_SWEEP_SIZES = (1, 1, 2, 3, 5, 8, 13, 21)
+"""The short sweep's batch sizes, in order, over and over: 54 rows in eight batches, two of them single rows."""
+SHORT_SWEEP_WHOLE_ROWS = 64
+"""A frame this small costs little to cut at every row, so the short sweep does."""
 
 
 def cross_restart_outputs(corpus: str, execution_mode, tmp_path, timeout: int = 900) -> list[bytes]:
@@ -82,6 +97,45 @@ def split(frame: pd.DataFrame, parts: int) -> list:
     size = max(1, len(frame) // parts)
 
     return [frame.iloc[start:start + size].reset_index(drop=True) for start in range(0, len(frame), size)]
+
+
+def short_sweep() -> bool:
+    """
+    Whether this run asked for the short sweep. Anything but the two words is refused: a misspelt request that ran
+    the full sweep would only be slow, but one that ran the short sweep where the full one is meant would be silent.
+    """
+    asked = os.environ.get(SWEEP_VARIABLE, "full")
+
+    if (asked not in ("full", "short")):
+        raise ValueError(f"{SWEEP_VARIABLE} is {asked!r}; it is either 'full' or 'short'")
+
+    return asked == "short"
+
+
+def fine_batches(frame: pd.DataFrame) -> list:
+    """
+    `frame` cut as finely as the batching check asks for: a batch for every row, or the short sweep's cuts.
+
+    The short sweep cycles through `SHORT_SWEEP_SIZES`, so single rows arrive one after another and beside batches of
+    every other size, and it also gives the first row of each pattern of nulls a batch of its own, because a column
+    that is null in every row of a batch is what a single row is apt to get wrong. A frame of at most
+    `SHORT_SWEEP_WHOLE_ROWS` rows is still cut at every row.
+    """
+    if (not short_sweep() or len(frame) <= SHORT_SWEEP_WHOLE_ROWS):
+        return split(frame, len(frame))
+
+    patterns = pd.Series(list(frame.isna().itertuples(index=False, name=None)))
+    alone = set(patterns.index[~patterns.duplicated()])
+    sizes = itertools.cycle(SHORT_SWEEP_SIZES)
+    (batches, start) = ([], 0)
+
+    while (start < len(frame)):
+        stop = start + 1 if start in alone else min(start + next(sizes), len(frame))
+        stop = min([stop] + [row for row in alone if start < row < stop])
+        batches.append(frame.iloc[start:stop].reset_index(drop=True))
+        start = stop
+
+    return batches
 
 
 def event_windows(frame: pd.DataFrame, period_seconds: int) -> list:

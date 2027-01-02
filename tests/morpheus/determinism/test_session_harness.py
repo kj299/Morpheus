@@ -48,6 +48,10 @@ import golden  # noqa: E402
 import session_pipeline as sp  # noqa: E402
 import stamping  # noqa: E402
 
+# The corpus and composition modules imported above replace themselves in sys.modules with the merged corpus and
+# composition, which pylint cannot follow, so every attribute read through them looks missing to it.
+# pylint: disable=no-member
+
 NS = sp.NS_PER_SECOND
 
 IMPOSSIBLE_KMH = 900
@@ -175,7 +179,7 @@ def test_against_golden(result: pd.DataFrame):
 @pytest.mark.gpu_and_cpu_mode
 def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     thirds = {name: golden.split(frame, 3) for (name, frame) in corpus.items()}
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, sp.run_pipeline(pipeline_config, corpus, batches=thirds)) is None
     assert diff_frames(result, sp.run_pipeline(pipeline_config, corpus, batches=by_row)) is None

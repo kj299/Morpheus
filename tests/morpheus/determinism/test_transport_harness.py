@@ -208,7 +208,7 @@ def test_against_golden(result: pd.DataFrame):
 @pytest.mark.gpu_and_cpu_mode
 def test_batch_split_sweep(pipeline_config: Config, corpus: dict[str, pd.DataFrame], result: pd.DataFrame):
     thirds = {name: golden.split(frame, 3) for (name, frame) in corpus.items()}
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     assert diff_frames(result, tp_.run_pipeline(pipeline_config, corpus, batches=thirds)) is None
     assert diff_frames(result, tp_.run_pipeline(pipeline_config, corpus, batches=by_row)) is None
@@ -220,7 +220,7 @@ def test_a_bin_split_across_messages_still_ends_on_the_right_number(pipeline_con
     # within the message it was handed, so a sixty-second bin arriving in two messages is aggregated twice and
     # the model sees two partial bins as though each were whole. The check above says the whole frame does not
     # drift; this one says the figure a detection reads is the same number no matter how the stream was chunked.
-    by_row = {name: golden.split(frame, len(frame)) for (name, frame) in corpus.items()}
+    by_row = {name: golden.fine_batches(frame) for (name, frame) in corpus.items()}
 
     whole = _bins(tp_.run_pipeline(pipeline_config, corpus))
     chunked = _bins(tp_.run_pipeline(pipeline_config, corpus, batches=by_row))

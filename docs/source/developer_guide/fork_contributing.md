@@ -115,6 +115,11 @@ The full run takes about 45 minutes on one machine. CI runs the same files as se
 legs. `python ci/scripts/cpu_tier_legs.py plan` lists the legs, and `python ci/scripts/cpu_tier_legs.py files 1`
 prints the files of the first.
 
+Most of that time is one check in each of the larger harnesses, `test_batch_split_sweep`, which runs the composition
+again with a batch for every row. Set `MORPHEUS_BATCH_SWEEP=short` for the run a pull request gets, with about a
+sixth as many batches. Without it the tests run the full sweep, and so does CI on `main` after every merge. To
+reproduce a failure that shows only there, run the test without the variable.
+
 One test file is given to the legs in two parts, because one test of it took longer than a whole leg should. The
 table `SPLIT` in `ci/scripts/cpu_tier_legs.py` names the file and that test. The test is a part by itself and every
 other test of the file is the other part, so each test runs in exactly one leg, and a test you add to the file runs
@@ -185,7 +190,8 @@ The workflow is `.github/workflows/fork-cpu.yaml`. On every pull request, and on
 - fetches the model inventory's Git LFS files once, in a job the others wait for;
 - installs the pinned CPU environment, overlays the sources and runs the test tiers in CPU mode, as legs that run
   beside each other with every test file in exactly one of them, or for the one file that is split, every test of
-  it in exactly one of them;
+  it in exactly one of them. A pull request cuts the harnesses' corpora into fewer batches than a push to `main`
+  does, which cuts them at every row;
 - measures every stage's throughput against a recorded baseline and warns when a stage falls below half of it;
 - states how old the GPU verdict is against your code, since CI itself has no GPU, in the check named CPU tiers,
   which passes only when every leg, the throughput job and the model's job succeeded;

@@ -698,7 +698,7 @@ def test_the_matrix_lists_exactly_the_legs_the_split_makes():
 
     # Nothing but the list: an `include` or `exclude` beside it would add or drop a leg the list does not show.
     assert job["strategy"]["matrix"] == {"leg": LEG_NUMBERS}
-    assert _step(job, "cpu_tier_legs.py arguments")["env"] == {"LEG": "${{ matrix.leg }}"}
+    assert _step(job, "cpu_tier_legs.py arguments")["env"]["LEG"] == "${{ matrix.leg }}"
 
 
 def test_no_leg_is_skipped_stopped_early_or_allowed_to_fail():
@@ -721,7 +721,14 @@ def test_nothing_but_its_step_tells_a_leg_s_pytest_what_to_run():
 
     assert "env" not in workflow and "env" not in job
     assert "defaults" not in workflow and "defaults" not in job
-    assert [step["env"] for step in job["steps"] if "env" in step] == [{"LEG": "${{ matrix.leg }}"}] * 2
+    # The sweep's variable changes how finely one check cuts a corpus and selects no test. Only a pull request may
+    # ask for the short one: the full sweep runs nowhere else in CI than on the base, after a merge.
+    assert [step["env"] for step in job["steps"] if "env" in step] == [{
+        "LEG": "${{ matrix.leg }}",
+        "MORPHEUS_BATCH_SWEEP": "${{ github.event_name == 'pull_request' && 'short' || 'full' }}"
+    }, {
+        "LEG": "${{ matrix.leg }}"
+    }]
     assert not [step["name"] for step in job["steps"] if re.search(r"PYTEST_|GITHUB_ENV|BASH_ENV", step.get("run", ""))]
 
 

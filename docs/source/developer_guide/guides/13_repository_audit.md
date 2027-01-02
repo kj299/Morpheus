@@ -664,6 +664,11 @@ that replaces it. Each item says how to know it is done.
     plugin `ci/scripts/cpu_env/tier_parts.py` keeps the part a leg is given, and the same test file fails if a test
     of the split file is in no part or in two. The other large files are not split: each is its own sweep for nine
     tenths of its time, so a part holding the sweep would be the file again.
+    The sweep itself is shorter on a pull request since 2027-01-02. There `golden.fine_batches` cuts a corpus into
+    batches of one to twenty-one rows, with single rows one after another and a single row for every pattern of
+    nulls, and about a sixth as many messages. The full sweep, a batch for every row, runs on `main` after every
+    merge, in a run started by hand, in the GPU conformance run, and wherever the tests are run without asking for
+    the short one. A defect only the full sweep catches therefore shows after the merge and not before it.
     The tests also start git with none of the machine's own configuration, after a test
     that passed only where its author had a git identity failed on a runner, which has none.
 
