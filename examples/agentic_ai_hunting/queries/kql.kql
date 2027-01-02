@@ -64,9 +64,13 @@ DeviceProcessEvents
 | project Timestamp, DeviceName, AccountName, Pattern, Severity, ProcessCommandLine, InitiatingProcessCommandLine
 
 // AAH-003 A credential read followed by egress (Defender does not log file reads, so the read is a command line)
+// A host is left out by its whole name. `has` finds a name anywhere in the value, and so left out a host named
+// api.anthropic.com.drop.example.net as well, which costs its owner one DNS record. What goes to a model provider
+// is left out but for its file store, where the address shows it; a file listed there is not told from one sent.
 let AgentImages = dynamic(["claude", "claude.exe", "cursor", "Cursor.exe", "codex", "codex.exe", "windsurf", "Windsurf.exe", "aider", "gemini", "cline"]);
 let Window = 10m;
-let Ignored = dynamic(["localhost", "127.0.0.1", "api.anthropic.com", "api.openai.com"]);
+let Ignored = dynamic(["localhost", "127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+let Providers = dynamic(["api.anthropic.com", "api.openai.com"]);
 let Reads = DeviceProcessEvents
     | where Timestamp > ago(14d)
     | where InitiatingProcessFileName in~ (AgentImages) or InitiatingProcessParentFileName in~ (AgentImages)
@@ -77,7 +81,9 @@ DeviceNetworkEvents
 | where InitiatingProcessFileName in~ (AgentImages) or InitiatingProcessParentFileName in~ (AgentImages)
     or InitiatingProcessFileName in~ ("curl", "wget", "nc", "ncat", "scp", "python", "python3", "node")
 | extend Destination = coalesce(RemoteUrl, RemoteIP)
-| where not(Destination has_any (Ignored))
+| extend DestinationHost = coalesce(extract(@"(?i)^(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#\x5c]*@)?([^/:?#@\x5c]+)", 1, RemoteUrl), RemoteIP)
+| where DestinationHost !in~ (Ignored)
+| where DestinationHost !in~ (Providers) or RemoteUrl matches regex @"(?i)^[^?#]*/(files|upload|uploads|skills|datasets|libraries)([/:?#]|$)"
 | join kind=inner Reads on DeviceId
 | where Timestamp between (ReadTime .. (ReadTime + Window))
 | summarize Destinations = make_set(Destination), FirstRead = min(ReadTime), Reads = make_set(ReadCommand) by DeviceName
@@ -162,7 +168,7 @@ let ConfigWrites = DeviceFileEvents
     | where Timestamp > ago(14d)
     | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
     | where InitiatingProcessFileName in~ (AgentImages) or InitiatingProcessParentFileName in~ (AgentImages)
-    | where FolderPath matches regex @"(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|[/\\](CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml)$"
+    | where FolderPath matches regex @"(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|[/\\](CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml|\.(codex|cursor)[/\\]hooks\.json|\.github[/\\]hooks[/\\][^/\\]+\.json)$"
     | project Timestamp, DeviceName, Evidence = FolderPath, Kind = "config_write", InitiatingProcessCommandLine;
 let BypassFlags = DeviceProcessEvents
     | where Timestamp > ago(14d)

@@ -27,6 +27,7 @@ files:
       - build_cpp_build
       - build_cpp_host
       - checks
+      - cpu_build
       - cudatoolkit
       - cudatoolkit-dev
       - cve-mitigation
@@ -50,6 +51,7 @@ files:
       - build_cpp_build
       - build_cpp_host
       - checks
+      - cpu_build
       - cudatoolkit-dev
       - cve-mitigation
       - data_retrieval
@@ -71,6 +73,7 @@ files:
       - benchmark_cpp
       - build_cpp_build
       - build_cpp_host
+      - cpu_build
       - cudatoolkit-dev
       - cve-mitigation
       - data_retrieval
@@ -109,6 +112,7 @@ files:
       - benchmark_cpp
       - build_cpp_build
       - build_cpp_host
+      - cpu_build
       - cudatoolkit-dev
       - cve-mitigation
       - data_retrieval
@@ -188,16 +192,13 @@ files:
     includes:
       - morpheus_core_pip
 
-  # dfp example conda dependencies
-
+# Those that supply a package, and no others: whoever controls a channel can publish a package under any name, and a
+# solve prefers the first channel that has the name. ci/conda/recipes/run_conda_build.sh builds from the same four.
 channels:
   - conda-forge
-  - huggingface
   - rapidsai
-  - rapidsai-nightly
   - nvidia
   - nvidia/label/dev
-  - pytorch
 
 dependencies:
 
@@ -239,8 +240,9 @@ dependencies:
 
 
 
-  # Build dependencies for Morpheus on the target arch. Mirrors the `build` section in
-  # ci/conda/recipes/morpheus-core/meta.yaml
+  # What the CMake build of Morpheus needs on the machine it runs on. The `build` section of
+  # ci/conda/recipes/morpheus-core/meta.yaml is the package build's own list and is not held to this one: a package
+  # added here is not added there.
   build_cpp_build:
     common:
       - output_types: [conda]
@@ -251,7 +253,7 @@ dependencies:
           - gxx=12.1
 
           # Non-Compiler Dependencies
-          - c-ares=1.32 # 1.33 causes an undefined symbol error
+          - c-ares>=1.34.7 # fixes CVE-2026-33630, which the 1.32 this was held at has
           - ccache
           - cmake=3.27
           - cuda-cudart-dev=12.8
@@ -261,8 +263,8 @@ dependencies:
           - pkg-config=0.29 # for mrc cmake
           - sysroot_linux-64>=2.28
 
-  # Build dependencies for Morpheus on the host arch. Mirrors the `host` section in
-  # ci/conda/recipes/morpheus-core/meta.yaml
+  # What the CMake build of Morpheus links and imports. The `host` section of ci/conda/recipes/morpheus-core/meta.yaml
+  # is the package build's own list and is not held to this one either.
   build_cpp_host:
     common:
       - output_types: [conda]
@@ -311,7 +313,7 @@ dependencies:
           - pylint>=4.0.9 # fixes CVE-2026-114608
           - &pynvml pynvml=12
           # We are currently depending on some deprecated functionality removed in setuptools 80+ #2224
-          - setuptools>=75,<80
+          - setuptools>=78.1.1,<80 # 78.1.1 fixes CVE-2025-47273; what later releases fix is on macOS and Windows
           - versioneer
           - yapf=0.43
     specific:
@@ -321,9 +323,8 @@ dependencies:
               arch: x86_64
             packages:
               - include-what-you-use=0.20
-              - vale=3.7
-              - vale-styles-microsoft
-              - vale-styles-write-good
+              # The styles are committed under ci/vale/styles, and write-good's meta.json asks for this release.
+              - vale>=3.28.1
 
   docs:
     common:
@@ -372,19 +373,18 @@ dependencies:
           - gflags=2.2
           - grpcio
           - grpcio-status
-          - mlflow>=2.18
+          - mlflow>=3.18 # the first release OSV lists no advisory against
           - *mrc
           - networkx=2.8.8
           - onnxruntime # the SID model, scored on the CPU from models/inventory
           - numba=0.60 # Pin version to avoid https://github.com/nv-morpheus/Morpheus/issues/2166
           - numpydoc=1.5
-          - numba=0.60.0
-          - pydantic
+          - pydantic>=2.4 # fixes CVE-2024-3772
           - python-confluent-kafka=2.6.1
           - python-graphviz
           - pluggy>=1.6,<2 # pytest 9 needs 1.6
           - rapids-dask-dependency=25.02 # provides dask and distributed
-          - requests>=2.32.3,<3
+          - requests>=2.33,<3 # 2.33.0 is the first release OSV lists no advisory against
           - requests-cache=1.1
           # 1.5 fixes CVE-2024-5206 and scales a column to the same bytes 1.3.2 did; 1.10 does not.
           - scikit-learn=1.5
@@ -414,7 +414,6 @@ dependencies:
     common:
       - output_types: [conda]
         packages:
-          - &nodejs nodejs=24.*
           - pytest-asyncio
           - pytest-benchmark>=5,<6
           - pytest-cov
@@ -435,10 +434,11 @@ dependencies:
           - gflags=2.2
           - morpheus-core=25.06
           - onnxruntime # the SID model, scored on the CPU from models/inventory
+          - &openssl openssl>=3.5.10,<3.6 # 3.5 gets fixes until 2030; 3.6 gets none any more and would sort higher
           # Arrow as the tiers were verified with it. cudf 25.02 admits newer, and the solver takes 17 once gflags is
-          # pinned; hold it until the tiers have been run and the goldens checked against a newer one on purpose. Arrow 15
-          # and cudf 25.02 also hold protobuf at 4.25, and libxml2 and lxml at releases with published flaws; nothing here
-          # reads XML or protobuf from anyone else, and they move when RAPIDS does.
+          # pinned; hold it until the tiers have been run and the goldens checked against a newer one on purpose. What this
+          # and morpheus-core hold at releases with published flaws is listed in ci/scripts/cpu_env/held_advisories.json,
+          # each with what holds it and what of it is reached here. They move when RAPIDS does.
           - pyarrow=15.0
           - pylint
           - pytest
@@ -464,9 +464,10 @@ dependencies:
     common:
       - output_types: [conda]
         packages:
-          # `build_cpp_build` asks for 2.28 or newer, and the channel now solves that to 2.39, whose libc carries a
-          # `.relr.dyn` section the binutils 2.36 that gxx 12.1 brings cannot read: the compiler check fails at
-          # link. Hold the sysroot at the version the compiler was released against.
+          - *openssl
+          # `build_cpp_build` asks for 2.28 or newer, and on a machine with glibc 2.39 or newer the channel solves that
+          # to 2.39, whose libc carries a `.relr.dyn` section the binutils 2.36 that gxx 12.1 brings cannot read: the
+          # compiler check fails at link. Hold the sysroot at the version the compiler was released against.
           - sysroot_linux-64=2.28
 
   morpheus_core_pip:
@@ -488,7 +489,8 @@ dependencies:
         packages:
           # Floors, not pins. This list once held libwebp at the release that fixed one flaw, and that kept Pillow at a
           # release with more than fifty.
-          - libbrotlicommon>=1.1.1 # fixes CVE-2026-111497
+          - libbrotlicommon>=1.1.1,!=1.2.0 # 1.1.1 and 1.2.1 fix CVE-2026-111497, and 1.2.0 has it
           - libwebp>=1.6 # fixes CVE-2023-4863, and Pillow 13 needs it
+          - *openssl
           - pillow>=13 # 13.0.0 fixes CVE-2026-112393 and the rest of its series
           - starlette>=1.3.1 # fixes CVE-2026-54283; MLflow brings it

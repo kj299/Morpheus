@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the DNS, HTTP and service classes, and their four rules' predicates over the corpus.
+Six of control 13's seven checks against the DNS, HTTP and service classes, and their rules' predicates over the corpus.
 
 Every rule here is a conjunction, and a conjunction is only tested when each of its conditions is shown to be the one
 that matters. A corpus that proved R-B-L7-001 only against ordinary browsing would pass with any of its four

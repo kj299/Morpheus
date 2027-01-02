@@ -12,6 +12,11 @@ proxy, authentication, endpoint and cloud logs. The
 [porting steps](https://github.com/kj299/siem_fun/blob/main/README.md#download-the-behaviors-and-port-them-to-your-own-environment)
 are in that repository's README.
 
+Both addresses follow `main`, so a push there changes what they return, and the file holds searches somebody will
+run. To load a version you can name, take the commit that
+`git ls-remote https://github.com/kj299/siem_fun.git refs/heads/main` prints, put it in place of `main` in the
+address, and keep it beside the file. Before you load an update, read the difference between the two commits.
+
 ## A hunt from this package in the list
 
 | List field | What it carries from this package |

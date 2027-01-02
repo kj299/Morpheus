@@ -13,26 +13,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Each hook is named by a commit, with the release it is in a comment: pre-commit clones and runs what the name leads
+# to, and a tag can be moved to other code. What a hook itself depends on comes at the newest version its release allows.
 repos:
       - repo: https://github.com/rapidsai/dependency-file-generator
-        rev: v1.13.11
+        rev: 9979920365ceba21fdf7b71f8c55414d06c848ff # v1.13.11
         hooks:
             - id: rapids-dependency-file-generator
               args: ["--clean"]
       - repo: https://github.com/PyCQA/isort
-        rev: 5.12.0
+        rev: 9f905615631c545f5aea2516508109350d1d2f7d # 9.0.2
         hooks:
               - id: isort
                 args: ["--filter-files", "--settings-file=./pyproject.toml"]
       - repo: https://github.com/PyCQA/flake8
-        rev: 7.0.0
+        rev: 88a4f9b2f48fc44b025a48fa6a8ac7cc89ef70e0 # 7.0.0
         hooks:
               - id: flake8
                 entry: pflake8
-                additional_dependencies: [pyproject-flake8]
+                additional_dependencies: [pyproject-flake8==7.0.0]
                 args: ["--config=./pyproject.toml"]
       - repo: https://github.com/google/yapf
-        rev: v0.43.0
+        rev: 5cb90cb4973511e03984f07913ad696d54b0ea00 # v0.43.0
         hooks:
               - id: yapf
                 args: ["--style", "./pyproject.toml"]

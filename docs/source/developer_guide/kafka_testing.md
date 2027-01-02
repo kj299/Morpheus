@@ -15,9 +15,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-This document walks through manual testing of the Kafka functionality in Morpheus. There are also several automated tests which are run as part of the CI process. To run the tests locally we will need to install a few dependencies needed for the tests:
+This document walks through manual testing of the Kafka functionality in Morpheus. There are also several automated tests. This fork's CI does not run them: no job passes `--run_kafka`. To run the tests locally we will need to install a few dependencies needed for the tests:
 ```bash
-mamba install -c conda-forge "openjdk=11.0.15"
+mamba install -c conda-forge "openjdk=17.0.17"
 python ${MORPHEUS_ROOT}/ci/scripts/download_kafka.py
 cd ${MORPHEUS_ROOT}
 ```
@@ -32,23 +32,28 @@ pytest --run_slow --run_kafka
     ```bash
     mkdir -p ${MORPHEUS_ROOT}/.tmp
     ```
+1. Fetch the test data. The messages sent below are in `tests/tests_data`, whose files are stored in Git LFS, and a clone does not fetch them by itself. From the root of the Morpheus repo, run:
+    ```bash
+    ./scripts/fetch_data.py fetch tests
+    ```
 1. To help validate the data we will be using the `jq` command, if this is not already installed on your system it can be installed with:
     ```bash
-    mamba install -c conda-forge jq
+    mamba install -c conda-forge "jq=1.8.2"
     ```
-1. Launch Kafka using instructions from the [Quick Launch Kafka Cluster](contributing.md#quick-launch-kafka-cluster) section of [contributing.md](contributing.md) following steps 1-6.
+1. Launch Kafka using instructions from the [Quick Launch Kafka Cluster](contributing.md#quick-launch-kafka-cluster) section of [contributing.md](contributing.md) following steps 1 and 2. Its steps use one broker, which is enough for every topic below.
 
-1. The testing steps below will require two separate terminal windows. Each will need to have the `KAFKA_ADVERTISED_HOST_NAME`, `BROKER_LIST` and `MORPHEUS_ROOT` environment variables set. In the example below both `morpheus` and `kafka-docker` repositories have been checked out into the `~work` directory, replacing these paths with the location of your checkouts.
+1. The testing steps below will require two separate terminal windows. Each will need to have the `KAFKA_IMAGE`, `BROKER_LIST` and `MORPHEUS_ROOT` environment variables set. In the example below the `morpheus` repository has been checked out into the `~/work` directory, replace this path with the location of your checkout. The image is the one the broker was launched from.
     ```bash
     export MORPHEUS_ROOT=~/work/morpheus
-    export KAFKA_ADVERTISED_HOST_NAME=$(docker network inspect bridge | jq -r '.[0].IPAM.Config[0].Gateway')
-    export BROKER_LIST=$(HOST_IP=$KAFKA_ADVERTISED_HOST_NAME ~/work/kafka-docker/broker-list.sh)
+    export KAFKA_IMAGE=apache/kafka:3.9.2@sha256:05b4616e0702ef2729327705d54ad6b50ea70b271c4b730fabd2320789fb7b02
+    export BROKER_LIST=localhost:9092
     ```
-1. Open a new terminal and start the Kafka docker container:
+1. Open a new terminal and start the Kafka docker container. It reads the checkout and writes only to its `.tmp` directory, as your own user:
     ```bash
-    docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock \
-         -e HOST_IP=$KAFKA_ADVERTISED_HOST_NAME -e ZK=$2 \
-         -v ${MORPHEUS_ROOT}:/workspace wurstmeister/kafka /bin/bash
+    docker run --rm -it --network container:morpheus-kafka --user $(id -u):$(id -g) \
+         -e KAFKA_HOME=/opt/kafka -e LOG_DIR=/tmp -e BROKER_LIST=${BROKER_LIST} \
+         -v ${MORPHEUS_ROOT}:/workspace:ro -v ${MORPHEUS_ROOT}/.tmp:/workspace/.tmp \
+         ${KAFKA_IMAGE} /bin/bash
     ```
 
     Leave this terminal open the testing steps will refer to these as the "Kafka terminal" and commands executed from this terminal will be within the Kafka container.
@@ -71,7 +76,7 @@ ulimit -n 4096
 #### Single Partition Topic Test
 1. From the Kafka terminal, create a topic called `morpheus-src-copy-test` with only a single partition.
     ```bash
-    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-src-copy-test  --partitions 1 --bootstrap-server `broker-list.sh`
+    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-src-copy-test  --partitions 1 --bootstrap-server ${BROKER_LIST}
     ```
 
 1. From the Morpheus terminal launch a pipeline to listen to Kafka:
@@ -89,7 +94,7 @@ ulimit -n 4096
     ```bash
     cat /workspace/tests/tests_data/filter_probs.jsonlines | \
         $KAFKA_HOME/bin/kafka-console-producer.sh \
-        --topic=morpheus-src-copy-test --broker-list=`broker-list.sh` -
+        --topic=morpheus-src-copy-test --bootstrap-server ${BROKER_LIST}
     ```
 
 1. Return to the Morpheus terminal, and once the monitor stage has recorded: `read: 20 messages` shut down the pipeline with Ctrl-C.
@@ -102,7 +107,7 @@ ulimit -n 4096
 #### Partitioned Topic Test
 1. From the Kafka terminal create a new topic named `morpheus-src-copy-test-p` with three partitions:
     ```bash
-    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-src-copy-test-p --partitions 3 --bootstrap-server `broker-list.sh`
+    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-src-copy-test-p --partitions 3 --bootstrap-server ${BROKER_LIST}
     ```
 
 1. From the Morpheus terminal run:
@@ -120,7 +125,7 @@ ulimit -n 4096
     ```bash
     cat /workspace/tests/tests_data/filter_probs.jsonlines | \
         $KAFKA_HOME/bin/kafka-console-producer.sh \
-        --topic=morpheus-src-copy-test-p --broker-list=`broker-list.sh` -
+        --topic=morpheus-src-copy-test-p --bootstrap-server ${BROKER_LIST}
     ```
 
 1. Return to the Morpheus terminal, and once the monitor stage has recorded: `read: 20 messages` shut down the pipeline with Ctrl-C.
@@ -135,10 +140,10 @@ ulimit -n 4096
 #### Single Partition Topic Test
 1. From the Kafka terminal create a topic called `morpheus-sink-copy-test` with only a single partition, and start a consumer on that topic:
     ```bash
-    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-sink-copy-test  --partitions 1 --bootstrap-server `broker-list.sh`
+    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-sink-copy-test  --partitions 1 --bootstrap-server ${BROKER_LIST}
 
     $KAFKA_HOME/bin/kafka-console-consumer.sh --topic=morpheus-sink-copy-test \
-        --bootstrap-server `broker-list.sh` > /workspace/.tmp/morpheus-sink-copy-test.jsonlines
+        --bootstrap-server ${BROKER_LIST} > /workspace/.tmp/morpheus-sink-copy-test.jsonlines
     ```
 
 1. From the Morpheus terminal run:
@@ -168,10 +173,10 @@ ulimit -n 4096
 #### Partitioned Topic Test
 1. From the Kafka terminal create a new topic named `morpheus-sink-copy-test-p` with three partitions, and start a consumer on that topic:
     ```bash
-    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-sink-copy-test-p --partitions 3 --bootstrap-server `broker-list.sh`
+    $KAFKA_HOME/bin/kafka-topics.sh --create --topic=morpheus-sink-copy-test-p --partitions 3 --bootstrap-server ${BROKER_LIST}
 
     $KAFKA_HOME/bin/kafka-console-consumer.sh --topic=morpheus-sink-copy-test-p \
-        --bootstrap-server `broker-list.sh` > /workspace/.tmp/morpheus-sink-copy-test-p.jsonlines
+        --bootstrap-server ${BROKER_LIST} > /workspace/.tmp/morpheus-sink-copy-test-p.jsonlines
     ```
 
 1. From the Morpheus terminal run:
@@ -203,15 +208,14 @@ ulimit -n 4096
 ### Delete all topics
 1. Return to the Kafka terminal and within the container run:
     ```bash
-    $KAFKA_HOME/bin/kafka-topics.sh --list --bootstrap-server `broker-list.sh` | xargs -I'{}' $KAFKA_HOME/bin/kafka-topics.sh --delete --bootstrap-server `broker-list.sh` --topic='{}'
+    $KAFKA_HOME/bin/kafka-topics.sh --list --bootstrap-server ${BROKER_LIST} | xargs -I'{}' $KAFKA_HOME/bin/kafka-topics.sh --delete --bootstrap-server ${BROKER_LIST} --topic='{}'
     ```
 
-    Note: The Kafka containers are using a persistent volume, and the topics will persist after a restart of the docker containers.
+    Note: The topics are kept in the broker's container and go with it when Kafka is shut down, so this is needed only to start over with the same broker.
 
 ### Shutdown Kafka
 1. Exit the Kafka terminal.
-1. From the root of the `kafka-docker` repo run (in the host OS not inside a container):
+1. Stop the broker (in the host OS not inside a container). Its container was launched with `--rm`, so stopping it also removes it:
     ```bash
-    docker compose stop
-    docker compose rm
+    docker stop morpheus-kafka
     ```

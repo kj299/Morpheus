@@ -45,8 +45,8 @@ The design was written down in full before any of it was built. See
 :doc:`developer_guide/guides/11_predictive_behavioral_analytics_osi` for the analysis, the per-layer
 telemetry requirements, the detection rules, the Splunk configuration, and the determinism controls.
 Its Part 6 is the running ledger of what is implemented and what is still design; the short version is
-that every layer has running feature stages and thirty-two of the thirty-nine specified rules ship as
-saved searches, the per-user model's slot is filled by frozen arithmetic, the collectors are out of
+that every layer has running feature stages, sixty-four of the sixty-five rules Part 3 specifies ship as
+saved searches, layer 5 is scored with committed per-principal models, the collectors are out of
 scope, and GPU execution mode has been measured on one machine. :doc:`The retrospective
 <developer_guide/guides/12_behavioral_analytics_retrospective>` scores what that adds up to per class of
 entity.
@@ -137,7 +137,7 @@ Modifying Morpheus
    extra_info/troubleshooting
    extra_info/known_issues
    Code of Conduct <https://docs.rapids.ai/resources/conduct/>
-   License <https://github.com/nv-morpheus/Morpheus/blob/main/LICENSE>
+   License <https://github.com/kj299/Morpheus/blob/main/LICENSE>
 
 Indices and tables
 ==================

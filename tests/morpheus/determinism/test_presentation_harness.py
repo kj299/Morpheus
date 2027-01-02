@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the composed layer 6 pipeline, and the layer 6 rules' predicates over its corpus.
+Six of control 13's seven checks against the composed layer 6 pipeline, and its rules' predicates over its corpus.
 
 Layer 6 is where the OSI model fits real networks worst, which the guide says plainly, and the class earns its
 place anyway because what it models -- the encoding and cryptographic negotiation surface -- is distinct from

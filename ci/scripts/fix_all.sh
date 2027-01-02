@@ -21,8 +21,8 @@ source ${SCRIPT_DIR}/../scripts/common.sh
 
 # If IGNORE_GIT_DIFF is enabled, use all files
 if [[ "${IGNORE_GIT_DIFF}" == "1" ]]; then
-   PY_MODIFIED_FILES=$(find ./ -name '*' | grep -P "${PYTHON_FILE_REGEX}")
-   CPP_MODIFIED_FILES=$(find ./ -name '*' | grep -P "${CPP_FILE_REGEX}")
+   mapfile -d '' -t PY_MODIFIED_FILES < <(find ./ -name '*' -print0 | grep -zP "${PYTHON_FILE_REGEX}")
+   mapfile -d '' -t CPP_MODIFIED_FILES < <(find ./ -name '*' -print0 | grep -zP "${CPP_FILE_REGEX}")
 else
    # Get the list of modified files to check
    get_modified_files ${PYTHON_FILE_REGEX} PY_MODIFIED_FILES
@@ -50,7 +50,7 @@ if [[ "${SKIP_CLANG_TIDY}" == "" ]]; then
       export CLANG_TIDY=$(find_clang_tidy)
 
       echo "Running clang-tidy from '${CLANG_TIDY}'..."
-      run-clang-tidy -clang-tidy-binary ${SCRIPT_DIR}/run_clang_tidy_for_ci.sh -j 0 -p ${BUILD_DIR} -fix -quiet ${CPP_MODIFIED_FILES[@]} 2>&1
+      run-clang-tidy -clang-tidy-binary ${SCRIPT_DIR}/run_clang_tidy_for_ci.sh -j 0 -p ${BUILD_DIR} -fix -quiet "${CPP_MODIFIED_FILES[@]}" 2>&1
    else
       CLANG_TIDY_DIFF=$(find_clang_tidy_diff)
 
@@ -99,11 +99,11 @@ fi
 # Run isort
 if [[ "${SKIP_ISORT}" == "" ]]; then
    echo "Running isort..."
-   python3 -m isort --settings-file ${PROJ_TOML} ${PY_MODIFIED_FILES[@]} 2>&1
+   python3 -P -m isort --settings-file ${PROJ_TOML} "${PY_MODIFIED_FILES[@]}" 2>&1
 fi
 
 # Run yapf
 if [[ "${SKIP_YAPF}" == "" ]]; then
    echo "Running yapf..."
-   python3 -m yapf -i --style ${PROJ_TOML} -r ${PY_MODIFIED_FILES[@]}
+   python3 -P -m yapf -i --style ${PROJ_TOML} -r "${PY_MODIFIED_FILES[@]}"
 fi

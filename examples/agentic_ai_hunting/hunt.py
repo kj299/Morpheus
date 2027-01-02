@@ -139,7 +139,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                      action="append",
                      dest="allow_hosts",
                      help="a destination that is ordinary here, added to the default list; a leading dot allows "
-                     "every host under a domain")
+                     "every host under a domain, and github.com/acme is an account on GitHub")
     run.add_argument("--replace-allowlist",
                      action="store_true",
                      help="use only the --allow-host values, without the default list")
@@ -192,7 +192,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                       "that run this audit after each pull, merge, rebase and checkout, and exit. The post-commit "
                       "hook acts only on a merge commit, which is how a merge that stopped on a conflict is "
                       "finished. Git runs none of them after a reset, a cherry-pick, a revert or `git am`: run the "
-                      "audit by hand after those")
+                      "audit by hand after those. The hooks run this copy of the script, so none is written into the "
+                      "checkout the copy is in, where a pull could change it")
 
     suppress = commands.add_parser(
         "suppress",
@@ -249,14 +250,30 @@ HOOK_GUARDS = {
 }
 """What a hook checks before it runs the audit, and leaves without a word where there is nothing to audit."""
 
+NOT_AUDITED = (
+    "agentic-hunt: this update was not audited: the script that audits is in this checkout, so the update can "
+    "have changed it. Run audit-pull from another copy.")
+"""What a hook says where the update it runs after can have changed the script it would run."""
+
 
 def install_hooks(repo: str) -> list[str]:
     """
     Write the hooks into `repo`, and return the paths written. A hook that is already there and is not one of
     these is left alone and named in the error, since replacing someone's hook is not this command's to do.
+
+    None is written into the checkout this script lies in. A hook runs after the update, and there the update can have
+    changed this script and the engine beside it, so what a pull brought would be run to say what it brought. That
+    checkout can run hooks written for another one all the same, where the two are worktrees of one repository or
+    `core.hooksPath` is the person's own, so each hook looks where it is before it runs the script.
     """
+    script = os.path.realpath(__file__)
+
+    if (service.in_checkout(repo, script)):
+        raise service.inputs.InputError(
+            "this script is in the checkout it would audit, so a pull could change it and the hook would "
+            "run the change; install the hooks from another copy of this repository, one you have read and do not pull")
+
     folder = service.hooks_folder(repo)
-    script = os.path.abspath(__file__)
     os.makedirs(folder, exist_ok=True)
     written = []
     blocked = []
@@ -276,11 +293,13 @@ def install_hooks(repo: str) -> list[str]:
                     continue
 
         (old, new) = revisions.split()
-        body = (f"#!/bin/sh\n{HOOK_MARK}\n"
-                f"# Reports what this update added or changed among the files an agent or editor acts on unasked.\n"
-                f"{HOOK_GUARDS.get(name, '')}"
-                f'exec {shlex.quote(sys.executable)} {shlex.quote(script)} audit-pull --repo . --from {old} --to {new}'
-                f" --table\n")
+        body = (
+            f"#!/bin/sh\n{HOOK_MARK}\n"
+            f"# Reports what this update added or changed among the files an agent or editor acts on unasked.\n"
+            f"{HOOK_GUARDS.get(name, '')}"
+            f'case {shlex.quote(script)} in "$(pwd -P)"/*) echo "{NOT_AUDITED}" >&2; exit 0;; esac\n'
+            f'exec {shlex.quote(sys.executable)} -I {shlex.quote(script)} audit-pull --repo . --from {old} --to {new}'
+            f" --table\n")
 
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(body)
@@ -319,6 +338,13 @@ def pull_table(result: dict) -> str:
         lines.append(f"{coverage['submodules_not_read']} submodule(s) NOT read, their files being in another "
                      f"repository: {', '.join(coverage['submodules'])}{f' and {more} more' if more > 0 else ''}. "
                      "Run this audit in each one's checkout.")
+
+    if (coverage.get("dot_files_not_read")):
+        more = coverage["dot_files_not_read"] - len(coverage["dot_files"])
+        lines.append(
+            f"{coverage['dot_files_not_read']} other file(s) under a name that starts with a dot NOT read. Such "
+            "a name is where tools keep what they act on, and this audit does not know these: "
+            f"{', '.join(coverage['dot_files'])}{f' and {more} more' if more > 0 else ''}.")
 
     if (coverage.get("links_not_followed")):
         lines.append(f"{coverage['links_not_followed']} symbolic link(s) NOT followed: the repository holds more "

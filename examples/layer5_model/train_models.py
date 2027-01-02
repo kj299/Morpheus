@@ -20,11 +20,11 @@ scores with, and commits them as numbers.
 Each principal with enough rows in the session corpus's training fortnight gets an autoencoder fitted to that
 fortnight alone, on the host, from a fixed seed. The fitted models are exported -- weights, input scaling and the
 training losses' scaling -- and written to `models/session_models.json`, each beside a version that is the digest
-of its numbers. `tests/morpheus/determinism/session_pipeline.py` reads that file, refuses any entry whose numbers
+of its numbers. `morpheus.compositions.session` reads that file, refuses any entry whose numbers
 no longer digest to its version, and scores the week after the fortnight with them through a numpy forward pass,
 which is how a learned model scores in CI where there is no Torch.
 
-With `--hosts` it does the same for hosts: `tests/morpheus/determinism/host_score_pipeline.py` builds one feature
+With `--hosts` it does the same for hosts: `morpheus.compositions.host_score` builds one feature
 row per workstation per hour from its flows, handshakes and processes, and each peer group the asset inventory names
 gets one autoencoder fitted to its hosts' fortnight, beside one fitted to every host's fortnight that the host
 manifest declares as the fallback. They are written to `models/host_models.json`, keyed by peer group.

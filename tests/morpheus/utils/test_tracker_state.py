@@ -24,7 +24,9 @@ in byte-identical state.
 
 import ast
 import collections
+import enum
 import fractions
+import glob
 import importlib
 import json
 import os
@@ -524,6 +526,156 @@ def test_classes_outside_morpheus_are_refused_both_ways():
 
     with pytest.raises(StateError, match="Refusing to rebuild"):
         decode({"$t": "func", "name": "os:system"})
+
+
+@pytest.mark.parametrize("name",
+                         [
+                             "morpheus.cli.click_completion_tools:subprocess.Popen",
+                             "morpheus.utils.binding_closer:pd.ExcelFile",
+                             "morpheus.utils.binding_closer:pd.read_pickle",
+                             "morpheus.utils.event_clock:StateMixin",
+                         ])
+@pytest.mark.parametrize("state",
+                         [{
+                             "$t": "enum", "v": "/"
+                         }, {
+                             "$t": "namedtuple", "items": ["/"]
+                         }, {
+                             "$t": "obj", "attrs": []
+                         }, {
+                             "$t": "func"
+                         }],
+                         ids=lambda state: state["$t"])
+def test_what_a_morpheus_module_imported_is_not_reached_through_it(state, name):
+    # The module's name begins with `morpheus.` in each, and the first three lead to what starts a program, opens a file
+    # and runs what a file holds.
+    with pytest.raises(StateError, match="Refusing to rebuild"):
+        decode({**state, "cls": name, "name": name})
+
+
+@pytest.mark.parametrize("state",
+                         [{
+                             "$t": "obj", "cls": "morpheus.utils.shared_process_pool:SharedProcessPool", "attrs": []
+                         }, {
+                             "$t": "obj", "cls": "morpheus.utils.execution_chain:ExecutionChain", "attrs": []
+                         }, {
+                             "$t": "func", "name": "morpheus.utils.agentic_hunt.service:_git"
+                         }, {
+                             "$t": "func", "name": "morpheus.utils.http_utils:request_with_retry"
+                         }, {
+                             "$t": "func", "name": "morpheus.utils.tracker_state:_resolve_attribute"
+                         }],
+                         ids=lambda state: state.get("cls", state.get("name")).partition(":")[2])
+def test_a_module_that_defines_no_tracker_is_not_named(state):
+    # Morpheus's own, and not for a file to choose: the first starts processes as it is made, and the others are called
+    # with what the tracker that holds them was given.
+    with pytest.raises(StateError, match="defines no tracker"):
+        decode(state)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [{
+        "$t": "enum", "cls": "morpheus.utils.distinct_window:DistinctWindowTracker", "v": 3
+    }, {
+        "$t": "namedtuple", "cls": "morpheus.utils.distinct_window:DistinctWindowTracker", "items": [3]
+    }, {
+        "$t": "func", "name": "morpheus.utils.distinct_window:DistinctWindowTracker"
+    }, {
+        "$t": "obj", "cls": "morpheus.utils.established_value:mode_of", "attrs": []
+    }, {
+        "$t": "func", "name": "morpheus.utils.established_value:ValueHistoryTracker.tracked_entities"
+    }],
+    ids=["enum", "namedtuple", "func", "obj", "property"])
+def test_a_name_is_only_read_as_what_it_is(state):
+    with pytest.raises(StateError, match="Refusing to rebuild"):
+        decode(state)
+
+
+@pytest.mark.parametrize("name", ["__array_interface__", "__class__", "__dict__"])
+def test_an_attribute_with_a_meaning_of_its_own_is_refused(name):
+    # numpy reads memory at whatever address the first one gives, and the process dies of it.
+    attrs = [[name, encode({"version": 3, "typestr": "|u1", "shape": (1, ), "data": (4096, True)})]]
+    nested = {"$t": "obj", "cls": "morpheus.utils.established_value:_EntityWindow", "attrs": attrs}
+
+    with pytest.raises(StateError, match="Refusing to set"):
+        decode(nested)
+
+    with pytest.raises(StateError, match="Refusing to set"):
+        ValueHistoryTracker.from_state(dict(ValueHistoryTracker().to_state(), attrs=attrs))
+
+
+def test_the_modules_a_snapshot_can_name_reach_nothing_outside_the_process():
+    # What keeps a changed snapshot from doing more than being believed. A tracker that comes to need one of these
+    # belongs in a module of its own, apart from the code that does the reaching.
+    reaching = {
+        "asyncio",
+        "ctypes",
+        "http",
+        "importlib",
+        "io",
+        "multiprocessing",
+        "os",
+        "pathlib",
+        "pickle",
+        "requests",
+        "runpy",
+        "shutil",
+        "socket",
+        "subprocess",
+        "tempfile",
+        "urllib"
+    }
+    package = os.path.dirname(morpheus.utils.__path__[0])
+    checked = set()
+
+    for path in sorted(glob.glob(os.path.join(package, "**", "*.py"), recursive=True)):
+        with open(path, encoding="utf-8") as source:
+            tree = ast.parse(source.read())
+
+        if (not any("StateMixin" in [base.id for base in node.bases if isinstance(base, ast.Name)]
+                    for node in tree.body if isinstance(node, ast.ClassDef))):
+            continue
+
+        checked.add("morpheus." + os.path.relpath(path, package)[:-3].replace(os.sep, "."))
+        imported = {
+            alias.name.partition(".")[0]
+            for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
+        }
+        imported |= {node.module.partition(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        called = {
+            node.func.id
+            for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+
+        assert imported.isdisjoint(reaching), path
+        assert called.isdisjoint({"open", "eval", "exec", "compile", "__import__"}), path
+
+    assert checked == {type(factory()).__module__ for (factory, _) in CASES.values()}
+
+
+class _Direction(enum.Enum):
+    """Stands in for an enum a tracker's module defines; none does today."""
+    IN = "in"
+
+
+_Pair = collections.namedtuple("_Pair", ["left", "right"])
+
+
+@pytest.mark.parametrize("value", [_Direction.IN, _Pair(1, (2, "a"))], ids=["enum", "namedtuple"])
+def test_an_enum_or_a_named_tuple_of_a_trackers_module_is_rebuilt(monkeypatch: pytest.MonkeyPatch, value: typing.Any):
+    cls = type(value)
+
+    # Written from a module that defines no tracker it could not be read back, so it is not written.
+    with pytest.raises(StateError):
+        encode(value)
+
+    monkeypatch.setattr(cls, "__module__", DistinctWindowTracker.__module__)
+    monkeypatch.setattr(importlib.import_module(cls.__module__), cls.__qualname__, cls, raising=False)
+
+    restored = decode(from_bytes(to_bytes(encode(value))))
+
+    assert restored == value and isinstance(restored, cls)
 
 
 def test_a_named_morpheus_function_is_kept_by_name():

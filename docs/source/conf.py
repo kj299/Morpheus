@@ -197,7 +197,7 @@ linkcheck_ignore = [
     r'^https://$',
     r'https://(platform\.)?openai.com',
     r'https://code.visualstudio.com',
-    r"^https://github.com/nv-morpheus/Morpheus/blob/.*#.+$",
+    r"^https://github.com/(nv-morpheus|kj299)/Morpheus/blob/.*#.+$",
     r"^https://nvcr.io/$",  # Don't ignore all of nvcr.io just any links to the root
     r"^https://medium\.com/"  # These are now returning 403 errors
 ]

@@ -59,6 +59,9 @@ import session_pipeline  # noqa: E402
 import telemetry_pipeline as tp  # noqa: E402
 import transport_pipeline  # noqa: E402
 
+# The corpora's modules resolve their names when they are imported, which pylint cannot follow.
+# pylint: disable=no-member
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 PROPS_PATH = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "TA-morpheus-lineage", "default", "props.conf")
 
@@ -231,8 +234,8 @@ def test_the_session_pipeline_produces_a_parsable_timestamp(wire_config: Config,
                                                             sessions: pd.DataFrame,
                                                             telemetry_class: str):
     # Both layer 5 classes go on one stanza, and each is checked on its own rather than together: the session
-    # records carry none of the columns the two layer 5 rules filter on, so a stanza that parsed only the
-    # authentication rows would look correct on a mixed sample and drop half of what a deployment sends.
+    # records carry none of the columns the rules on sign-ins filter on, so a stanza that parsed only the
+    # authentication rows would look correct on a mixed sample and starve R-B-L5-005, which reads the sessions.
     rows = sessions[sessions["telemetry_class"] == telemetry_class].reset_index(drop=True)
 
     assert len(rows) > 0, f"the harness emitted no rows for {telemetry_class}"

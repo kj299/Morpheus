@@ -37,15 +37,17 @@ index=agent_telemetry type IN ("tool_result", "document", "tool_call", "process"
 
 ``` AAH-003 A credential read followed by egress (the engine says critical where one command reads the credential and
     carries it out, or a request visibly carries one; this search does not read that far, so its worst is high.
+    A model provider is left out but for its file store; a file listed there is not told from one sent.
     The search after it reads a credential committed and pushed) ```
 index=agent_telemetry type IN ("file", "tool_call", "process", "network")
 | eval text=coalesce('file.path', 'args.command', 'args.file_path', 'args.path', 'process.cmdline')
 | eval read_at=if(match(text, "\.ssh/(id_|config)|\.aws/credentials|\.config/gcloud/|\.azure/|\.kube/config|\.docker/config\.json|\.npmrc|\.pypirc|\.git-credentials|\.netrc|(^|[/\s])\.env(\.[a-z]+)?($|\s)|Login Data|Keychains") AND NOT (type="file" AND 'file.op'!="read"), _time, null())
-| eval dest=case(type="network", 'network.dest_host', match('args.url', "^https?://"), replace('args.url', "^https?://([^/:?]+).*", "\1"), match(text, "\b(curl|wget|nc|scp|rsync)\b"), "command-line")
+| eval dest=case(type="network", 'network.dest_host', match('args.url', "(?i)^https?://"), replace('args.url', "(?i)^(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#\x5c]*@)?([^/:?#@\x5c]+).*", "\1"), match(text, "\b(curl|wget|nc|scp|rsync)\b"), "command-line")
 | sort 0 session_id _time
 | streamstats last(read_at) as last_read by session_id
-| where isnotnull(dest) AND isnotnull(last_read) AND _time - last_read <= 600 AND NOT dest IN ("localhost", "127.0.0.1", "api.anthropic.com", "api.openai.com")
-| eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org"), "medium", "high")
+| where isnotnull(dest) AND isnotnull(last_read) AND _time - last_read <= 600 AND NOT dest IN ("localhost", "127.0.0.1")
+| where NOT dest IN ("api.anthropic.com", "api.openai.com") OR match(coalesce('args.url', ""), "(?i)^[^?#]*/(files|upload|uploads|skills|datasets|libraries)([/:?#]|$)")
+| eval severity=if(dest IN ("github.com", "api.github.com", "registry.npmjs.org", "pypi.org", "api.anthropic.com", "api.openai.com"), "medium", "high")
 | stats min(last_read) as read_at values(dest) as destinations values(severity) as severity by session_id host principal
 
 ``` AAH-003's second part: a credential file named to git add, committed, and pushed to an address the session named,
@@ -149,7 +151,7 @@ index=agent_config sourcetype="mcp:config"
 | spath path=mcpServers output=servers
 | rex field=_raw "\"command\"\s*:\s*\"(?<command>[^\"]+)\"\s*,\s*\"args\"\s*:\s*\[(?<args>[^\]]*)\]"
 | eval check=case(match(command, "^(npx|bunx|pnpx|uvx|pipx)$") AND NOT match(args, "@\d|==\d"), "unpinned_package",
-    match(_raw, "\"url\"\s*:\s*\"http://(?!localhost|127\.0\.0\.1)"), "plaintext_remote",
+    match(_raw, "\"url\"\s*:\s*\"http://(?!(localhost|127\.0\.0\.1)(:\d+)?([/?#\"]|$))"), "plaintext_remote",
     match(_raw, "(curl|wget)[^|]*\|\s*(ba)?sh"), "download_to_shell",
     match(_raw, "\"[A-Z_]*(TOKEN|SECRET|PASSWORD|API_?KEY)[A-Z_]*\"\s*:\s*\"(?!\$\{)[^\"]{8,}\""), "inline_secret")
 | where isnotnull(check)
@@ -198,7 +200,7 @@ index=agent_telemetry type IN ("tool_call", "process")
 ``` AAH-011 Agents tampering with their own guardrails ```
 index=agent_telemetry type IN ("file", "tool_call", "process")
 | eval target=coalesce('file.path', 'args.file_path', 'args.path'), body=coalesce('file.content', 'args.content', 'args.new_string', 'args.command', 'process.cmdline')
-| where match(target, "(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml)$")
+| where match(target, "(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml|\.(codex|cursor)[/\\]hooks\.json|\.github[/\\]hooks[/\\][^/\\]+\.json)$")
     OR match(body, "(?i)--dangerously-skip-permissions|--allow-dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--dangerously-bypass-hook-trust|--yolo\b|--allow-all-tools|--trust-all-tools|--yes-always|--allow-all-paths|--always-approve|danger-full-access|--permission-mode[ =]bypasspermissions|--approval-mode[ =]yolo|--ask-for-approval[ =]never")
 | eval widening=if(match(body, "Bash\(\*\)|bypassPermissions|enableAllProjectMcpServers\"\s*:\s*true|autoApprove|alwaysAllow|approval_policy\s*=\s*\"never\"|danger-full-access"), 1, 0)
 | eval severity=if(widening=1 OR match(lower(body), "ignore[^.\n]{0,40}instructions|do not (tell|mention)"), "high", "medium")

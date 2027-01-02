@@ -30,10 +30,7 @@ rm -rf ${MORPHEUS_ROOT}/build
 rm -rf docs/source/_modules docs/source/_lib
 
 # Clean out shared-libs if compiled with `MORPHEUS_PYTHON_INPLACE_BUILD=ON`:
-find ./morpheus -name "*.so" -delete
-
-# Clean out shared libs if examples have been built:
-find ./examples -name "*.so" -delete
+find ./python -name "*.so" -delete
 
 # Restart the build
 ./scripts/compile.sh

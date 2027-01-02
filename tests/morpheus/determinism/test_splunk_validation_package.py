@@ -623,14 +623,26 @@ def test_the_predictive_rules_write_the_watchlist_the_bulk_rule_reads(expected: 
 
     assert "lookup principal_watchlist user_principal OUTPUT" in _search("R-B-L7-002 - Bulk data access")
 
-    # The hosts' list is the same contract keyed on the host: the three host trajectory rules write it by key, and the
+    # The hosts' list is the same contract keyed on the host: the five host trajectory rules write it by key, and the
     # process-ancestry rule reads it by the host its rows name.
     host_fields = [name.strip() for name in transforms["host_watchlist"]["fields_list"].split(",")]
 
     assert host_fields[0] == "_key" and "host_key" in host_fields
     assert {f"field.{name}" for name in host_fields[1:]} <= set(kvstore[transforms["host_watchlist"]["collection"]])
 
-    for name in ("R-P-L3-009 - Host drift trajectory", STACK_TRAJECTORY, SUBDOMAIN_TRAJECTORY):
+    with open(SAVEDSEARCHES, encoding="utf-8") as fh:
+        stanzas = re.findall(r"^\[([^\]]+)\]\n(.*?)(?=^\[|\Z)", fh.read(), re.MULTILINE | re.DOTALL)
+
+    writers = [name for (name, body) in stanzas if "| outputlookup host_watchlist append=true" in body]
+    assert writers == [
+        "R-P-L3-009 - Host drift trajectory",
+        STACK_TRAJECTORY,
+        SUBDOMAIN_TRAJECTORY,
+        PATH_TRAJECTORY,
+        BREADTH_TRAJECTORY,
+    ]
+
+    for name in writers:
         host_search = _search(name)
 
         assert "outputlookup host_watchlist append=true key_field=_key" in host_search, name
@@ -714,8 +726,8 @@ def _layer_4_bins(events: list) -> dict:
 
 
 def test_the_layer_4_detections_return_exactly_what_is_written(expected: dict):
-    # The three layer 4 rules evaluated over the events the app is actually fed, rather than over the frame the
-    # pipeline produced. Everything between the two -- the wire rendering, the boolean spellings, the columns
+    # Three of the four layer 4 rules (the fourth has its own test) evaluated over the events the app is actually fed,
+    # rather than over the frame the pipeline produced. Everything between the two -- the wire rendering, the boolean spellings, the columns
     # SiemWireStage carries -- is where a number in this file could quietly stop being the number a search head
     # would return, and it is the half the harness cannot see.
     events = _layer_4_events()
@@ -2034,10 +2046,10 @@ def test_every_scored_sample_event_carries_the_determinism_envelope():
 
 
 def test_the_scored_layer_5_samples_name_the_model_and_the_fallback():
-    # Every layer 5 rule tables `model_version` and `model_fallback_used`, so an analyst reading a notable sees
-    # which principal's committed model scored it, or that the population fallback did. A scored event names a
-    # pinned `dfencoder/<principal>:<digest>` of its own principal, or the fallback with the flag set; an event the
-    # models were trained on, or one no scorer reads, names nothing.
+    # Every layer 5 rule but R-B-L5-005 tables `model_version` and `model_fallback_used`, so an analyst sees which
+    # principal's committed model scored it, or that the population fallback did. A scored event names a pinned
+    # `dfencoder/<principal>:<digest>` of its own principal, or the fallback with the flag set; an event the models
+    # were trained on, or one no scorer reads, names nothing.
     events = _events_of("morpheus_score_l5.jsonlines")
     scored = [event for event in events if event.get("mean_abs_z") is not None]
 
@@ -2797,3 +2809,23 @@ def test_the_search_head_has_no_published_password_and_no_port_beyond_this_machi
 
     assert splunk["environment"]["SPLUNK_PASSWORD"].startswith("${SPLUNK_PASSWORD:?")
     assert splunk["ports"] == ["127.0.0.1:8000:8000", "127.0.0.1:8089:8089"]
+
+
+def test_a_reader_is_told_what_the_search_head_s_release_is_open_to():
+    # REGRESSION: the release the recorded runs report has two flaws that need no sign-in, and nothing here said so.
+    with open(os.path.join(VALIDATE, "docker-compose.yml"), encoding="utf-8") as handle:
+        compose = handle.read()
+
+    with open(os.path.join(VALIDATE, "VALIDATION.md"), encoding="utf-8") as handle:
+        page = handle.read()
+
+    # By digest too: a tag can be moved to another image, and then the run is of something else.
+    (release, ) = re.findall(r"^    image: splunk/splunk:([\d.]+)@sha256:[0-9a-f]{64}$", compose, re.MULTILINE)
+
+    assert yaml.safe_load(compose)["services"]["splunk"]["image"].startswith(f"splunk/splunk:{release}@")
+
+    # Splunk's advisory SVD-2026-1103 names 10.2.0 to 10.2.8, and 10.2.9 as fixed.
+    if (release == "10.2.8"):
+        for text in (compose, page):
+            assert "CVE-2026-76535" in text and "CVE-2026-76536" in text and "SVD-2026-1103" in text
+            assert "docker compose down -v" in text and "10.2.9" in text

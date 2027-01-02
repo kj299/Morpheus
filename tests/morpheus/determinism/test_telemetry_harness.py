@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six determinism checks over the composed telemetry pipeline, plus the planted-anomaly assertions.
+Six of control 13's seven determinism checks over the composed telemetry pipeline, plus the planted-anomaly assertions.
 
 The lineage harness asks "does the substrate reproduce". This one asks two more things: "do the telemetry stages
 compose", and "do they see what they were built to see". A pipeline that is deterministic and blind is not worth
@@ -200,7 +200,7 @@ def test_permutation_within_windows(pipeline_config: Config, corpus: dict[str, p
 
 @pytest.mark.cpu_mode
 def test_a_chain_is_one_entity_inside_one_window(result: pd.DataFrame):
-    # `lineage_id` is the field all four shipped detections already select, and until now nothing populated it.
+    # `lineage_id` is the field the shipped detections select, and until this stage nothing populated it.
     # What it has to mean: the events that would be correlated together carry one identifier, and events that
     # would not, do not. Anything weaker makes the column decoration.
     anchor = "chain_anchor"

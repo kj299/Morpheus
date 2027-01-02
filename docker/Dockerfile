@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.3
+# syntax=docker/dockerfile:1.3@sha256:42399d4635eddd7a9b8a24be879d2f9a930d0ed040a61324cfdf59ef1357b3b2
 
 # SPDX-FileCopyrightText: Copyright (c) 2021-2025, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -63,6 +63,9 @@
 #      card names its architecture, 89 for compute capability 8.9.
 #    CONDA_IMAGE  the image conda is copied from. Pinned, so a rebuild starts
 #      from the same conda.
+#    FROM_IMAGE_DIGEST  which image the CUDA and Linux versions name. It goes
+#      with them: to build from another version, give its digest as well, or
+#      an empty one to take whatever the tag names.
 # ========================================================================= #
 
 # Args used in FROM commands must come first
@@ -72,6 +75,10 @@ ARG CUDA_MINOR_VER=8
 ARG CUDA_REV_VER=0
 ARG LINUX_DISTRO=ubuntu
 ARG LINUX_VER=22.04
+# The image the versions above name, by what it holds, since a tag can be moved to another image. Docker takes the
+# digest and does not look at the tag in front of it, so the base stage checks that the two agree. To move them:
+# `docker buildx imagetools inspect nvidia/cuda:<tag>` prints the digest of a tag.
+ARG FROM_IMAGE_DIGEST="@sha256:12242992c121f6cab0ca11bccbaaf757db893b3065d7db74b933e59f321b2cf4"
 
 # =====Global Options=====
 ARG PYTHON_VER=3.12
@@ -84,8 +91,9 @@ ARG CONDA_CHANNEL_ALIAS="https://conda.anaconda.org"
 ARG REAL_ARCH=x86_64
 # The image conda is copied from. `condaforge/mambaforge:latest` has resolved to this tag since 2024-11-27, when the
 # image stopped being published, so naming the tag changes nothing today and keeps a rebuild from moving if `latest`
-# is ever repointed. It carries mamba 1.x, which the `boa` installed below for `conda mambabuild` requires.
-ARG CONDA_IMAGE="condaforge/mambaforge:24.9.2-0"
+# is ever repointed. It carries mamba 1.x, which the `boa` installed below for `conda mambabuild` requires. The digest
+# is what docker goes by.
+ARG CONDA_IMAGE="condaforge/mambaforge:24.9.2-0@sha256:3b5f55c0b2f447cf94b8f67ca9094f9d2a9d316a4506fd5aa915faaf37ae29d4"
 
 # ============ Stage: conda_source ============
 # Where /opt/conda is copied from. A stage of its own because COPY --from takes a stage or a literal image name and
@@ -94,21 +102,34 @@ FROM --platform=$TARGETPLATFORM ${CONDA_IMAGE} AS conda_source
 
 # ============ Stage: base ============
 # Configure the base conda environment
-FROM --platform=$TARGETPLATFORM ${FROM_IMAGE}:${CUDA_MAJOR_VER}.${CUDA_MINOR_VER}.${CUDA_REV_VER}-base-${LINUX_DISTRO}${LINUX_VER} AS base
+FROM --platform=$TARGETPLATFORM ${FROM_IMAGE}:${CUDA_MAJOR_VER}.${CUDA_MINOR_VER}.${CUDA_REV_VER}-base-${LINUX_DISTRO}${LINUX_VER}${FROM_IMAGE_DIGEST} AS base
 
 ARG CUDA_MAJOR_VER
 ARG CUDA_MINOR_VER
+ARG CUDA_REV_VER
+ARG FROM_IMAGE_DIGEST
+ARG LINUX_DISTRO
+ARG LINUX_VER
 ARG PYTHON_VER
 ARG REAL_ARCH
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV REAL_ARCH=${REAL_ARCH}
 
+# CUDA_VERSION is the image's own
+RUN . /etc/os-release &&\
+    asked="${CUDA_MAJOR_VER}.${CUDA_MINOR_VER}.${CUDA_REV_VER}-base-${LINUX_DISTRO}${LINUX_VER}" &&\
+    found="${CUDA_VERSION}-base-${ID}${VERSION_ID}" &&\
+    if [ -n "${FROM_IMAGE_DIGEST}" ] && [ "${asked}" != "${found}" ]; then \
+        echo "FROM_IMAGE_DIGEST is the digest of ${found} and the build asks for ${asked}: give the digest of that one" >&2; exit 1; \
+    fi
+
 # Remove the file which breaks apt caching since we will handle it ourselves. See
 # https://vsupalov.com/buildkit-cache-mount-dockerfile/
 RUN rm -f /etc/apt/apt.conf.d/docker-clean
 
-# Install dependencies to build
+# Install dependencies to build. Ubuntu's packages are named at no version, here and below: its servers drop an update
+# once a newer one replaces it, and apt checks the signature of what it takes. NVIDIA's name their CUDA release.
 RUN --mount=type=cache,id=apt,target=/var/cache/apt \
     apt-get update &&\
     apt-get upgrade -y &&\
@@ -152,7 +173,7 @@ ENV PATH="${PATH}:/opt/conda/bin"
 RUN --mount=type=cache,id=conda_pkgs,target=/opt/conda/pkgs,sharing=locked \
     conda config --add pkgs_dirs /opt/conda/pkgs &&\
     # Install mamba, boa and git here. Conda build breaks with other git installs
-    /opt/conda/bin/mamba install -y -n base -c conda-forge "boa" "git >=2.35.3" "python=${PYTHON_VER}" "tini=0.19"
+    /opt/conda/bin/mamba install -y -n base -c conda-forge "boa=0.17.0" "git=2.56.1" "python=${PYTHON_VER}" "tini=0.19"
 
 # ============ Stage: conda_env ============
 # Create the conda environment and install all dependencies
@@ -190,15 +211,14 @@ ARG MORPHEUS_ROOT_HOST
 ARG CUDA_MAJOR_VER
 ARG CUDA_MINOR_VER
 
-# to upload the image use -
-# --build-arg CONDA_TOKEN=<anaconda-token>
+# To upload the package, give the build the anaconda token in the environment variable CONDA_TOKEN and as a secret:
+# --secret id=conda_token,env=CONDA_TOKEN
 # --build-arg CONDA_UPLOAD=upload
-ARG CONDA_TOKEN
+# A secret is a file that is there while the command that asks for it runs, and in no layer. A build argument stays in
+# the history of the stage, which `docker history` prints, and in the provenance record of the build.
 ARG CONDA_UPLOAD
 # What the package is compiled for; see the header.
 ARG CMAKE_CUDA_ARCHITECTURES=RAPIDS
-
-ENV GIT_CLONE_PROTECTION_ACTIVE=false
 
 RUN --mount=type=cache,id=apt,target=/var/cache/apt \
     apt update && \
@@ -221,8 +241,9 @@ COPY . ./
 RUN --mount=type=cache,id=workspace_cache,target=/workspace/.cache,sharing=locked \
     --mount=type=cache,id=conda_pkgs,target=/opt/conda/pkgs,sharing=locked \
     --mount=type=cache,id=pip_cache,target=/root/.cache/pip,sharing=locked \
+    --mount=type=secret,id=conda_token \
     # Install git-lfs before running the build to avoid errors during conda build
-    /opt/conda/bin/mamba install -y -n base -c conda-forge "git-lfs" &&\
+    /opt/conda/bin/mamba install -y -n base -c conda-forge "git-lfs=3.8.1" &&\
     source activate base &&\
     git lfs install &&\
     # Need to get around recent versions of git locking paths until they are deemed safe
@@ -231,7 +252,8 @@ RUN --mount=type=cache,id=workspace_cache,target=/workspace/.cache,sharing=locke
     cd ${MORPHEUS_ROOT_HOST} &&\
     # The package's version is the nearest tag, or without one the version CMakeLists.txt gives the project
     # (ci/scripts/project_version.sh). Stubs are off because generating them needs a driver.
-    MORPHEUS_PYTHON_BUILD_STUBS=OFF CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES} CONDA_TOKEN=${CONDA_TOKEN} \
+    MORPHEUS_PYTHON_BUILD_STUBS=OFF CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES} \
+        CONDA_TOKEN="$(cat /run/secrets/conda_token 2> /dev/null)" \
         CONDA_BLD_PATH=/opt/conda/conda-bld ./ci/conda/recipes/run_conda_build.sh morpheus-core ${CONDA_UPLOAD}
 
 # ============ Stage: base_extended ============

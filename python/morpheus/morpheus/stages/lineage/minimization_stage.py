@@ -106,7 +106,7 @@ class MinimizationStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         HMAC key, required when `pseudonymize` names anything. Supply it from the estate's secret store; it is
         never written to the output, and rotating it breaks every join against digests made under the old one.
     telemetry_class : str, optional
-        Which class this segment carries. It resolves the three column names that mean different things in
+        Which class this segment carries. It resolves the column names in `AMBIGUOUS`, which mean different things in
         different classes, and with it a policy written by category is expanded once, at construction. Without
         it the stage reads `telemetry_class` off each frame instead, so one policy can be written for an estate
         and mean the right thing in every segment it runs in. A frame carrying more than one class raises rather
@@ -141,7 +141,7 @@ class MinimizationStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         (self._masked_categories, self._masked_columns) = self._split(masked, "pseudonymize")
 
         # Validated against what the policy resolves to without knowing the class. The only columns that answer
-        # differs by are the three in `AMBIGUOUS`, none of which is a bounded domain, so nothing below can be
+        # differs by are the ones in `AMBIGUOUS`, none of which is a bounded domain, so nothing below can be
         # true of the deferred part and false here.
         self._drop = self._expand(self._drop_categories, self._drop_columns, telemetry_class, strict=False)
         self._masked = self._expand(self._masked_categories, self._masked_columns, telemetry_class, strict=False)

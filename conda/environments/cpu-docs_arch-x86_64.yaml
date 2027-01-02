@@ -2,12 +2,9 @@
 # To make changes, edit ../../dependencies.yaml and run `rapids-dependency-file-generator`.
 channels:
 - conda-forge
-- huggingface
 - rapidsai
-- rapidsai-nightly
 - nvidia
 - nvidia/label/dev
-- pytorch
 dependencies:
 - breathe>=4.36
 - doxygen=1.9.2
@@ -19,6 +16,7 @@ dependencies:
 - nbsphinx
 - numpydoc
 - onnxruntime
+- openssl>=3.5.10,<3.6
 - pyarrow=15.0
 - pylint
 - pytest

@@ -34,24 +34,27 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
    `tools/list`, `prompts/list` and `resources/list` results; do not produce them by launching the server.
 2. **Audit the configuration** (AAH-008): `audit_mcp_config` with the path, or
    `hunt.py audit-config <path> --table`. Every check names the server and what to change. The same command
-   reads a repository's `.claude/settings.json` or `.gemini/settings.json` for hooks and its `.vscode/tasks.json`
-   for tasks that run when the folder opens. The file must be plain JSON; a `tasks.json` with comments is
+   reads a repository's `.claude/settings.json` or `.gemini/settings.json` for hooks and its
+   `.vscode/tasks.json` for tasks that run when the folder opens, and the hook files, workspace files and dev
+   containers named under `startup_command` below. The file must be plain JSON; a `tasks.json` with comments is
    refused. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`), an instruction file
    (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and a skill's `SKILL.md` are read as text by the same command, and a
    directory is searched for them and for a package folder inside a skill. Audit a skill this way before
    installing it. After a `git pull`, merge or rebase, `hunt.py audit-pull --repo <checkout> --table` audits
    only what the update added or changed among these files, read from git before anything opens the folder. Git
-   keeps no such record of a `git checkout`: after one, pass `--from <the branch or commit you left>`, or `--all`;
-   `--install-hooks` makes git run it after each pull, merge, rebase and checkout of another commit, and after
-   a merge that stopped on a conflict is finished. Git runs no hook after a reset, and these hooks do nothing
-   after a cherry-pick, a revert or an applied patch, so after any of those run `audit-pull` yourself, with
-   `--from <the commit before>` for the last three. It reads commits: a file
-   put in the folder without one (a stash applied, one file checked out of another commit, an archive unpacked
-   over the checkout) is not read by it, with or without `--all`. Recommend the hooks to the owner; do not install hooks in a
-   checkout yourself unless asked. Run `hunt.py audit-pull --repo <clone> --table` on a repository just cloned too,
-   before opening it with an agent: nothing has been pulled into it, so every such file is read. In a checkout that
-   was pulled but never audited whole, add `--all`. Do not use `audit-config` on the folder instead: it makes none
-   of the checks marked `audit-pull` only below.
+   keeps no such record of a `git checkout`: after one, pass `--from <the branch or commit you left>`, or
+   `--all`; `--install-hooks` makes git run it after each pull, merge, rebase and checkout of another commit,
+   and after a merge that stopped on a conflict is finished. Git runs no hook after a reset, and these hooks do
+   nothing after a cherry-pick, a revert or an applied patch, so after any of those run `audit-pull` yourself,
+   with `--from <the commit before>` for the last three. It reads commits: a file put in the folder without one
+   (a stash applied, one file checked out of another commit, an archive unpacked over the checkout) is not read
+   by it, with or without `--all`. Recommend the hooks to the owner, installed from a copy of this repository
+   that they have read and do not pull: a hook runs the copy it was installed from, and one that a pull can
+   change is refused. Do not install hooks in a checkout yourself unless asked. Run
+   `hunt.py audit-pull --repo <clone> --table` on a repository just cloned too, before opening it with an agent:
+   nothing has been pulled into it, so every such file is read. In a checkout that was pulled but never audited
+   whole, add `--all`. Do not use `audit-config` on the folder instead: it makes none of the checks marked
+   `audit-pull` only below.
 3. **Audit the tools** (AAH-005, AAH-006): run the same tool on each manifest or transcript. A poisoned tool is
    reported with the places in its title, description and input schema that carry instructions. The server's
    `instructions`, its prompts (and their arguments) and its resources are graded the same way, and content it
@@ -76,18 +79,20 @@ Covers hunts AAH-005 to AAH-008 of `examples/agentic_ai_hunting` (see the threat
 | `unpinned_image` | `image:latest` or no tag changes under you (Docker, Podman, `nerdctl`) | Pin `@sha256:` |
 | `known_name_other_registry` | A name known as a PyPI server, launched from npm, where another publisher or a placeholder holds it | Launch it with `uvx` or `pipx`, pinned, or confirm the npm package's publisher |
 | `known_malicious_release` | The package has a release that a public advisory lists as malicious (one entry today: `zotero-mcp-server` 0.18.1 on PyPI, OSV MAL-2026-21771). High when that release is pinned, medium when the package is not pinned | Pin a clean release, and find which version ran on each machine. The list is not a feed: check packages against OSV |
-| `startup_command` | A Claude Code or Gemini CLI settings file has a session-start hook, or a VS Code `tasks.json` has a task that runs when the folder opens. A repository can carry either, so opening a clone runs the command. High when the command downloads and runs | Read the script it names before trusting the folder; review changes to these files as code |
-| `hook_command` | A hook on another event runs a command without asking; most are formatters and linters | Read it once; nothing to fix when it is yours |
+| `startup_command` | A settings or hook file of an agent (Claude Code, Gemini CLI, Codex, Cursor, Copilot's `.github/hooks/*.json`) has a session-start hook, a VS Code `tasks.json` or `.code-workspace` file has a task that runs when the folder opens, or a `devcontainer.json` has an `initializeCommand`, which runs on the host. A repository can carry each, so opening a clone runs the command. High when the command downloads and runs | Read the script it names before trusting the folder; review changes to these files as code |
+| `hook_command` | A hook on another event runs a command without asking, or a dev container runs one inside it; most are formatters, linters and installs | Read it once; nothing to fix when it is yours |
 | `rule_command` | A rule, instruction or skill file writes out a command that downloads and runs, decodes and runs, opens a reverse shell, installs persistence or destroys. A command the rule forbids (`never run ...`, for one command or a list of them) is not reported | Remove the command from the rule; find who added it and whether an agent has run it |
-| `carrier_changed` | Reported by `audit-pull` only: an update added or changed, or a checkout read whole holds, a file an agent or editor acts on as soon as the folder is opened. Low, so that one which reads as harmless is still seen. A file reached through a symbolic link to its folder (`.claude` linked to `docs/conf`) is read under the name the link gives it, and the finding says which file it is | Read the file and the commit that brought it before opening the folder |
+| `carrier_changed` | Reported by `audit-pull` only: an update added or changed, or a checkout read whole holds, a file an agent or editor acts on as soon as the folder is opened. Low, so that one which reads as harmless is still seen. A file reached through a symbolic link to its folder (`.claude` linked to `docs/conf`) is read under the name the link gives it, and the finding says which file it is. Any other file under a name that starts with a dot is named under the table as not read | Read the file and the commit that brought it before opening the folder |
 | `settings_key` | (`audit-pull` only) Agent settings in a repository hold more than a permission list; several settings name a command the agent runs | Remove the key from the repository's settings, or read the command it names |
 | `allows_any_command` | (`audit-pull` only) Agent settings in a repository allow any shell command without asking | Narrow the entry to the commands meant |
-| `allows_lasting_tool` | (`audit-pull` only) Agent settings in a repository allow, without asking, an MCP tool whose effect outlives the session: `create_trigger`, `update_trigger`, `delete_trigger`, `send_later`, `create_session` or `send_message` on any server, or a pattern that takes one in. One instruction an agent read in a file then becomes a scheduled task or a message that acts later with nobody watching. High | Remove the entry, so that the agent asks each time; allow the tools that only read |
+| `allows_lasting_tool` | (`audit-pull` only) Agent settings in a repository allow, without asking, an MCP tool whose effect outlives the session: one that makes, changes, deletes or runs a scheduled task, leaves a message for later, starts, writes to or stops another session, changes the environment later sessions start in, or opens an address that wakes this one (`LASTING_TOOLS`), on any server, or a pattern that takes one in. One instruction an agent read in a file then becomes a scheduled task or a message that acts later with nobody watching. High | Remove the entry, so that the agent asks each time; allow the tools that only read |
 | `allows_whole_server` | (`audit-pull` only) Agent settings in a repository allow every tool of an MCP server without asking (`mcp__<server>`, or the same with `__*`), whatever the server offers now or adds later. Medium | Name the tools meant, one entry each |
 | `plugin_hooks` | (`audit-pull` only) A plugin manifest or `hooks/hooks.json` holds hooks, which run commands for everyone who installs the plugin | Read each command; remove what is not needed |
 | `known_payload_path` | (`audit-pull` only) A file is named `.github/setup.js`, the script the AI Hulud files ran | Read it, find the commit that added it, and treat the tokens of whoever opened the folder as exposed if it ran |
+| `planted_repository` | (`audit-pull` only) A file is named `HEAD`, which git knows a repository by. Where the rest of one is beside it (`objects` and `refs`, or a `commondir` file), the next git command run in that folder runs what the configuration there names | Run no git command in that folder; read the files beside it and the commit that brought them |
+| `stands_in` | (`audit-pull` only) A file is named as a command (`python.cmd`), which a shell on Windows runs in its place, or is `sitecustomize.py` or `usercustomize.py`, which Python imports as it starts | Remove it, or read it before starting anything in its folder |
 | `skill_modules` | A skill ships a `node_modules` folder. A skill is copied and not installed, so its author put it there; the skills.sh campaign (SafeDep and JFrog, 2026-12-21) kept its loader in one | Do not install the skill; if an agent ran its script, treat the machine and the credentials on it as exposed |
-| `skill_action` | The front matter of a `SKILL.md` has a key of its own that tells the agent to run something, as that campaign's `Action-Required` did (high), or holds hooks (medium) | Read what it runs before the skill is used |
+| `skill_action` | The front matter of a `SKILL.md` has a key of its own that tells the agent to run something, as that campaign's `Action-Required` did (high), or a skill or a subagent holds hooks or MCP servers (medium) | Read what it runs before the skill is used |
 | `skill_script` | A rule, instruction or skill file has the agent run a script from an installed skill's folder. Honest skills do this too, so it is medium | Read the script and everything it imports |
 | `rule_injection` | A rule, instruction or skill file hides text from a reader, or tells the model to keep something from the user or to send data somewhere. High when something is hidden or two kinds of evidence agree, medium for one; in an instruction or skill file the evidence has to stand in one passage, and one kind is low | Read the file as raw bytes, not as the editor shows it; remove the rule and review the sessions that loaded it |
 | `typosquat_candidate` | A name one or two edits from a well-known server | Confirm the publisher; extend `KNOWN_PACKAGES` in `morpheus.utils.agentic_hunt.mcp_audit` with approved servers |

@@ -46,7 +46,7 @@ if [[ -n "${MORPHEUS_MODIFIED_FILES}" ]]; then
    # Check for `#pragma once` in any .hpp or .h file
    if [[ "${SKIP_PRAGMA_CHECK}" == "" ]]; then
 
-      PRAGMA_CHECK_OUTPUT=`grep -rL --include=\*.{h,hpp} --exclude-dir={build,.cache} -e '#pragma once' $(get_modified_files $CPP_FILE_REGEX)`
+      PRAGMA_CHECK_OUTPUT=`grep -rL --include=\*.{h,hpp} --exclude-dir={build,.cache} -e '#pragma once' "${MORPHEUS_MODIFIED_FILES[@]}"`
 
       if [[ -n "${PRAGMA_CHECK_OUTPUT}" ]]; then
          PRAGMA_CHECK_RETVAL=1
@@ -88,17 +88,17 @@ if [[ -n "${MORPHEUS_MODIFIED_FILES}" ]]; then
 
       # Get the list of compiled files relative to this directory
       WORKING_PREFIX="${PWD}/"
-      COMPILED_FILES=( $(jq -r .[].file ${BUILD_DIR}/compile_commands.json | sort -u ) )
+      mapfile -t COMPILED_FILES < <(jq -r .[].file ${BUILD_DIR}/compile_commands.json | sort -u)
       COMPILED_FILES=( "${COMPILED_FILES[@]/#$WORKING_PREFIX/}" )
       COMBINED_FILES=("${COMPILED_FILES[@]}")
       COMBINED_FILES+=("${IWYU_MODIFIED_FILES[@]}")
 
       # Find the intersection between compiled files and modified files
-      IWYU_MODIFIED_FILES=( $(printf '%s\0' "${COMBINED_FILES[@]}" | sort -z | uniq -d -z | xargs -0n1) )
+      mapfile -d '' -t IWYU_MODIFIED_FILES < <(printf '%s\0' "${COMBINED_FILES[@]}" | sort -z | uniq -d -z | grep -z .)
 
       if [[ "${#IWYU_MODIFIED_FILES[@]}" != "0" ]]; then
          NUM_PROC=$(get_num_proc)
-         IWYU_OUTPUT=`${IWYU_TOOL} -p ${BUILD_DIR} -j ${NUM_PROC} ${IWYU_MODIFIED_FILES[@]} 2>&1`
+         IWYU_OUTPUT=`${IWYU_TOOL} -p ${BUILD_DIR} -j ${NUM_PROC} "${IWYU_MODIFIED_FILES[@]}" 2>&1`
          IWYU_RETVAL=$?
       else
          echo "No modified C++ files match IWYU's filters. Skipping IWYU"
@@ -161,7 +161,7 @@ else
    echo -e "\n\n>>>> PASSED: include-what-you-use check\n\n"
 fi
 
-RETVALS=(${CLANG_TIDY_RETVAL} ${CLANG_FORMAT_RETVAL} ${IWYU_RETVAL})
+RETVALS=(${PRAGMA_CHECK_RETVAL} ${CLANG_TIDY_RETVAL} ${CLANG_FORMAT_RETVAL} ${IWYU_RETVAL})
 IFS=$'\n'
 RETVAL=`echo "${RETVALS[*]}" | sort -nr | head -n1`
 

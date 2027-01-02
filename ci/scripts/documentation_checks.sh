@@ -20,8 +20,8 @@ source ${SCRIPT_DIR}/common.sh
 set +e
 
 # Intentionally excluding CHANGELOG.md as it immutable
-DOC_FILES=$(git ls-files "*.md" "*.rst" | grep -v -E '^CHANGELOG\.md$')
+mapfile -d '' -t DOC_FILES < <(git ls-files -z "*.md" "*.rst" | grep -zvxF 'CHANGELOG.md')
 
-vale ${DOC_FILES}
+vale "${DOC_FILES[@]/#-/./-}"
 RETVAL=$?
 exit $RETVAL

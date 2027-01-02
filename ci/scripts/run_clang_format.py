@@ -18,6 +18,7 @@
 from __future__ import print_function
 
 import argparse
+import filecmp
 import os
 import re
 import subprocess
@@ -105,7 +106,7 @@ def parse_args():
     if args.dstdir is None:
         args.dstdir = tempfile.mkdtemp()
 
-    ret = subprocess.check_output(f"{args.exe} --version", shell=True)
+    ret = subprocess.check_output([args.exe, "--version"])
     ret = ret.decode("utf-8")
     version = parse_clang_version(ret)
     if version < MIN_VERSION:
@@ -150,25 +151,22 @@ def run_clang_format(src, dst, exe, verbose):
     dstdir = os.path.dirname(dst)
     if not os.path.exists(dstdir):
         os.makedirs(dstdir)
-    # run the clang format command itself
-    if src == dst:
-        cmd = f"{exe} -i {src}"
-    else:
-        cmd = f"{exe} {src} > {dst}"
+    # run the clang format command itself. Not through a shell, which would run what a file name like `$(...)` says
     try:
-        subprocess.check_call(cmd, shell=True)
+        if src == dst:
+            subprocess.check_call([exe, "-i", src])
+        else:
+            with open(dst, "wb") as out:
+                subprocess.check_call([exe, src], stdout=out)
     except subprocess.CalledProcessError:
         print("Failed to run clang-format! Maybe your env is not proper?")
         raise
     # run the diff to check if there are any formatting issues
-    cmd = f"diff -q {src} {dst} >/dev/null"
-    try:
-        subprocess.check_call(cmd, shell=True)
-        if verbose:
-            print(f"{os.path.basename(src)} passed")
-    except subprocess.CalledProcessError:
+    if not filecmp.cmp(src, dst, shallow=False):
         print(f"{os.path.basename(src)} failed! 'diff {src} {dst}' will show formatting violations!")
         return False
+    if verbose:
+        print(f"{os.path.basename(src)} passed")
     return True
 
 

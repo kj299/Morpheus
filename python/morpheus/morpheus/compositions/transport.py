@@ -45,9 +45,9 @@ nearest rank over fewer than a hundred samples is simply the maximum, so a corpu
 transfers would be demonstrating "three times the largest ever seen" while the rule and its documentation both
 say "three times the 99th percentile". The corpus is built to let the rule be what it claims to be.
 
-Every stateful stage is preceded by `TotalOrderStage`, which is determinism control 8 as a stage. Both TC-4
+Every stateful stage is preceded by `TotalOrderStage`, which is determinism control 8 as a stage. Two of the TC-4
 stages are cumulative -- a running bin total and a trailing quantile -- so the permutation check has something to
-catch.
+catch. The third, the model's, scores each flow by itself.
 """
 
 import typing

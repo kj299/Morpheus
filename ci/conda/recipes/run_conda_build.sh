@@ -49,7 +49,8 @@ export MORPHEUS_ROOT=${MORPHEUS_ROOT:-$(git rev-parse --show-toplevel)}
 # CMAKE_CUDA_ARCHITECTURES is what the package is compiled for: RAPIDS, the list of architectures RAPIDS supports,
 # unless set. A package for one card can name that card's architecture instead, 89 for compute capability 8.9.
 # CMAKE_CONFIGURE_EXTRA_ARGS is passed to the CMake configure step as scripts/compile.sh passes it, for example
-# -DFETCHCONTENT_SOURCE_DIR_RAPIDS-CMAKE=<clone> where the build cannot download from GitHub.
+# -DFETCHCONTENT_SOURCE_DIR_RAPIDS-CMAKE=<clone> where the build cannot download from GitHub; the other sources it
+# downloads, each at one commit, are in cmake/dependencies_core.cmake.
 export CMAKE_CONFIGURE_EXTRA_ARGS=${CMAKE_CONFIGURE_EXTRA_ARGS:-""}
 export CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES:-"RAPIDS"}
 export MORPHEUS_PYTHON_BUILD_STUBS=${MORPHEUS_PYTHON_BUILD_STUBS:-"ON"}
@@ -86,6 +87,7 @@ fi
 
 # Holds the arguments in an array to allow for complex json objects
 CONDA_ARGS_ARRAY=()
+CONDA_TOKEN_ARGS=()
 
 if hasArg upload; then
    # Set the conda token
@@ -98,13 +100,13 @@ if hasArg upload; then
    if [[ -z "$(conda list | grep anaconda-client)" ]]; then
       echo -e "${y}anaconda-client not found and is required for up. Installing...${x}"
 
-      mamba install -y anaconda-client
+      mamba install -y -c conda-forge "anaconda-client=1.17.0"
    fi
 
    echo -e "${y}Uploading conda package${x}"
 
-   # Add the conda token needed for uploading
-   CONDA_ARGS_ARRAY+=("--token" "${CONDA_TOKEN}")
+   # Add the conda token needed for uploading. In an array of its own, which is never printed
+   CONDA_TOKEN_ARGS=("--token" "${CONDA_TOKEN}")
 
    if [[ -n "${CONDA_PKG_LABEL}" ]]; then
       CONDA_ARGS_ARRAY+=("--label" "${CONDA_PKG_LABEL}")
@@ -148,7 +150,8 @@ if hasArg morpheus-core || hasArg morpheus-libs; then
    export GIT_VERSION="$(get_version)"
 
    echo "Running conda-build for morpheus-core v${GIT_VERSION}..."
-   set -x
-   conda ${CONDA_COMMAND} "${CONDA_ARGS_ARRAY[@]}" ${CONDA_ARGS} ci/conda/recipes/morpheus-core
-   set +x
+   # Not `set -x`, which would print the upload token with the rest: the log of a build is kept, and is read by more
+   # people than may publish a package.
+   echo "+ conda ${CONDA_COMMAND} ${CONDA_ARGS_ARRAY[*]} ${CONDA_ARGS} ci/conda/recipes/morpheus-core"
+   conda ${CONDA_COMMAND} "${CONDA_TOKEN_ARGS[@]}" "${CONDA_ARGS_ARRAY[@]}" ${CONDA_ARGS} ci/conda/recipes/morpheus-core
 fi

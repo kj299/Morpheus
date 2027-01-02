@@ -39,7 +39,10 @@ if [[ -z "${GITHUB_ACTIONS}" && -z "${FORK_BEFORE_PUSH}" ]]; then
 fi
 
 MERGE_BASE="$(git merge-base "${BASE}" HEAD)" || { echo "cannot find where HEAD left ${BASE}"; exit 2; }
-mapfile -t FILES < <(git diff --name-only --diff-filter=AM "${MERGE_BASE}" HEAD -- '*.py')
+mapfile -d '' -t FILES < <(git diff -z --name-only --diff-filter=AM "${MERGE_BASE}" HEAD -- '*.py')
+# A name that begins with a dash is read as an option, by pylint 4.1 even after `--`, and pylint runs the code in an
+# `--init-hook=`. In front of such a name, `./` keeps it a name.
+FILES=("${FILES[@]/#-/./-}")
 
 if [[ "${#FILES[@]}" == "0" ]]; then
     echo "No Python file added or modified since ${BASE}"
@@ -49,13 +52,14 @@ fi
 echo "Checking ${#FILES[@]} Python files added or modified since ${BASE}"
 FAILED=0
 
-python -m yapf --diff "${FILES[@]}" || { echo ">>>> FAILED: yapf would reformat the files above; run python -m yapf -i on them"; FAILED=1; }
+# -P keeps this folder off the import path: a file named yapf.py here would be what runs, and could say what it likes.
+python -P -m yapf --diff "${FILES[@]}" || { echo ">>>> FAILED: yapf would reformat the files above; run yapf -i on them"; FAILED=1; }
 
-python -m isort --settings-path pyproject.toml --check-only --diff "${FILES[@]}" \
+python -P -m isort --settings-path pyproject.toml --check-only --diff "${FILES[@]}" \
     || { echo ">>>> FAILED: isort would reorder the imports above"; FAILED=1; }
 
-python -m pylint "${FILES[@]}"
-python -m pylint --errors-only "${FILES[@]}" || { echo ">>>> FAILED: pylint reports the errors above"; FAILED=1; }
+python -P -m pylint "${FILES[@]}"
+python -P -m pylint --errors-only "${FILES[@]}" || { echo ">>>> FAILED: pylint reports the errors above"; FAILED=1; }
 
 [[ "${FAILED}" == "0" ]] && echo ">>>> PASSED: yapf, isort and pylint"
 exit ${FAILED}

@@ -46,7 +46,8 @@ else
     echo "== Vale: the prose of every tracked document"
     # The styles are committed (ci/vale/README.md), so nothing is downloaded here.
     # CHANGELOG.md is upstream's and immutable, as ci/scripts/documentation_checks.sh also holds.
-    git ls-files "*.md" "*.rst" | grep -v -E '^CHANGELOG\.md$' | xargs vale || exit 1
+    # A name is passed on whole, and one that begins with a dash with `./` in front, or Vale reads it as an option.
+    git ls-files -z "*.md" "*.rst" | grep -zvxF 'CHANGELOG.md' | sed -z 's|^-|./-|' | xargs -0 vale || exit 1
 fi
 
 echo "== Sphinx: the documentation build"

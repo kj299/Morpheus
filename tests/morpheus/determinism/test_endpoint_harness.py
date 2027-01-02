@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the layer 7 endpoint class, and R-B-L7-004's predicate over its corpus.
+Six of control 13's seven checks against the layer 7 endpoint class, and R-B-L7-004's predicate over its corpus.
 
 The rule is asserted the way the other layer 7 rules are: for each quiet process on the decisive day, the check names
 the one condition that keeps it quiet and shows the rule would have fired without it. The predicate is evaluated the

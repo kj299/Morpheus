@@ -28,6 +28,7 @@ option(MORPHEUS_PYTHON_BUILD_STUBS "Whether or not to generated .pyi stub files 
 option(MORPHEUS_PYTHON_BUILD_WHEEL "Whether or not to build the morpheus .whl file" OFF)
 option(MORPHEUS_PYTHON_INPLACE_BUILD "Whether or not to copy built python modules back to the source tree for debug purposes." OFF)
 option(MORPHEUS_PYTHON_PERFORM_INSTALL "Whether or not to automatically `pip install` any built python library. WARNING: This may overwrite any existing installation of the same name." OFF)
+option(MORPHEUS_DOWNLOAD_UNPINNED "Let the package manager download a package that is neither pinned nor installed, from its tag or branch" OFF)
 option(MORPHEUS_USE_CCACHE "Enable caching compilation results with ccache" OFF)
 option(MORPHEUS_USE_CLANG_TIDY "Enable running clang-tidy as part of the build process" OFF)
 option(MORPHEUS_USE_IWYU "Enable running include-what-you-use as part of the build process" OFF)
@@ -66,9 +67,18 @@ set(MORPHEUS_UTILS_RAPIDS_VERSION ${MORPHEUS_RAPIDS_VERSION} CACHE STRING "" FOR
 # Load morpheus utils and update CMake paths
 include(morpheus_utils/load)
 
-# Downloaded here, with retries, since the package manager would try once and not notice a failure
+# Downloaded here, at a fixed commit and with retries, since the package manager would take what the branch holds that
+# day, try once and not notice a failure. The commit is the head of branch-25.02 on 2027-01-02.
 include(environment/fetch)
-morpheus_fetch_rapids_cmake(${MORPHEUS_RAPIDS_VERSION})
+morpheus_pin_source(rapids-cmake 25.02 https://github.com/rapidsai/rapids-cmake.git
+  10c761af0da5d110a1182d212b08271291abf100
+)
+morpheus_check_pin(rapids-cmake ${MORPHEUS_RAPIDS_VERSION})
+morpheus_place_rapids_cmake(${MORPHEUS_RAPIDS_VERSION})
+
+if(NOT MORPHEUS_DOWNLOAD_UNPINNED)
+  morpheus_download_only_what_is_pinned()
+endif()
 
 morpheus_utils_initialize_package_manager()
 

@@ -43,8 +43,8 @@ def run(config: Config, payload: dict, **kwargs) -> pd.DataFrame:
 
 @pytest.mark.gpu_and_cpu_mode
 def test_every_row_carries_the_layer_and_the_key(config: Config):
-    # The gap this closes. Two shipped searches group by these, and `stats by` drops a row whose grouping field
-    # is absent -- so both returned nothing regardless of what else was on the record.
+    # The gap this closes. The behavior summary groups by both, and `stats by` drops a row whose grouping field is
+    # absent, so it returned nothing whatever else was on the record. Chain assembly counts the layers of a chain.
     result = run(config, ports())
 
     assert list(result["osi_layer"]) == [1, 1]

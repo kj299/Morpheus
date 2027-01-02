@@ -19,11 +19,12 @@ for and the instant the source recorded it. The stage turns each into a version 
 `morpheus.utils.bitemporal`'s sense and writes the columns `context:identity` carries and a `BitemporalStore` is
 rebuilt from.
 
-**Two kinds of fact share the sourcetype.** A *profile* is the principal's department, manager and employment status,
-one fact per principal. A *membership* is one group or role the principal belongs to, one fact per principal and
-group, each with its own dates, because that is how the sources hold them and because "the principal's role
-assignment is unchanged" -- which R-P-L7-006 depends on -- is then a question about intervals rather than about
-whether two lists happen to be spelled the same. A row naming a group is a membership; any other row is a profile.
+**Two kinds of fact share the sourcetype.** A *profile* is the principal's department, manager, employment status,
+account type and privilege level, one fact per principal. A *membership* is one group or role the principal belongs
+to, one fact per principal and group, each with its own dates, because that is how the sources hold them and because
+"the principal's role assignment is unchanged" -- which R-P-L7-006 depends on -- is then a question about intervals
+rather than about whether two lists happen to be spelled the same. A row naming a group is a membership; any other
+row is a profile.
 
 **A row without the instant its source recorded it is refused**, not stamped with the moment it arrived here. See
 the `bitemporal` module for why that would make every as-known-at answer depend on when the pipeline ran. Refused

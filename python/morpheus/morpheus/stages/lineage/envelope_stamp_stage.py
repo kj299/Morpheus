@@ -14,8 +14,9 @@
 """
 Stamps the two envelope fields that identify what a record is about and which layer it came from.
 
-Part 2 requires `entity_key` and a telemetry class on every record from every layer, and two shipped searches
-group by `osi_layer` and `entity_key`. Neither was fully supplied: nothing emitted `osi_layer` at all, and
+Part 2 requires `entity_key` and a telemetry class on every record from every layer. The behavior summary groups by
+`osi_layer` and `entity_key`, and Chain assembly counts the distinct `osi_layer` values of each `lineage_id`.
+Neither was fully supplied: nothing emitted `osi_layer` at all, and
 `entity_key` reached only the layer 1 stages that happen to compose it for their own use. Splunk's `stats by`
 drops a row whose grouping field is absent, so the behavior summary and the chain assembly returned nothing --
 not because the estate was quiet but because the rows could not be grouped.

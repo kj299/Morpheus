@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the composed layer 4 pipeline, and the rules' predicates over its corpus.
+Six of control 13's seven checks against the composed layer 4 pipeline, and the rules' predicates over its corpus.
 
 Layer 4 is the first layer in this fork whose entity is a conversation rather than a thing -- a flow lives as
 long as two endpoints keep talking and then stops existing -- and the first whose features were fixed by a model

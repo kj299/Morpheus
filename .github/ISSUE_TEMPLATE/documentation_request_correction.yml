@@ -16,7 +16,7 @@
 name: Documentation - Correction/Update Request
 description: Request corrections or updates to existing documentation
 title: "[DOC]: "
-labels: ["doc"]
+labels: ["documentation"]
 
 body:
   - type: markdown

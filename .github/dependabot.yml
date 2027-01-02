@@ -13,28 +13,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Every action in .github/workflows/fork-cpu.yaml is pinned to a commit, so nothing there moves by itself.
+# Every action in .github/workflows is pinned to a commit, so nothing there moves by itself.
 # Dependabot is the other half: a new release of an action arrives as a pull request that runs every CI job
 # and that a person reads, not as a release picked up unseen. Before merging one, check that the commit and the
-# release in the comment beside it moved together, as the workflow's own comment says to. A test in
-# tests/morpheus/determinism/test_cpu_lock.py holds every `uses:` line of the workflow to that form.
+# release in the comment beside it moved together, as fork-cpu.yaml's own comment says to. A test in
+# tests/morpheus/determinism/test_cpu_lock.py holds every `uses:` line of every workflow to that form.
 #
 # This repository is a fork, and GitHub does not start version updates on a fork from this file alone. Someone with
 # admin access turns them on once: Settings, Advanced Security, and Enable beside "Dependabot version updates".
 #
 # A release is proposed only once it is 7 days old. A hijacked release is usually found and withdrawn within hours
-# or days. GitHub documents that this wait applies to version updates only, so a security update still arrives at
-# once.
+# or days. GitHub documents that this wait applies to version updates only. Security updates are a repository setting,
+# off here until the owner turns it on: Settings, Advanced Security, Dependabot security updates.
 #
-# Not covered, and moved by hand:
+# Not covered, and moved by hand. GitHub's alerts do not cover them either; .github/workflows/advisories.yaml asks every
+# week about the Python packages among them:
 # - the conda environments the jobs install, which are the explicit locks ci/scripts/cpu_env/make_lock.py writes,
-#   and the pip packages of the docs job, pinned by version in linux-64-docs.lock.pip.txt beside its lock;
-# - the micromamba version named in the workflow;
+#   and the pip packages of the docs job, pinned by version and SHA-256 in linux-64-docs.lock.pip.txt beside its lock;
+# - the micromamba release, whose version and SHA-256 ci/scripts/cpu_env/fetch_micromamba.sh names;
 # - the two Vale styles committed under ci/vale/styles, whose releases ci/vale/README.md names;
 # - the external/utilities submodule, which holds the C++ build's CMake modules. Git pins it to a commit, and
 #   moving that commit is a change to the C++ build, to be made with the build environment it is built in.
-# docker/Dockerfile and the pip requirements file under python/morpheus are upstream's, and no job here installs
-# from them.
+# docker/Dockerfile and the pip requirements file under python/morpheus are for the GPU build, which no job here makes;
+# they move by hand.
 version: 2
 
 updates:

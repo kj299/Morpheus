@@ -18,8 +18,8 @@ Whether every composed pipeline produces the same output in GPU mode as in CPU m
 
 Every stage declares support for both execution modes, and the `gpu_mode` variants of the stage tests assert that
 per stage. None of them composes a pipeline. Both determinism harnesses built their configuration in CPU mode and
-nothing else, so control 13's six checks -- the golden, the double run, the cross-restart, the batch-split sweep,
-and both permutation checks -- had only ever been asserted on one of the two modes the fork claims to support. A GPU
+nothing else, so six of control 13's seven checks -- the golden, the double run, the cross-restart, the batch-split
+sweep, and both permutation checks -- had only ever been asserted on one of the two modes the fork claims to support. A GPU
 run of the per-stage variants cannot close that: it says each stage computes correctly on a device frame, not that
 thirteen of them in a row reach the same answer the golden records.
 
@@ -45,8 +45,7 @@ and because a duplicated assertion is cheaper than a reader having to reconstruc
 It compared three corpora until 2026-10-04, while the other nine were compared only through their own harnesses.
 That was enough to pass, and it was also how the October runs found the parity defect twice more in pipelines this
 file had never named. Parametrizing it over all of them -- twelve then, thirteen since the host segment -- makes this
-the one test whose list of corpora is the list of composed pipelines, which
-`test_the_parity_list_is_every_composed_pipeline` keeps true.
+the one test whose list of corpora is the list of composed pipelines: it is read from the golden files.
 """
 
 import importlib

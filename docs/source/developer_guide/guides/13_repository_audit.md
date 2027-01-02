@@ -82,7 +82,7 @@ together.
 The manifest is `ci/artifacts/repository_audit_manifest.csv`: one row per tracked file with its class, both passes'
 verdicts, the final verdict, purpose, why it is here, reason, action, dependents and needs. Its `bytes` column is the
 size when the row was last written, not today's. The files marked for
-removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,206 tracked files:
+removal are listed one per line in `ci/artifacts/repository_audit_removals.txt`. Both cover all 1,210 tracked files:
 the 2,407 the passes read, the five this audit adds (the two manifests, this guide, its test and the shared
 corpus pipeline helper) and the seven the repository research pass of 2026-10-24 added (the Entra ID sign-in fixture, the host segment's runner and its five input samples)
 and the sixteen ruling D2 added (four model inventory files, six modules and their six tests) and the two plan
@@ -137,7 +137,7 @@ one, and the total above counts them.
 | Verdict | Files |
 | --- | --- |
 | `keep-dependency` | 451 |
-| `keep` | 611 |
+| `keep` | 615 |
 | `update` | 144 |
 
 The audit marked 1,476 files for removal. 1,467 are upstream code the fork never touched, six are upstream
@@ -404,7 +404,7 @@ change; the manifest's `status` column says which. They do not wait for any remo
   copy that sets the C++ switch, are parameters of it rather than silent differences. The Splunk field contract test
   finds every golden file by glob, and with it the host-score golden it had been missing.
 - **Stale text:** docstrings in a dozen trackers and stages, counts in the corpus modules, harnesses, examples and
-  Splunk app comments, the Splunk validation container pinned to the 10.2.8 image every recorded run used, and
+  Splunk app comments, the Splunk validation container pinned to 10.2.8, the release every recorded run used, and
   upstream citations turned into permalinks.
 - **Fork metadata:** the issue forms and pull request template point at the fork, the repository helper derives
   owner and name from the remote, and the lock file's header names the channels its packages come from.

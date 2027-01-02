@@ -200,6 +200,12 @@ machine can reach; `SPLUNK_PASSWORD=any docker compose down -v` here removes it.
 machine's process list during the run, because Splunk's command-line client takes it as an argument of every
 search, so choose a throwaway value and not one used anywhere else.
 
+**Remove the container when the run is done.** Splunk 10.2.8 has two published critical flaws, CVE-2026-76535 and
+CVE-2026-76536 in [Splunk's advisory SVD-2026-1103](https://advisory.splunk.com/advisories/SVD-2026-1103) of
+2026-11-18: whoever reaches its management port can search it and change its configuration without signing in. The
+ports are bound to this machine, so that is any program or user on it. The package keeps 10.2.8 because that is the
+version every recorded run reports; 10.2.9 has the fixes, and the next run to be recorded should use it or a later one.
+
 Two adjustments make the run faithful, and both are the runner's rather than the reader's:
 
 - **The events are dated 1970**, because the corpora count from the epoch, and no search head indexes that as

@@ -34,15 +34,9 @@ def _run_cmd(exe: str, *args: str):
     # Join the args to make the command string (for logging only)
     cmd_str = " ".join(cmd_list)
 
-    # If we only passed in one executable (could be piping commands together) then use a shell
-    shell = len(args) <= 0
-
-    if (shell):
-        # For logging purposes, if we only passed in one executable, then clear the exe name to make logging better
-        exe = ""
-
     try:
-        ret = subprocess.check_output(cmd_list, stderr=subprocess.PIPE, shell=shell)
+        # Never through a shell: the arguments hold file names, and a shell runs what a name like `$(...)` says
+        ret = subprocess.check_output(cmd_list, stderr=subprocess.PIPE)
         output = ret.decode("UTF-8").rstrip("\n")
 
         logging.debug("Running %s command: `%s`, Output: '%s'", exe, cmd_str, output)
@@ -242,6 +236,13 @@ class GitWrapper:
                 logging.warning("Current branch is the same as the tagged branch: %s. Falling back to 'main'", base_ref)
                 base_ref = "main"
 
+            # A repository need not keep a branch for its newest tag. This fork has one branch, `main`.
+            remote_name = GitWrapper.get_repo_remote_name(GitWrapper.get_repo_owner_name())
+
+            if (not GitWrapper.is_ref_valid(f"{remote_name}/{base_ref}")):
+                logging.debug("The remote has no branch %s. Falling back to 'main'", base_ref)
+                base_ref = "main"
+
         except Exception:
             logging.debug("Could not determine branch version falling back to main")
             base_ref = "main"
@@ -267,13 +268,14 @@ class GitWrapper:
     @staticmethod
     def add_files(*files_to_add):
         """Runs git add on file"""
-        return _git("add", *files_to_add)
+        return _git("add", "--", *files_to_add)
 
     @functools.lru_cache
     @staticmethod
     def get_file_add_date(file_path):
         """Return the date a given file was added to git"""
-        date_str = _run_cmd(f"git log --follow --format=%as -- {file_path} | tail -n 1")
+        # The last line is the oldest commit
+        date_str = _git("log", "--follow", "--format=%as", "--", file_path).rpartition("\n")[2]
         return datetime.datetime.strptime(date_str, "%Y-%m-%d")
 
     @staticmethod
@@ -447,11 +449,9 @@ def get_merge_target():
     Returns the merge target branch for the current branch as if it were a PR/MR
 
     Order of operations:
-    1. Try to determine the target branch from GitLab CI (assuming were in a PR)
-    2. Try to guess the target branch as "branch-<major>.<minor>" using the most recent tag (assuming we have a remote
-       pointing to the base repo)
-    3. Try to determine the target branch by finding a head reference that matches "branch-*" and is in this history
-    4. Fall back to "main" if all else fails or the target branch and current branch are the same
+    1. The base of the pull request the current branch has, where the GitHub command line can tell
+    2. "branch-<major>.<minor>" from the most recent tag, where the remote has that branch and it is not the current one
+    3. "main"
 
     Returns
     -------

@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the estate pipeline, and the third rung of the ladder asserted.
+Six of control 13's seven checks against the estate pipeline, and the third rung of the ladder asserted.
 
 The two-layer chain was proved by the telemetry harness. This file is about the rung above it: an authentication
 at layer 5 carried down to the switch port its principal was sitting at, through a supplied directory and a

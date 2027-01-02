@@ -17,7 +17,7 @@
 Render committed input samples in the formats real feeds write, and read them back.
 
 Each fixture is the same records as `../samples/<segment>/<class>.jsonlines`, written the way the source writes
-them: a packet capture of IPFIX from three routers, Entra ID sign-in records as Azure Monitor exports them, Zeek
+them: a packet capture of IPFIX from the `EXPORTERS`, Entra ID sign-in records as Azure Monitor exports them, Zeek
 `ssl.log` and `x509.log`, `http.log` and `dns.log`, unified audit log records, Sysmon events as `wevtutil`
 renders them, what two Telegraf SNMP pollers write of their ports and devices, a forwarding-table walk with its
 MAC notification traps, a capture of ARP packets, FreeRADIUS detail files of 802.1X exchanges and of VPN

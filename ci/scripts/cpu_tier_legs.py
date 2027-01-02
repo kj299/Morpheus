@@ -491,6 +491,12 @@ def _report(arguments: argparse.Namespace) -> int:
     units = leg_units(arguments.leg, arguments.root) if arguments.leg is not None else []
 
     if (not os.path.exists(arguments.report)):
+        if (arguments.tests == "success"):
+            # pytest writes the report before it ends, so what passed was not pytest.
+            print(f"::error title=CPU tiers::no report at {arguments.report}, and the step that runs the tests passed")
+
+            return 1
+
         # pytest stopped before it wrote one, and its own step has said so. There is nothing to report.
         print(f"::notice title=CPU tiers::no report at {arguments.report}: pytest did not finish")
 
@@ -579,6 +585,8 @@ def main(argv: typing.Optional[list] = None) -> int:
     report.add_argument("report", help="The JUnit report pytest wrote.")
     report.add_argument("--title", default="CPU tiers", help="The heading in the job's summary.")
     report.add_argument("--leg", type=int, help="The leg the report is of, so a file it ran in part is reported so.")
+    report.add_argument("--tests",
+                        help="How the step that ran the tests ended: with `success`, a missing report fails.")
     report.set_defaults(run=_report)
 
     record = commands.add_parser("record", help="Rewrite the record from what runs measured.")

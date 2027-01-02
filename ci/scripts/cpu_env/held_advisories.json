@@ -1,0 +1,114 @@
+{
+  "asked": [
+    {
+      "package": "brotli",
+      "advisories": ["CVE-2025-6176", "CVE-2026-111497"],
+      "held_by": "Arrow 15 and 17 are built for brotli 1.1. The fix of CVE-2025-6176 is in 1.2.0.",
+      "reached": "CVE-2025-6176: urllib3 unpacks an answer sent as br with this package, so a server the HTTP client stage is pointed at reaches it. CVE-2026-111497 does not apply: 1.1.1 has the fix by NVD's record, and PyPI's range names 1.2.1 only."
+    },
+    {
+      "package": "distributed",
+      "advisories": ["CVE-2026-23528"],
+      "held_by": "rapids-dask-dependency 25.02 names 2024.12.1.",
+      "reached": "No: nothing here imports it or starts its dashboard."
+    },
+    {
+      "package": "docutils",
+      "advisories": ["CVE-2026-144963", "CVE-2026-144966"],
+      "held_by": "Every Sphinx release asks for docutils below 0.23.",
+      "reached": "No: it reads this repository's own pages."
+    },
+    {
+      "package": "fugue",
+      "advisories": ["CVE-2025-62703"],
+      "held_by": "No release has a fix. datacompy brings it.",
+      "reached": "No: nothing here imports it or starts its server."
+    },
+    {
+      "package": "lxml",
+      "advisories": ["CVE-2026-41066"],
+      "held_by": "The fix, 6.1.0, is built for libxml2 2.14 and newer; see libxml2 below.",
+      "reached": "No: nothing here imports it. morpheus-core 25.06 asks for it."
+    },
+    {
+      "package": "pillow",
+      "advisories": ["CVE-2026-137940"],
+      "held_by": "No release has a fix. matplotlib and bokeh bring it.",
+      "reached": "No: the flaw is in ImageMath, which nothing here calls."
+    },
+    {
+      "package": "protobuf",
+      "advisories": ["CVE-2025-4565", "CVE-2026-0994"],
+      "held_by": "Arrow 15 and 17, gRPC and ORC are built for libprotobuf 4.25.3.",
+      "reached": "No: nothing here imports it or reads its messages from anyone else."
+    },
+    {
+      "package": "pyarrow",
+      "advisories": ["CVE-2024-52338", "CVE-2026-25087", "CVE-2026-111497"],
+      "held_by": "cudf 25.02 asks for Arrow below 20. The fixes are in 17.0.0, 23.0.1 and 26.0.1.",
+      "reached": "No: CVE-2024-52338 is in Arrow's R package, CVE-2026-25087 in reading Arrow IPC files, which nothing here does, and CVE-2026-111497 in brotli, which Arrow links from libbrotlicommon 1.1.1, which has the fix."
+    },
+    {
+      "package": "pytest",
+      "advisories": ["CVE-2025-71176"],
+      "held_by": "morpheus-core 25.06 asks for pluggy 1.3, and pytest 9, which has the fix, for a newer one.",
+      "reached": "On a machine shared with another user, who can prepare /tmp/pytest-of-<user> before the tests run. A runner is not shared."
+    },
+    {
+      "package": "scikit-learn",
+      "advisories": ["CVE-2024-5206"],
+      "held_by": "morpheus-core 25.06 names 1.3.2.",
+      "reached": "No: the flaw is in TfidfVectorizer, and what is used here is QuantileTransformer."
+    }
+  ],
+  "read_by_hand": [
+    {
+      "package": "libcurl",
+      "version": "8.23.0",
+      "page": "https://curl.se/docs/vuln-8.23.0.html",
+      "read": "2027-01-02",
+      "held_by": "8.24.0 is built for zstd 1.6, and librdkafka 2.6, which morpheus-core 25.06 asks for, for zstd 1.5.",
+      "reached": "No: nothing here calls it. Arrow's and the Kafka client's cloud parts link it."
+    },
+    {
+      "package": "libevent",
+      "version": "2.1.12",
+      "page": "https://github.com/libevent/libevent/releases/tag/release-2.1.13-stable",
+      "read": "2027-01-02",
+      "held_by": "Arrow's Thrift asks for a libevent below 2.1.13, which has the fixes.",
+      "reached": "No: nothing here calls it or starts a Thrift server."
+    },
+    {
+      "package": "libexpat",
+      "version": "2.11.0",
+      "page": "https://nvd.nist.gov/vuln/detail/CVE-2026-154165",
+      "read": "2027-01-02",
+      "held_by": "2.11.0 is the newest release on conda-forge, and NVD's records name it as flawed and no later one as fixed.",
+      "reached": "Yes: Python reads Sysmon's event XML with it. The text is put inside an element first, where a document type is refused, so the flaws that need one are not reached."
+    },
+    {
+      "package": "libsqlite",
+      "version": "3.53.4",
+      "page": "https://www.sqlite.org/cves.html",
+      "read": "2027-01-02",
+      "held_by": "3.54.0, which has the fixes, is built for icu 78 or newer or for none, and the Boost that mrc is built with for icu 75.",
+      "reached": "No: the databases opened here are MLflow's, made by the run that reads them."
+    },
+    {
+      "package": "libxml2",
+      "version": "2.13.9",
+      "page": "https://nvd.nist.gov/vuln/detail/CVE-2026-86144",
+      "read": "2027-01-02",
+      "held_by": "2.15.4, which has the fix of that one, is built for icu 78 or newer or for none, and the Boost that mrc is built with for icu 75.",
+      "reached": "No: nothing here reads XML with it. Sysmon's is read with Python's own reader."
+    },
+    {
+      "package": "libxslt",
+      "version": "1.1.43",
+      "page": "https://nvd.nist.gov/vuln/detail/CVE-2025-7424",
+      "read": "2027-01-02",
+      "held_by": "lxml brings it, built for the libxml2 above.",
+      "reached": "No: nothing here imports lxml."
+    }
+  ]
+}

@@ -75,8 +75,8 @@ def run(config: Config, payload: dict, scorer=None, manifest=None, **kwargs) -> 
 
 @pytest.mark.gpu_and_cpu_mode
 def test_the_columns_four_rules_have_been_waiting_for_are_emitted(config: Config):
-    # The whole point. Until now nothing produced these, so R-B-L5-001, R-B-L5-002, R-B-L5-005 and R-P-L5-006
-    # read columns that did not exist.
+    # The whole point. Until this stage nothing produced these: R-B-L5-001 and R-P-L5-006 read `mean_abs_z` and
+    # `max_abs_z`, R-B-L5-002 reads `locincrement_z_loss`, and R-P-L3-009 a host's `mean_abs_z`.
     result = run(config, frame([ALICE, ALICE], [2.0, 4.0], [0.5, 0.25]))
 
     assert list(result["mean_abs_z"]) == [1.25, 2.125]

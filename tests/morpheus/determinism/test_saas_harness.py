@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the layer 7 SaaS class, and both SaaS rules' predicates over its corpus.
+Six of control 13's seven checks against the layer 7 SaaS class, and both SaaS rules' predicates over its corpus.
 
 Both rules read the TC-0 context store, and both are asserted the way the layer 7 DNS and HTTP rules are: for each
 benign actor, the check names the one condition that keeps it quiet and shows the rule would have fired without it.

@@ -330,6 +330,11 @@ To start testing both our new function-based and class-based stages, we are goin
 1. This data will be read and processed by our pass through stage, in this case simply forwarding on the data.
 1. A monitoring stage will record the messages from our pass through stage and terminate the pipeline.
 
+The source stage reads `examples/data/email_with_addresses.jsonlines`. That file is stored in Git LFS, and a clone does not fetch it by itself. From the root of the Morpheus repo, run:
+```bash
+./scripts/fetch_data.py fetch examples
+```
+
 First we will need to import a few things from Morpheus for this example to work. Note that this test script, which we will name `"run.py"`, assumes that we saved the code for the class based `PassThruStage` in a file named `"pass_thru.py"` and the function based `pass_thru_stage` named "pass_thru_deco.py" in the same directory.
 
 ```python
@@ -361,7 +366,7 @@ file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s:
 configure_logging(file_handler, log_level=logging.DEBUG)
 ```
 
-Next, we will build a Morpheus `Config` object. We will cover setting some common configuration parameters in the next guide. For now, it is important to know that we will always need to build a `Config` object:
+Next, we will build a Morpheus `Config` object, which every pipeline and every stage is given:
 ```python
 config = Config()
 ```

@@ -38,26 +38,25 @@ conda activate ${CONDA_ENV_NAME}
 ```
 
 ### Add Conda Channels
-These channels are required for installing the runtime dependencies:
+These channels are required for installing the runtime dependencies. Each one is put in front of those added before it, so `conda-forge` is searched first:
 ```bash
-conda config --env --add channels conda-forge &&\
-  conda config --env --add channels nvidia &&\
+conda config --env --add channels nvidia &&\
   conda config --env --add channels rapidsai &&\
-  conda config --env --add channels pytorch
+  conda config --env --add channels conda-forge
 ```
 
 ### Install the `morpheus-core` Library
 ```bash
-conda install -c nvidia morpheus-core=25.10
+conda install -c nvidia morpheus-core=25.06
 ```
-The `morpheus-core` Conda package installs the `morpheus` Python package. It also pulls down all the necessary Conda runtime dependencies for the core stages including [`mrc`](https://anaconda.org/nvidia/mrc) and [`libmrc`](https://anaconda.org/nvidia/libmrc).
+This is the newest release on the channel on 2027-01-02. The sources of this fork carry the version 25.10, for which upstream has released no package. The `morpheus-core` Conda package installs the `morpheus` Python package. It also pulls down all the necessary Conda runtime dependencies for the core stages including [`mrc`](https://anaconda.org/nvidia/mrc) and [`libmrc`](https://anaconda.org/nvidia/libmrc).
 
 ### Install Additional PyPI Dependencies
-Some of the stages in the core library require additional dependencies that are hosted on PyPI. These dependencies are included as a requirements file in the `morpheus` Python package. The requirements files can be located and installed by running the following command:
+Some of the stages in the core library require PyTorch, which is installed from PyTorch's own package index. From the root of a clone of this repository, run:
 ```bash
-MORPHEUS_CORE_PKG_DIR=$(dirname $(python -c "import morpheus; print(morpheus.__file__)"))
-pip install -r ${MORPHEUS_CORE_PKG_DIR}/requirements_morpheus_core_arch-x86_64.txt
+pip install -r python/morpheus/morpheus/requirements_morpheus_core_arch-x86_64.txt
 ```
+The published package holds a file of the same name. Do not install from that one: in `morpheus-core` 25.06 it asks for PyTorch 2.4.0, which has published vulnerabilities, among them [CVE-2025-32434](https://nvd.nist.gov/vuln/detail/CVE-2025-32434), where loading a model file can run code its author chose. This repository's file names the PyTorch release this fork was tested with. It has not been tried together with the published package.
 
 ## Miscellaneous
 ### Morpheus Examples

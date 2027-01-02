@@ -14,10 +14,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the composed layer 5 pipeline, and every planted case asserted.
+Six of control 13's seven checks against the composed layer 5 pipeline, and every planted case asserted.
 
 The five TC-5 stages had per-stage tests and had never been run composed with each other. That is the gap this
-file closes, in the same six checks the layer 1 and 2 harness runs: a fixed corpus, a double run, a cross-restart
+file closes, in the same six the layer 1 and 2 harness runs: a fixed corpus, a double run, a cross-restart
 under a different hash seed, a golden file, a batch-split sweep, and a permutation within windows with its own
 negative control.
 
@@ -478,9 +478,9 @@ def test_nothing_else_fires(result: pd.DataFrame):
 
 
 @pytest.mark.cpu_mode
-def test_the_columns_four_rules_have_waited_for_now_exist(result: pd.DataFrame):
-    # `mean_abs_z` and `max_abs_z` had no producer anywhere in this fork. R-B-L5-001, R-B-L5-002, R-B-L5-005 and
-    # R-P-L5-006 read them, so all four fired on nothing and the drift trajectory read a column of nulls.
+def test_the_columns_three_rules_have_waited_for_now_exist(result: pd.DataFrame):
+    # `mean_abs_z` and `max_abs_z` had no producer anywhere in this fork. R-B-L5-001 and R-P-L5-006 read them and
+    # R-B-L5-002 reads the loss of one feature, so all three fired on nothing.
     #
     # Every row of the scored week carries them, and no row of the fortnight does: those rows were the models'
     # training data, and a score on them would say how well a model memorized its own inputs.

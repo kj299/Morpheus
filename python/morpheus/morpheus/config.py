@@ -24,7 +24,13 @@ logger = logging.getLogger(__name__)
 
 
 def auto_determine_bootstrap():
-    """Auto determine bootstrap servers for kafka cluster."""
+    """
+    Auto determine bootstrap servers for kafka cluster.
+
+    This asks the Docker daemon, so the process needs Docker's socket, and whoever can use that socket controls the
+    host. It finds only brokers on the network named `kafka-docker_default`, the one Docker Compose creates for a
+    project started in a folder named `kafka-docker`. For any other broker, name its address instead.
+    """
     import docker
 
     kafka_compose_name = "kafka-docker"

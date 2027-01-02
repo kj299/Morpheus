@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Ask once a week whether a package the fork's locks hold has a published flaw that nobody here has read.
+#
+# GitHub's own alerts do not cover the locks: ci/scripts/cpu_env/check_advisories.py says why, what is asked and what is
+# not. A red run is the alarm. It means an advisory is not in ci/scripts/cpu_env/held_advisories.json, or one there is no
+# longer returned: read it, then move the package with make_lock.py or write down what holds it and what is reached.
+# The job reads the repository and one public address, holds no credential and writes nothing.
+#
+# This repository is a fork, and GitHub starts no schedule on a fork until someone with write access enables the workflow
+# on its page under Actions. It also stops a schedule after 60 days without activity in the repository.
+
+name: Published flaws
+
+on:
+  schedule:
+    - cron: '43 6 * * 2'
+  workflow_dispatch:
+  # A change to what is locked or held is asked about before it is merged.
+  pull_request:
+    paths:
+      - 'ci/scripts/cpu_env/**'
+      - 'python/morpheus/morpheus/requirements_morpheus_core_arch-x86_64.txt'
+      - '.github/workflows/advisories.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Published flaws in the locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask OSV about every locked package
+        run: python3 -P ci/scripts/cpu_env/check_advisories.py

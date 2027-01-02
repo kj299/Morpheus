@@ -92,4 +92,4 @@ cmake --build "${BUILD_DIR}" -j "${PARALLEL_LEVEL:-$(nproc)}"
 
 echo ""
 echo "=== test ==="
-python "${SCRIPT_DIR}/cpp_tests.py" "${BUILD_DIR}" --root "${REPO_ROOT}" "$@"
+python -P "${SCRIPT_DIR}/cpp_tests.py" "${BUILD_DIR}" --root "${REPO_ROOT}" "$@"

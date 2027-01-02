@@ -626,7 +626,7 @@ def context_columns(kind: typing.Union[str, typing.Sequence[str]],
     """
     Turn a batch of source records into the columns a context producer writes.
 
-    Shared by the TC-0 producer stages so that both write exactly what `BitemporalStore.from_records` reads. Every
+    Shared by the TC-0 producer stages so that each writes exactly what `BitemporalStore.from_records` reads. Every
     input row yields an output row; a refused row keeps its entity and carries its reason instead of an identifier.
 
     Parameters

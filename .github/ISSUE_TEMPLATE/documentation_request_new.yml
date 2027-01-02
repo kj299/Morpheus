@@ -16,7 +16,7 @@
 name: Documentation - New Documentation Request
 description: Request additions to Morpheus documentation
 title: "[DOC]: "
-labels: ["doc"]
+labels: ["documentation"]
 
 body:
   - type: markdown

@@ -48,7 +48,9 @@ Beside the scored stream each runner writes the two branches a deployment's forw
   With `--not-final`, which says another run follows, it also writes a checkpoint when the run stops, keeping open
   windows and bindings for the next one. Without it the run is the last over its data: it flushes as a replay does
   and writes no checkpoint, so a second run into the same `--output` is refused as a cold start. Rows carry
-  the digest of the checkpoint they resumed from as `resumed_from_state`.
+  the digest of the checkpoint they resumed from as `resumed_from_state`. Keep `DIR` writable only by what runs the
+  segment, and do not restore a checkpoint a stranger sent: one cannot name a program to start, but what it says the
+  stages remember, and the rows it says they still held, are believed.
 - **`--policy examples/behavioral_analytics/minimization_policy.example.yaml`** pseudonymizes before the wire, with
   the key from the environment variable the policy names, `MORPHEUS_MINIMIZATION_KEY` in this one. The example policy says how it was arrived at and what it costs.
 
@@ -275,7 +277,7 @@ renders and reads them back:
 
 | Class | Fixture | Read with |
 |---|---|---|
-| `tc3` | `network/tc3.pcap`, IPFIX from three routers, one message per flow | `morpheus.utils.ipfix.read_pcap`, then `FlowRecordNormalizeStage` |
+| `tc3` | `network/tc3.pcap`, IPFIX from four routers and a firewall, one message per flow | `morpheus.utils.ipfix.read_pcap`, then `FlowRecordNormalizeStage` |
 | `tc5_auth` | `session/signins.jsonlines`, Entra ID sign-in records as Azure Monitor exports them | `collector_schemas.entra_signin` |
 | `tc6` | `presentation/ssl.log` and `x509.log` (Zeek, with the JA4 package's `ja4`) | `collector_schemas.zeek_ssl` |
 | `tc7_http` | `application/http.log` (Zeek) | `collector_schemas.zeek_http` |
@@ -336,9 +338,9 @@ stamps `_time` by applying the shipped `props.conf`'s own `TIME_PREFIX` and `TIM
 applies R-D-L2-004's predicate to the parsed JSON rather than to a frame.
 
 R-D-L2-004 is the rule this can be done for. It needs one collector and nothing else -- no `port_designations`
-lookup, no exclusion list, no TC-0 context store. Several of the sixty-four shipped detections need something an
+lookup, no exclusion list, no TC-0 context store. Several of the shipped detections need something an
 estate has to supply first, a designation list, an exclusion list or the TC-0 context store, and the rest have not
-been run this way yet, so proving one rule end to end is worth more than gesturing at sixty-four.
+been run this way yet, so proving one rule end to end is worth more than gesturing at all of them.
 
 ## What the sample contains
 

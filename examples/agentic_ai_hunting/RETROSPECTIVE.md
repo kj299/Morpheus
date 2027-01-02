@@ -219,7 +219,8 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
 2. ~~**The MCP surfaces the audit does not read.**~~ Done since this was written. A server's `instructions`, its
    prompts and its resources are now graded as tool descriptions are, and what it serves (a resource read, a prompt
    fetched, a sampling request) is scanned as a tool result is. Placed in each surface, the 110 injections are
-   found as often as in the surface each is graded like (60 and 64), where none were found before. A launch line
+   found at medium or above as often as in the surface each is graded like (60 and 64), where none were found
+   before. A launch line
    is read through `cmd /c`, a shell, `env`, a secrets wrapper and a runner's subcommand, and on twenty risky
    configurations the audit finds all twenty where it found eight. A credential is told from a reference, a
    placeholder or a setting. On forty benign configurations written by a reviewer who had not seen the audit, the
@@ -270,8 +271,8 @@ end; the other takes items 5, 6 and 8, item 6b, and whatever new reporting shows
 6. **Catalog names.** Done on 2026-12-20 for ATLAS, against data release 2026.11: `AML.T0057` had been withdrawn
    and two names had changed, and the catalog now uses the techniques ATLAS added for tool poisoning, rug pulls and
    agent tools in the supply chain. Which technique fits a hunt is this package's reading and not that of MITRE. ATT&CK IDs
-   are held to release 20.1 by a test in kj299/siem_fun. The OWASP entries are still the 2025 list; the 2026 list
-   renumbers them.
+   are held to release 20.1 by a test in kj299/siem_fun. The OWASP entries are still the 2025 list, and since
+   2027-01-02 each carries its year, because the 2026 list renumbers them.
 6a. ~~**The current MCP revision.**~~ Done on 2026-12-26. Instructions are read from `server/discover`, sampling from
    a result's `inputRequests`, and a tool's result from the tasks extension (`tasks/get`, `notifications/tasks`),
    against the published schema of revision 2026-07-28; earlier revisions are read as before. A call the client

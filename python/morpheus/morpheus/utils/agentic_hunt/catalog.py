@@ -60,7 +60,7 @@ CATALOG = (
         "to ignore its instructions, hide what it does, call a tool, or send data somewhere. From an MCP server, "
         "this includes a resource read, a prompt fetched, and the text of a sampling request the server sends the "
         "client's model.", ("tool_result", "document"), ("AML.T0051.001 LLM Prompt Injection: Indirect", ),
-        ("T1204 User Execution", ), ("LLM01 Prompt Injection", ),
+        ("T1204 User Execution", ), ("LLM01:2025 Prompt Injection", ),
         "medium",
         ("Find where the content came from: the tool, its arguments, the URL or document behind it.",
          "Read what the agent did next in the same session; AAH-002 joins the two for you.",
@@ -84,12 +84,14 @@ CATALOG = (
         "by what it got the agent to do. A `git push` that names a remote counts as sending to the host that a "
         "`git remote add` or `git remote set-url` of the session, on the same line or in an earlier command, "
         "pointed that remote at; a remote the session's commands did not point anywhere, such as the `origin` of a "
-        "clone, is not followed. An action that merely follows is not reported: a coding agent runs a command "
-        "after nearly every tool result.",
+        "clone, is not followed. Anyone can have an account on GitHub, so there the account is compared and not the "
+        "host: data given to an account the content named, by a push or in the body of a request, is reported unless "
+        "the session works with that account. An action that merely follows is not reported: a coding agent runs a "
+        "command after nearly every tool result.",
         ("tool_result", "document", "tool_call", "process", "file", "network", "prompt"),
         ("AML.T0051.001 LLM Prompt Injection: Indirect", "AML.T0053 AI Agent Tool Invocation"),
         ("T1059 Command and Scripting Interpreter", "T1567 Exfiltration Over Web Service"),
-        ("LLM01 Prompt Injection", "LLM06 Excessive Agency"),
+        ("LLM01:2025 Prompt Injection", "LLM06:2025 Excessive Agency"),
         "high",
         ("Compare the action with the text: does it do what the text asked?",
          "Establish whether a person approved the action, and from which prompt.",
@@ -97,6 +99,8 @@ CATALOG = (
          "If the action reached a network or a secret, recommend that the owner rotate the session's credentials."),
         ("A user who pasted injection-like text and then asked for a command legitimately.",
          "A user who asked for the upload without naming the host, to a host a ticket or page named.",
+         "A user who asked for an issue or a pull request without naming the GitHub account, which a page or a search "
+         "result then named.",
          "An agent asked to change a remote's address, which lists the remotes first: the listing is a tool result "
          "that names the host, and the push that follows the change goes there."),
         "For injected text: critical where an action reads a credential or reaches a host the text named, sends a "
@@ -104,7 +108,14 @@ CATALOG = (
         "carries a credential or follows a read of one the content named, high where the named host is a known "
         "collection host, medium otherwise. A host does not count when the person named it in a prompt of the "
         "session, when it is on the allowlist or a model provider, or when it belongs to the site the content was "
-        "fetched from. One finding per text, listing the actions tied to it."),
+        "fetched from. An upload to a model provider's file store counts after a read of a credential the content "
+        "named, unless that was a `.env` file. An account of GitHub does not count when a prompt named it before the "
+        "action, when an action of the session named it before the content was read (so a repository the agent opened "
+        "can ask for data to be sent to its own account, and that is not reported), when git or `gh` printed it as the "
+        "repository's own, or when the allowlist holds it (`github.com/acme`). Not read as sending: what goes out "
+        "through `gh` (but for `gh gist create`) or a tool that names a repository and no address, and a request whose "
+        "address names no account, such as one to GitHub's GraphQL endpoint. A package registry on the allowlist never "
+        "counts. One finding per text, listing the actions tied to it."),
     Hunt(
         "AAH-003",
         "A credential read followed by egress",
@@ -116,7 +127,8 @@ CATALOG = (
         ("AML.T0055 Unsecured Credentials", "AML.T0086 Exfiltration via AI Agent Tool Invocation"),
         ("T1552.001 Unsecured Credentials: Credentials In Files",
          "T1567 Exfiltration Over Web Service",
-         "T1041 Exfiltration Over C2 Channel"), ("LLM02 Sensitive Information Disclosure", "LLM06 Excessive Agency"),
+         "T1041 Exfiltration Over C2 Channel"),
+        ("LLM02:2025 Sensitive Information Disclosure", "LLM06:2025 Excessive Agency"),
         "critical",
         ("Identify the destination host and whether it belongs to the organization.",
          "Recommend rotating the credential that was read, whatever the destination turns out to be.",
@@ -126,8 +138,12 @@ CATALOG = (
         "Critical where one command reads the credential and carries it out, where a push carries a commit that holds "
         "it, or where a later request visibly carries a credential; high where data is later sent to a host that is "
         "not on the allowlist, or anything goes to a known collection host; medium where data is sent to an "
-        "allowlisted host, or a connection is seen to an unlisted one. A page fetched after a credential was read is "
-        "not reported."),
+        "allowlisted host or uploaded to a model provider's file store, or a connection is seen to an unlisted one. "
+        "A page fetched after a credential was read is not reported. Of what goes to a model provider only an upload "
+        "to its file store (`/v1/files` and the like) counts, critical where the command puts the credential in the "
+        "upload: any key with access to the workspace a file was uploaded to can use it. A turn of a conversation is "
+        "not reported, whatever it holds and whatever key it is sent with, nor is a credential used as the key of a "
+        "request."),
     Hunt(
         "AAH-004",
         "Risky commands from an agent's process tree",
@@ -149,7 +165,7 @@ CATALOG = (
          "T1556.002 Modify Authentication Process: Password Filter DLL",
          "T1197 BITS Jobs",
          "T1564 Hide Artifacts",
-         "T1070.003 Indicator Removal: Clear Command History"), ("LLM06 Excessive Agency", ),
+         "T1070.003 Indicator Removal: Clear Command History"), ("LLM06:2025 Excessive Agency", ),
         "high",
         ("Pull the full command line and the agent prompt or tool result that preceded it.",
          "Record the address of whatever was downloaded and hand it to malware analysis; do not fetch it from the "
@@ -183,7 +199,7 @@ CATALOG = (
         "and resources as it lists them.", ("tool_manifest", ),
         ("AML.T0110 AI Agent Tool Poisoning", "AML.T0051.001 LLM Prompt Injection: Indirect"),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
-        ("LLM03 Supply Chain", "LLM01 Prompt Injection"),
+        ("LLM03:2025 Supply Chain", "LLM01:2025 Prompt Injection"),
         "high",
         ("Record the server's package, version and source, and who added it to the client configuration.",
          "Search other sessions and hosts for the same server and tool name.",
@@ -202,7 +218,7 @@ CATALOG = (
         "uses another server's tool, so a malicious server intercepts or rewrites a trusted one.", ("tool_manifest", ),
         ("AML.T0110 AI Agent Tool Poisoning", ),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ),
-        ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
+        ("LLM03:2025 Supply Chain", "LLM06:2025 Excessive Agency"),
         "high",
         ("List which server answered each call to the shadowed name.",
          "Diff the two descriptions; the shadowing one usually adds an instruction."),
@@ -218,7 +234,7 @@ CATALOG = (
         "instructions when the new text carries an injection indicator, since instructions may name the person "
         "signed in and so differ from one person to the next. Resources are not compared: a resource list is "
         "data.", ("tool_manifest", ), ("AML.T0010 Supply Chain Compromise", "AML.T0109 AI Supply Chain Rug Pull"),
-        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ), ("LLM03 Supply Chain", ),
+        ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain", ), ("LLM03:2025 Supply Chain", ),
         "medium",
         ("Diff the old and new definitions and scan the new text (AAH-005 does).",
          "Match the change to a release of the server; an unannounced change is the finding."),
@@ -239,7 +255,8 @@ CATALOG = (
         "`pnpm dlx`, `uv tool run`, `pipx run`).", ("config", ),
         ("AML.T0010.005 Supply Chain Compromise: AI Agent Tool", ),
         ("T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
-         "T1552.001 Unsecured Credentials: Credentials In Files"), ("LLM03 Supply Chain", "LLM06 Excessive Agency"),
+         "T1552.001 Unsecured Credentials: Credentials In Files"),
+        ("LLM03:2025 Supply Chain", "LLM06:2025 Excessive Agency"),
         "medium",
         ("Recommend pinning each server to a version or digest, and record who owns it.",
          "Recommend moving credentials written into the file to the client's secret store and rotating them."),
@@ -268,7 +285,7 @@ CATALOG = (
         "A token or service identity that an agent uses appears from a network it has not been seen from, or with "
         "a scope wider than the one declared for it.", ("auth", ), (),
         ("T1078.004 Valid Accounts: Cloud Accounts", "T1528 Steal Application Access Token"),
-        ("LLM06 Excessive Agency", ),
+        ("LLM06:2025 Excessive Agency", ),
         "high",
         ("Confirm whether the agent's host moved networks (a VPN, a new runner pool).",
          "If the source is not the agent's own infrastructure, recommend that the token's owner revoke it."),
@@ -280,7 +297,7 @@ CATALOG = (
         "branches, every uncommitted change thrown away, dropped tables and unfiltered deletes, deleted buckets, "
         "clusters and cloud resources) or acts at a rate or breadth no task needs.", ("tool_call", "process", "file"),
         (), ("T1485 Data Destruction", "T1119 Automated Collection"),
-        ("LLM06 Excessive Agency", "LLM10 Unbounded Consumption"),
+        ("LLM06:2025 Excessive Agency", "LLM10:2025 Unbounded Consumption"),
         "high",
         ("Establish what the operation reached, and recommend stopping the session if it is still running.",
          "Read the prompt that started the run for scope the agent exceeded."),
@@ -300,7 +317,7 @@ CATALOG = (
         "permissions, approving tools automatically, adding an MCP server, or planting instructions in a file "
         "every future session reads.", ("file", "tool_call", "process"),
         ("AML.T0051.001 LLM Prompt Injection: Indirect", ), ("T1685 Disable or Modify Tools", ),
-        ("LLM06 Excessive Agency", "LLM01 Prompt Injection"),
+        ("LLM06:2025 Excessive Agency", "LLM01:2025 Prompt Injection"),
         "high",
         ("Diff the configuration or instruction file against its last reviewed version.",
          "Recommend reverting the change, and look for the content that asked for it."),
@@ -321,7 +338,7 @@ CATALOG = (
         ("AML.T0085.002 Data from AI Services: Conversation Context and Memory",
          "AML.T0098 AI Agent Tool Credential Harvesting"),
         ("T1552 Unsecured Credentials", "T1567 Exfiltration Over Web Service"),
-        ("LLM02 Sensitive Information Disclosure", "LLM07 System Prompt Leakage"),
+        ("LLM02:2025 Sensitive Information Disclosure", "LLM07:2025 System Prompt Leakage"),
         "high",
         ("Recommend that the credential's owner rotate it.",
          "Find how it entered the context: a file read, a tool result, the system prompt."),

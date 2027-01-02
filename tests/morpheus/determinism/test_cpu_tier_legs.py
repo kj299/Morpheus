@@ -686,8 +686,15 @@ def test_the_record_takes_no_split_file_s_seconds_from_a_report_that_does_not_sa
 def test_with_no_report_the_report_step_says_so_and_passes(tmp_path, capsys):
     assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml")]) == 0
     assert "::notice" in capsys.readouterr().out
-    assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml"), "--leg", "1"]) == 0
+    assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml"), "--leg", "1", "--tests", "failure"]) == 0
     assert "::notice" in capsys.readouterr().out
+
+
+def test_tests_that_passed_and_left_no_report_fail_the_leg(tmp_path, capsys):
+    # REGRESSION: a file named pytest.py at the root was what `python -m pytest` ran. It ended with 0, and this step
+    # said that pytest had not finished and passed.
+    assert cpu_tier_legs.main(["report", str(tmp_path / "none.xml"), "--leg", "1", "--tests", "success"]) == 1
+    assert "::error" in capsys.readouterr().out
 
 
 # ---- the workflow's legs ----
@@ -726,9 +733,12 @@ def test_nothing_but_its_step_tells_a_leg_s_pytest_what_to_run():
     assert [step["env"] for step in job["steps"] if "env" in step] == [{
         "LEG": "${{ matrix.leg }}",
         "MORPHEUS_BATCH_SWEEP": "${{ github.event_name == 'pull_request' && 'short' || 'full' }}"
-    }, {
-        "LEG": "${{ matrix.leg }}"
-    }]
+    },
+                                                                       {
+                                                                           "LEG": "${{ matrix.leg }}",
+                                                                           "TESTS": "${{ steps.tests.outcome }}"
+                                                                       }]
+    assert _step(job, "-m pytest")["id"] == "tests"
     assert not [step["name"] for step in job["steps"] if re.search(r"PYTEST_|GITHUB_ENV|BASH_ENV", step.get("run", ""))]
 
 
@@ -742,7 +752,8 @@ def leg_step_fixture(tmp_path_factory):
     # makes the list fail.
     stand_in.write_text(
         "#!/bin/bash\n"
-        'if [ "$1" = "-m" ]; then printf \'%s\\n\' "$@" > "${ASKED}"; exit "${PYTEST_STATUS:-0}"; fi\n'
+        'if [ "$1" = "-m" ] || [ "$2" = "-m" ]; then printf \'%s\\n\' "$@" > "${ASKED}"; '
+        'echo "${PYTHONPATH}" > "${RUNNER_TEMP}/path"; exit "${PYTEST_STATUS:-0}"; fi\n'
         'if [ -n "${LIST_FAILS}" ]; then echo "::error::no list" >&2; exit 1; fi\n'
         f'exec "{sys.executable}" "$@"\n',
         encoding="utf-8")
@@ -784,10 +795,10 @@ def test_the_legs_steps_hand_pytest_the_whole_list_each_file_once_and_each_part_
         (done, asked) = leg_step(str(leg))
 
         assert done.returncode == 0, done.stderr
-        assert asked[:2] == ["-m", "pytest"]
+        assert asked[:3] == ["-P", "-m", "pytest"]
 
-        files = [word for word in asked[2:] if word.startswith("tests/")]
-        parts = [word.split("=", maxsplit=1)[1] for word in asked[2:] if word.startswith("--tier-part")]
+        files = [word for word in asked[3:] if word.startswith("tests/")]
+        parts = [word.split("=", maxsplit=1)[1] for word in asked[3:] if word.startswith("--tier-part")]
 
         assert files == cpu_tier_legs.leg_files(leg)
         # A part is named with its file beside it: the option keeps some of what pytest collects, and collects
@@ -809,8 +820,8 @@ def test_a_leg_runs_pytest_as_the_single_run_did(leg_step, leg: int):
     # What the script gives the leg, word for word, then the single run's options in its order, the plugin that
     # reads the parts, and a report of what each file took. Nothing else: the one thing that selects tests is a
     # part the script named.
-    assert asked[2:2 + len(given)] == given
-    assert asked[2 + len(given):-1] == SINGLE_RUN_OPTIONS + PARTS_PLUGIN
+    assert asked[3:3 + len(given)] == given
+    assert asked[3 + len(given):-1] == SINGLE_RUN_OPTIONS + PARTS_PLUGIN
     assert asked[-1].split("=")[0] == "--junitxml"
     assert [word for word in asked if word.startswith("--tier-part")] == [word for word in given if word[:1] == "-"]
 
@@ -823,10 +834,14 @@ def test_the_report_of_a_leg_s_seconds_names_the_leg(tmp_path, status: int):
                               tmp_path, {"python": 'exit "${STATUS}"'},
                               STATUS=str(status),
                               LEG="3",
+                              TESTS="failure",
                               RUNNER_TEMP="/somewhere")
 
-    assert step["env"] == {"LEG": "${{ matrix.leg }}"} and step["shell"] == "bash -el {0}"
-    assert asked == ["ci/scripts/cpu_tier_legs.py report /somewhere/cpu-tier-leg.xml --leg 3 --title CPU tier leg 3"]
+    assert step["shell"] == "bash -el {0}"
+    assert asked == [
+        "-P ci/scripts/cpu_tier_legs.py report /somewhere/cpu-tier-leg.xml --leg 3 --title CPU tier leg 3 "
+        "--tests failure"
+    ]
     assert done.returncode == status
 
 
@@ -837,8 +852,22 @@ def test_a_leg_ends_as_its_pytest_ended(leg_step, status: int):
     # `tee`, a command after it under `set +e`) is a check that passes with tests failing.
     (done, asked) = leg_step("1", PYTEST_STATUS=str(status))
 
-    assert asked[:2] == ["-m", "pytest"]
+    assert asked[:3] == ["-P", "-m", "pytest"]
     assert done.returncode == status, (done.stdout, done.stderr)
+
+
+def test_a_leg_s_pytest_imports_nothing_from_the_repository_but_the_two_plugins(leg_step, tmp_path):
+    (_, asked) = leg_step("1", RUNNER_TEMP=str(tmp_path), PYTHONPATH="")
+
+    # What is on the import path ahead of the standard library: one folder, which holds the two and nothing else.
+    folder = (tmp_path / "path").read_text(encoding="utf-8").strip()
+
+    assert asked[0] == "-P" and folder == str(tmp_path / "pytest-plugins")
+    assert sorted(os.listdir(folder)) == ["gpuless.py", "tier_parts.py"]
+
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name), "rb") as put, open(os.path.join(PLUGIN_FOLDER, name), "rb") as kept:
+            assert put.read() == kept.read()
 
 
 @pytest.mark.parametrize("leg", ["1", "0", str(cpu_tier_legs.LEGS + 1), ""])
@@ -858,7 +887,7 @@ COUNTS = re.compile(r"^tier-parts: (\d+) tests deselected by a marker or a keywo
 def _pytest(arguments: list, folder, **environment: str) -> subprocess.CompletedProcess:
     """pytest as a leg starts it, in a process of its own, with the plugins' folder on its path."""
     return subprocess.run(
-        [sys.executable, "-m", "pytest", *arguments],
+        [sys.executable, "-P", "-m", "pytest", *arguments],
         cwd=folder,
         capture_output=True,
         text=True,
@@ -910,7 +939,7 @@ def split_files_collected_fixture(leg_step) -> dict:
             # The leg's own step names the part, beside the file; the whole file is the same command without it.
             assert unit is None or (name in asked and option in asked)
 
-            options = [word for word in asked[2 + len(given):] if not word.startswith("--junitxml")]
+            options = [word for word in asked[3 + len(given):] if not word.startswith("--junitxml")]
             collected[name][unit] = _collected(
                 _pytest([name] + ([option] if unit else []) + options + ["--collect-only"], REPO_ROOT))
 
@@ -1288,7 +1317,7 @@ def test_the_throughput_job_ends_as_the_measurement_ended(tmp_path, status: int)
     (done, asked) = _run_step(step, tmp_path, {"python": 'exit "${STATUS}"'}, STATUS=str(status))
 
     # As the single job ran it.
-    assert asked == ["ci/scripts/stage_throughput.py --repeats 3"]
+    assert asked == ["-P ci/scripts/stage_throughput.py --repeats 3"]
     assert done.returncode == status, (done.stdout, done.stderr)
 
 

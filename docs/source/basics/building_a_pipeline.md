@@ -115,7 +115,7 @@ The above example essentially just copies a file. However, it is an important to
 
 We could also easily swap out the source or sink stages in the above example without any impact to the pipeline as a whole. For example, to read from a Kafka topic, simply replace the `from-file` stage with `from-kafka`:
 
-> **Note**: This assumes a Kafka broker running on the localhost listening to port 9092. For testing Morpheus with Kafka follow steps 1-8 in [Quick Launch Kafka Cluster](../developer_guide/contributing.md#quick-launch-kafka-cluster) section of [contributing.md](../developer_guide/contributing.md), creating a topic named `test_flows` then replace port `9092` with the port your Kafka instance is listening on.
+> **Note**: This assumes a Kafka broker running on the localhost listening to port 9092. For testing Morpheus with Kafka follow steps 1-4 in [Quick Launch Kafka Cluster](../developer_guide/contributing.md#quick-launch-kafka-cluster) section of [contributing.md](../developer_guide/contributing.md), creating a topic named `test_flows`. If your Kafka instance is listening on another port, replace port `9092` with it.
 
 ```bash
 morpheus --log_level=DEBUG run pipeline-other \
@@ -162,11 +162,11 @@ morpheus --log_level=INFO run pipeline-other --viz_file=.tmp/monitor_throughput.
    to-file --overwrite --filename out.jsonlines
 ```
 
-Output:
+Output, from a run with `--use_cpu_only` after `run`:
 ```console
 Configuring Pipeline via CLI
 Starting pipeline via CLI... Ctrl+C to Quit
-Lines Throughput[Complete]: 1184 lines [00:00, 86638.91 lines/s]
+Lines Throughput[Complete]: 1947 lines [00:00, 90025.57 lines/s]
 Pipeline visualization saved to .tmp/monitor_throughput.png
 ```
 
@@ -189,12 +189,12 @@ morpheus --log_level=INFO run pipeline-other --viz_file=.tmp/multi_monitor_throu
    to-file --filename out.jsonlines --overwrite
 ```
 
-Output:
+Output, from a run with `--use_cpu_only` after `run`:
 ```console
 Configuring Pipeline via CLI
 Starting pipeline via CLI... Ctrl+C to Quit
-From File Throughput[Complete]: 1184 messages [00:00, 814641.72 messages/s]
-Deserialize Throughput[Complete]: 1184 messages [00:00, 326821.71 messages/s]
-Serialize Throughput[Complete]: 1184 messages [00:00, 183941.62 messages/s]
+From File Throughput[Complete]: 1947 messages [00:00, 2676601.08 messages/s]
+Deserialize Throughput[Complete]: 1947 messages [00:00, 475448.88 messages/s]
+Serialize Throughput[Complete]: 1947 messages [00:00, 38256.86 messages/s]
 Pipeline visualization saved to .tmp/multi_monitor_throughput.png
 ```

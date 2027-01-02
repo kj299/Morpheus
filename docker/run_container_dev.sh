@@ -20,7 +20,9 @@ export DOCKER_IMAGE_NAME=${DOCKER_IMAGE_NAME:-"morpheus"}
 export DOCKER_TARGET_ARCH=${DOCKER_TARGET_ARCH:-$(dpkg --print-architecture)}
 export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG:-"dev-$(date +'%y%m%d')-${DOCKER_TARGET_ARCH}"}
 
-export DOCKER_ARGS="-v $PWD:/workspace -v /dev/hugepages:/dev/hugepages --privileged"
+# Upstream also mounts /dev/hugepages and gives the container --privileged, with which it can do almost anything the host
+# can. Both were for DPDK, which the DOCA packet capture was built on, and this fork removed that capture.
+export DOCKER_ARGS="-v $PWD:/workspace"
 
 # Call the general run script
 ${SCRIPT_DIR}/run_container.sh "${@:-bash}"

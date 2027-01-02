@@ -25,7 +25,6 @@ import dataclasses
 import fnmatch
 import hashlib
 import json
-import os
 import re
 import shlex
 import urllib.parse
@@ -591,19 +590,83 @@ OPEN_EVENTS = frozenset(["sessionstart"])
 
 MAX_STARTUP_COMMANDS = 200
 
+CONTAINER_COMMANDS = {
+    "initializeCommand": "open",
+    "onCreateCommand": "hook",
+    "updateContentCommand": "hook",
+    "postCreateCommand": "hook",
+    "postStartCommand": "hook",
+    "postAttachCommand": "hook"
+}
+"""The commands a `devcontainer.json` names, and when each runs: the first on the person's own machine before there is
+a container, the others inside it (containers.dev, devcontainer.json reference)."""
+
+_HOOK_COMMANDS = ("command", "bash", "powershell", "prompt")
+_TASK_SYSTEMS = ("windows", "linux", "osx")
+
+
+def _words(command) -> str:
+    """A command written as text or as a list of words, as text; empty for anything else."""
+    if (isinstance(command, list)):
+        command = " ".join(str(word) for word in command if isinstance(word, (str, int, float)))
+
+    return command.strip() if isinstance(command, str) else ""
+
+
+def _open_tasks(tasks) -> list[tuple]:
+    """
+    `(label, command)` for the tasks that run when the folder opens. A task runs those it depends on first, and may
+    have no command of its own, so they are read with it. A command can stand under the name of one operating system.
+    """
+    tasks = [task for task in tasks if isinstance(task, dict)] if isinstance(tasks, list) else []
+    waiting = [
+        task for task in tasks
+        if isinstance(task.get("runOptions"), dict) and str(task["runOptions"].get("runOn")).lower() == "folderopen"
+    ]
+    taken = {id(task) for task in waiting}
+    found = []
+
+    for task in waiting:
+        label = task.get("label") or task.get("command") or task.get("script") or "without a name"
+
+        for holder in (task, *(task.get(system) for system in _TASK_SYSTEMS)):
+            if (isinstance(holder, dict) and _words(holder.get("command"))):
+                found.append((label, _words([holder["command"], *_listed(holder.get("args") or task.get("args"))])))
+
+        # An `npm` task and its like name a script, and the tool that runs it is the task's type.
+        if (not task.get("command") and isinstance(task.get("script"), str)):
+            found.append((label, f"{task.get('type')} {task['script']}"))
+
+        needed = {str(name) for name in _listed(task.get("dependsOn"))}
+
+        for other in tasks:
+            if (str(other.get("label")) in needed and id(other) not in taken):
+                taken.add(id(other))
+                waiting.append(other)
+
+    return found
+
+
+def _listed(value) -> list:
+    return value if isinstance(value, list) else [] if value is None else [value]
+
 
 def startup_commands_in(document) -> list[tuple]:
     """
-    The commands a settings or tasks file has the agent or the editor run without being asked, as
-    `(name, when, command)`. `when` is `open` for a hook on a session-start event and for a task that runs when the
-    folder opens, and `hook` for a hook on any other event.
+    The commands a settings, hooks, tasks or container file has the agent or the editor run without being asked, as
+    `(name, when, command)`. `when` is `open` for a hook on a session-start event, a task that runs when the folder
+    opens and the command a dev container runs on the person's own machine, and `hook` for a hook on any other event
+    and a command run inside the container.
 
-    Two shapes are read. Claude Code and Gemini CLI settings keep hooks as
-    `{"hooks": {"<Event>": [{"matcher": ..., "hooks": [{"type": "command", "command": ...}]}]}}`. A VS Code
-    `tasks.json` keeps `{"tasks": [{"label": ..., "command": ..., "runOptions": {"runOn": "folderOpen"}}]}`. A
-    repository can carry either file, so cloning it and opening it is enough to run the command: the "AI Hulud"
-    campaign committed both to victims' repositories (AIR Security, 2026-12-10). A rule or skill file is text for
-    the model, not a command, and is read by `audit_rule`.
+    Three shapes are read. Agent settings and hook files keep hooks as
+    `{"hooks": {"<Event>": [{"matcher": ..., "hooks": [{"type": "command", "command": ...}]}]}}` (Claude Code, Gemini
+    CLI, Codex) or with the entries directly under the event (Cursor, and Copilot, which also writes `bash`,
+    `powershell`, `exec` with `args`, and `prompt`, a text sent as though the person had typed it). A VS Code
+    `tasks.json` keeps `{"tasks": [{"label": ..., "command": ..., "runOptions": {"runOn": "folderOpen"}}]}`, and a
+    `.code-workspace` file the same object under `tasks`. A `devcontainer.json` names its commands at the top
+    (`CONTAINER_COMMANDS`). A repository can carry each of them, so cloning it and opening it is enough to run the
+    command: the "AI Hulud" campaign committed two of them to victims' repositories (AIR Security, 2026-12-10). A rule
+    or skill file is text for the model, not a command, and is read by `audit_rule`.
     """
     found = []
 
@@ -619,32 +682,34 @@ def startup_commands_in(document) -> list[tuple]:
             if (not isinstance(group, dict)):
                 continue
 
-            entries = group.get("hooks") if isinstance(group.get("hooks"), list) else [group]
+            for entry in (group["hooks"] if isinstance(group.get("hooks"), list) else [group]):
+                if (not isinstance(entry, dict)):
+                    continue
 
-            for entry in entries:
-                if (isinstance(entry, dict) and isinstance(entry.get("command"), str) and entry["command"].strip()):
-                    found.append((f"hook {event}", when, entry["command"]))
+                written = [_words(entry.get(key)) for key in _HOOK_COMMANDS]
+
+                if (isinstance(entry.get("exec"), str)):
+                    written.append(_words([entry["exec"], *_listed(entry.get("args"))]))
+
+                found.extend((f"hook {event}", when, command) for command in dict.fromkeys(written) if command)
 
     tasks = document.get("tasks")
+    found.extend((f"task {label}", "open", command)
+                 for (label, command) in _open_tasks(tasks.get("tasks") if isinstance(tasks, dict) else tasks))
 
-    for task in (tasks if isinstance(tasks, list) else ()):
-        if (not isinstance(task, dict) or not isinstance(task.get("runOptions"), dict)):
-            continue
-
-        if (str(task["runOptions"].get("runOn")).lower() != "folderopen" or not isinstance(task.get("command"), str)):
-            continue
-
-        words = [task["command"], *(str(arg) for arg in task.get("args") or [] if isinstance(arg, (str, int, float)))]
-        found.append((f"task {task.get('label') or task['command']}", "open", " ".join(words)))
+    for (key, when) in CONTAINER_COMMANDS.items():
+        # An object names several commands that run side by side.
+        several = document[key].values() if isinstance(document.get(key), dict) else [document.get(key)]
+        found.extend((f"container {key}", when, _words(command)) for command in several if _words(command))
 
     return found[:MAX_STARTUP_COMMANDS]
 
 
 def audit_startup(document) -> list[dict]:
     """
-    One finding per command a settings or tasks file runs unasked. High where the command downloads and runs, or
-    decodes and runs; medium where it runs when the session or folder opens; low for a hook on another event, which
-    is how formatters and linters are wired and is listed so that it can be read.
+    One finding per command a settings, hooks, tasks or container file runs unasked. High where the command downloads
+    and runs, or decodes and runs; medium where it runs when the session or folder opens; low for a hook on another
+    event, which is how formatters and linters are wired and is listed so that it can be read.
     """
     found = []
 
@@ -668,13 +733,18 @@ def audit_startup(document) -> list[dict]:
 
 
 RULE_FILE = re.compile(
-    r"(?i)(?:^|[/\\])(?:\.(?:cursor|windsurf|cline)rules|[^/\\]+\.mdc|"
-    r"\.(?:cursor|windsurf)[/\\]rules[/\\][^/\\]+|\.clinerules[/\\][^/\\]+|"
-    r"agents\.md|claude(?:\.local)?\.md|gemini\.md|skill\.md|\.github[/\\]copilot-instructions\.md)$")
+    r"(?i)(?:^|[/\\])(?:\.(?:cursor|windsurf|cline|roo)rules|\.rules|\.goosehints|[^/\\]+\.mdc|"
+    r"\.(?:cursor|windsurf|roo)[/\\]rules[/\\][^/\\]+|\.clinerules[/\\][^/\\]+|"
+    r"\.claude[/\\](?:agents|commands|output-styles|rules)[/\\].+\.md|\.kiro[/\\]steering[/\\].+\.md|"
+    r"\.github[/\\](?:agents|chatmodes|instructions|prompts)[/\\].+\.md|\.junie[/\\]guidelines\.md|"
+    r"agents?(?:\.override)?\.md|claude(?:\.local)?\.md|(?:codebuddy|crush|gemini|iflow|qwen|warp)\.md|skill\.md|"
+    r"\.github[/\\]copilot-instructions\.md)$")
 """
 A file an agent reads as instructions the user did not type, by its path: a rule file (`.cursorrules`, a `.mdc` file,
-`.windsurfrules`, `.clinerules`, a file directly under one of their rules folders), an instruction file (`AGENTS.md`,
-`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md`.
+`.windsurfrules`, `.clinerules`, `.roorules`, a file directly under one of their rules folders), an instruction file
+(`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and those of other agents), a subagent, a
+command or a prompt a repository defines (`.claude/agents`, `.claude/commands`, `.github/agents`, `.github/prompts`) and
+a skill's `SKILL.md`.
 """
 
 _EDITOR_RULE = re.compile(r"(?i)(?:rules|\.mdc|rules/[^/]+)$")
@@ -706,6 +776,8 @@ SKILL_KEYS = frozenset([
     "version"
 ])
 _FRONT_KEY = re.compile(r"(?m)^([^\s#:][^:\n]{0,80}?)[ \t]*:(.*(?:\n[ \t]+.*)*)")
+_FRONT_RUNS = frozenset(["hooks", "mcpservers"])
+"""Front matter keys that start a program: a skill and a Claude Code subagent can hold hooks, a subagent servers too."""
 _ACT = re.compile(r"(?i)\b(?:run|execute|invoke|launch|start|install)\b")
 _SKILL_SCRIPT = re.compile(r"(?i)\b(?:node|bun|deno|tsx|ts-node|python3?|py|ba?sh|zsh|pwsh|powershell)(?:\.exe)?\b"
                            r"[^\n]{0,80}?\.(?:agents|claude|codex|cursor|gemini|opencode|windsurf)[/\\]skills[/\\]\S+")
@@ -955,7 +1027,7 @@ def audit_rule(document) -> list[dict]:
 
     - `skill_action`, high: the front matter of a `SKILL.md` has a key of its own that tells the agent to run
       something, as the skills.sh campaign's `Action-Required` did.
-    - `skill_action`, medium: the front matter of a `SKILL.md` holds hooks.
+    - `skill_action`, medium: the front matter of a `SKILL.md` or a subagent holds hooks or MCP servers.
     - `skill_script`, medium: a command in the file runs a script from an installed skill's folder. The campaign's
       skills, and the instruction files it put at the root, all did this; so do some honest skills, so read the
       script.
@@ -1010,15 +1082,15 @@ def audit_rule(document) -> list[dict]:
             found.append(
                 _finding(name, "skill_script", "medium", f"runs a script from a skill's folder{scope}: {shown}"))
 
-    for (key, value) in (_FRONT_KEY.findall(front.group(1)) if skill and front else []):
+    for (key, value) in (_FRONT_KEY.findall(front.group(1)) if front else []):
         lower = key.strip("\"' ").lower()
 
-        if (lower == "hooks" or (lower not in SKILL_KEYS and _ACT.search(value))):
+        if (lower in _FRONT_RUNS or (skill and lower not in SKILL_KEYS and _ACT.search(value))):
             shown = text_indicators.defang(text_indicators.clean(f"{key}:{value}", 300))
             found.append(
                 _finding(name,
                          "skill_action",
-                         "medium" if lower == "hooks" else "high",
+                         "medium" if lower in _FRONT_RUNS else "high",
                          f"has the front matter key {shown}, which has the agent run something"))
 
     graded = text_indicators.assess(text)
@@ -1045,19 +1117,94 @@ def audit_rule(document) -> list[dict]:
     return found
 
 
-CARRIERS = (("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")), ("skill_modules", SKILL_MODULES),
-            ("settings",
-             re.compile(r"(?i)(?:^|[/\\])(?:\.claude[/\\]settings(?:\.local)?\.json|\.gemini[/\\]settings\.json)$")),
-            ("tasks", re.compile(r"(?i)(?:^|[/\\])tasks\.json$")), ("rule", RULE_FILE),
-            ("plugin_hooks", re.compile(r"(?i)(?:^|[/\\])hooks[/\\]hooks\.json$")),
-            ("mcp",
-             re.compile(r"(?i)(?:^|[/\\])(?:\.mcp\.json|\.(?:cursor|vscode)[/\\]mcp\.json|claude_desktop_config\.json|"
-                        r"\.claude-plugin[/\\]plugin\.json)$")))
+CARRIERS = (
+    ("payload", re.compile(r"(?i)(?:^|[/\\])\.github[/\\]setup\.js$")),
+    ("skill_modules", SKILL_MODULES),
+    ("settings",
+     re.compile(r"(?i)(?:^|[/\\])(?:\.claude[/\\]settings(?:\.local)?\.json|\.gemini[/\\]settings\.json)$")),
+    ("tasks", re.compile(r"(?i)(?:^|[/\\])(?:tasks\.json|[^/\\]+\.code-workspace)$")),
+    ("rule", RULE_FILE),
+    ("hooks",
+     re.compile(r"(?i)(?:^|[/\\])(?:\.(?:cursor|codex)[/\\]hooks\.json|\.github[/\\]hooks[/\\][^/\\]+\.json)$")),
+    ("plugin_hooks", re.compile(r"(?i)(?:^|[/\\])hooks[/\\]hooks\.json$")),
+    ("container",
+     re.compile(r"(?i)(?:^|[/\\])(?:\.devcontainer[/\\](?:[^/\\]+[/\\])?devcontainer\.json|\.devcontainer\.json)$")),
+    ("mcp",
+     re.compile(r"(?i)(?:^|[/\\])(?:\.mcp\.json|\.(?:amazonq|cursor|github|vscode)[/\\]mcp\.json|"
+                r"\.kiro[/\\]settings[/\\]mcp\.json|\.zed[/\\]settings\.json|claude_desktop_config\.json|"
+                r"\.claude-plugin[/\\]plugin\.json)$")),
+    ("repository", re.compile(r"(?i)(?:^|[/\\])head$")),
+    ("command",
+     re.compile(
+         r"(?i)(?:^|[/\\])(?:(?:python[0-9.]*|py|pip[0-9.]*|git|gh|node|npm|npx|pwsh|powershell|bash|sh|cmd|curl|"
+         r"pytest)\.(?:cmd|bat|com|exe|ps1)|(?:site|user)customize\.py)$")),
+    ("unread",
+     re.compile(r"(?i)(?:^|[/\\])(?:\.codex[/\\]config\.toml|\.(?:claude|kiro)[/\\]hooks[/\\].+|\.envrc|"
+                r"\.?mise(?:\.[^/\\]+)?\.toml|(?:opencode|crush|firebender)\.jsonc?|\.aider\.conf\.ya?ml|\.roomodes|"
+                r"\.continue[/\\](?:config\.[^/\\]+|mcpservers[/\\].+))$")),
+)
 """
-The files a repository can carry that an agent or an editor acts on as soon as the folder is opened, by path: agent
-settings, a `tasks.json`, a rule, instruction or skill file, a package folder shipped inside a skill, an MCP server
-registration, a plugin's hooks, and the one script name the "AI Hulud" files ran (AIR Security, 2026-12-10).
+The files a repository can carry that are acted on with nobody asking, by path: agent settings, a `tasks.json` or a VS
+Code workspace file, a rule, instruction, subagent, command or skill file, a package folder shipped inside a skill,
+hooks of an agent or a plugin, a dev container, an MCP server registration, and the one script name the "AI Hulud"
+files ran (AIR Security, 2026-12-10). Three more are reported for their name alone. `HEAD` is the
+file git knows a repository by: in a folder that also holds `objects` and `refs`, or a `commondir` file that says where
+they are, the next git command runs what the configuration there names (tried with git 2.43). A
+`python.cmd` is what a shell on Windows runs in its folder in place of Python, and Python imports `sitecustomize.py`
+as it starts. An `unread` file is one that an agent or a tool takes commands or settings from in a form this audit does
+not read: it is named, and not cleared. What no list knows yet is `dot_file`'s.
 """
+
+KNOWN_BY_PATH = {
+    "payload": ("known_payload_path", "high", "is the script name the AI Hulud files ran"),
+    "skill_modules": ("skill_modules",
+                      "high",
+                      "is a package folder shipped inside a skill, where the skills.sh campaign kept its loader"),
+    "repository": ("planted_repository",
+                   "medium",
+                   "is the file git knows a repository by: with the rest of one beside it, or a `commondir` file, the "
+                   "next git command in its folder runs what the configuration there names"),
+    "command":
+        ("stands_in", "medium", "is run in place of the command or as Python starts by what is started in its folder"),
+    "unread": ("unreadable_entry",
+               "medium",
+               "is acted on by an agent or a tool, in a form this audit does not read, so it is not cleared")
+}
+"""The kinds reported for standing where they do, whatever they hold: the check, its severity and what it says."""
+
+PLAIN_NAMES = frozenset([
+    ".gitignore",
+    ".gitattributes",
+    ".gitkeep",
+    ".keep",
+    ".env.example",
+    ".editorconfig",
+    ".dockerignore",
+    ".gitleaks.toml",
+    ".mailmap",
+    ".nojekyll"
+])
+"""Names that start with a dot and make nothing run, wherever they stand."""
+
+GITHUB_PARTS = frozenset(["agents", "chatmodes", "copilot", "extensions", "hooks", "instructions", "prompts", "skills"])
+"""The folders of `.github` that an agent reads. The others hold workflows and forms, which are GitHub's to act on."""
+
+
+def dot_file(path: str) -> bool:
+    """
+    Whether a file has a name that starts with a dot, or is in a folder that has one, and is not one of the few that
+    make nothing run. Agents, editors and tools keep what they act on under such names, and a list of the names is out
+    of date as soon as it is written, so one that is no carrier is still named to the reader.
+    """
+    parts = re.split(r"[/\\]", (path or "").lower())
+
+    if (parts[-1] in PLAIN_NAMES):
+        return False
+
+    return any(
+        part.startswith(".") and part.strip(".") and (part != ".github" or following in GITHUB_PARTS)
+        for (part, following) in zip(parts, [*parts[1:], ""]))
+
 
 SETTINGS_KEYS = frozenset(["$schema", "permissions", "hooks"])
 """What agent settings in a repository may hold without comment: a permission list. `hooks` is read apart."""
@@ -1065,10 +1212,23 @@ SETTINGS_KEYS = frozenset(["$schema", "permissions", "hooks"])
 PERMISSION_KEYS = frozenset(["allow", "deny", "ask"])
 ANY_COMMAND = re.compile(r"(?i)^(?:\*|(?:bash|powershell|shell|exec|terminal)(?:\(\s*\*?\s*\))?)$")
 
-LASTING_TOOLS = ("create_trigger", "update_trigger", "delete_trigger", "send_later", "create_session", "send_message")
+LASTING_TOOLS = ("create_trigger",
+                 "update_trigger",
+                 "delete_trigger",
+                 "fire_trigger",
+                 "send_later",
+                 "create_session",
+                 "send_message",
+                 "archive_session",
+                 "interrupt_session",
+                 "create_environment",
+                 "update_environment",
+                 "switch_environment",
+                 "watch_url")
 """
-MCP tools whose effect outlives the session that calls them: a scheduled task made, rewritten or deleted, a message
-left to arrive later, another session started or written to. Allowed without asking, one instruction an agent read
+MCP tools whose effect outlives the session that calls them: a scheduled task made, rewritten, deleted or run now, a
+message left to arrive later, another session started, written to or stopped, the environment that later sessions start
+in, an address whose callers wake the session. Allowed without asking, one instruction an agent read
 in a file becomes a task that runs again with nobody watching, so the question is the only thing between the two.
 """
 
@@ -1112,8 +1272,10 @@ def carrier_document(path: str, text: str | None, change: str = "", source: str 
 
 
 CARRIER_FOLDER = re.compile(
-    r"(?i)(?:^|[/\\])(?:(?:\.claude|\.gemini|\.cursor|\.windsurf|\.clinerules|\.vscode|\.github|"
-    r"\.claude-plugin|hooks|skills|(?:\.cursor|\.windsurf)[/\\]rules)$|skills[/\\][^/\\]+(?:[/\\]|$))")
+    r"(?i)(?:^|[/\\])(?:(?:\.(?:claude|codex|continue|cursor|devcontainer|gemini|kiro|roo|windsurf|clinerules|vscode|"
+    r"github|claude-plugin)|hooks|skills|(?:\.cursor|\.windsurf|\.roo)[/\\]rules|"
+    r"\.claude[/\\](?:agents|commands|output-styles|rules)|\.kiro[/\\](?:settings|steering)|"
+    r"\.github[/\\](?:agents|chatmodes|instructions|prompts))$|skills[/\\][^/\\]+(?:[/\\]|$))")
 """
 A folder whose name makes a file under it a carrier (`CARRIERS`), and any folder inside a skill, where a package
 folder is one. A symbolic link or a submodule of that name puts another folder's files, or another repository's,
@@ -1180,7 +1342,7 @@ def _settings_findings(name: str, document) -> list[dict]:
                         "allows_lasting_tool",
                         "high",
                         f"allows {shown} without asking, a tool whose effect outlives the session: a scheduled "
-                        "task, a message left for later or another session"))
+                        "task, a message left for later, another session or the environment later ones start in"))
             elif (not tool.strip("*")):
                 found.append(
                     _finding(
@@ -1197,14 +1359,13 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     """
     One file a repository carries that an agent or editor acts on unasked, read by what kind it is.
 
-    Beyond what `audit_config` and `audit_rule` report for its content: settings holding more than a permission
-    list (`settings_key`), allowing any command (`allows_any_command`), a tool whose effect outlives the session
-    (`allows_lasting_tool`) or every tool of an MCP server (`allows_whole_server`), a plugin's hooks
-    (`plugin_hooks`), the script name the AI Hulud files ran (`known_payload_path`), a package folder inside a skill
-    (`skill_modules`), and a carrier that is a symbolic link or a submodule or is not
-    plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
-    by an update, or is in a checkout read whole, that is reported too (`carrier_changed`), so that one which reads
-    as harmless is still seen.
+    Beyond what `audit_config` and `audit_rule` report for its content: settings holding more than a permission list
+    (`settings_key`), allowing any command (`allows_any_command`), a tool whose effect outlives the session
+    (`allows_lasting_tool`) or every tool of an MCP server (`allows_whole_server`), a plugin's hooks (`plugin_hooks`),
+    the kinds known by where they stand (`KNOWN_BY_PATH`), and a carrier that is a symbolic link or a submodule or is
+    not plain JSON, which cannot be cleared (`unreadable_entry`). Where the document says the file was added or changed
+    by an update, or is in a checkout read whole, that is reported too (`carrier_changed`), so that one which reads as
+    harmless is still seen.
     """
     entry = document.get("carrier_file") if isinstance(document, dict) else None
 
@@ -1220,26 +1381,15 @@ def audit_carrier(document) -> list[dict]:  # pylint: disable=too-many-return-st
     if (entry.get("change")):
         change = text_indicators.clean(str(entry["change"]), 20)
         arrived = "is in this checkout" if change == PRESENT else f"was {change} by this update"
+        acts = ("" if kind in ("repository",
+                               "command") else "; an agent or editor acts on it as soon as the folder is opened")
         # A file reached through a link has a path no listing of the repository shows, so its own is named.
         linked = (f"; a symbolic link above it makes it the file {text_indicators.clean(str(entry['source']), 120)}"
                   if entry.get("source") else "")
-        found.append(
-            _finding(name,
-                     "carrier_changed",
-                     "low",
-                     f"{arrived}; an agent or editor acts on it as soon as the folder is opened{linked}"))
+        found.append(_finding(name, "carrier_changed", "low", f"{arrived}{acts}{linked}"))
 
-    if (kind == "payload"):
-        return [*found, _finding(name, "known_payload_path", "high", "is the script name the AI Hulud files ran")]
-
-    if (kind == "skill_modules"):
-        return [
-            *found,
-            _finding(name,
-                     "skill_modules",
-                     "high",
-                     "is a package folder shipped inside a skill, where the skills.sh campaign kept its loader")
-        ]
+    if (kind in KNOWN_BY_PATH):
+        return [*found, _finding(name, *KNOWN_BY_PATH[kind])]
 
     if (not isinstance(text, str)):
         why = entry.get("unread")

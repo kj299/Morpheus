@@ -42,7 +42,7 @@ binding rows as described in the guide, through the Kafka connector or the forwa
 | `lookups/rule_thresholds.csv` | Search heads | Every threshold the detections compare against, one row each, for a deployment to re-derive with `validate/derive_thresholds.py` |
 | `transport/kafka-connect-splunk.json` | The Kafka Connect worker | A Splunk Connect for Kafka sink over one topic per produced sourcetype, each mapped to its sourcetype and index, posted to the HTTP Event Collector's raw endpoint so the stanzas above set `_time`. Rendered from `morpheus.utils.siem_sourcetypes` by `transport/make_transport.py`; `transport/README.md` explains each setting |
 | `transport/inputs.conf` | Indexers (the token) or the universal forwarder on the runners' host (the monitors) | The HEC token stanza the connector posts to, allowing exactly the seven indexes, and one monitor per sourcetype over the files the segment runners write |
-| `lookups/scanner_allowlist.csv` | Search heads | The estate's own scanners, which R-B-L3-001 excludes: `src_ip,allowed,owner,note`. Ships header-only; until it is populated the rule fires on every scanner, authorized ones included |
+| `lookups/scanner_allowlist.csv` | Search heads | The estate's own scanners, which R-B-L3-001 excludes: `src_ip,allowed,owner,note`. Ships header-only; until it is populated the rule fires on every scanner whose scan is new, authorized ones included |
 
 ## Installation
 
@@ -154,8 +154,11 @@ side alone breaks the joins silently.
    position and sets no lawful basis; it is the half of a retention decision that was missing, since a
    period is not a decision until somebody can say what it applies to. `behavior_events` carries all five
    personal categories for 395 days, and most of what it carries is behavioural profile the pipeline derived
-   rather than anything a collector sent. `behavior_bindings` carries addresses and locations for 400 days
-   and is, by design, the thing that re-identifies the rest. Minimization is upstream of all of it --
+   rather than anything a collector sent. `behavior_risk` carries all five as well, for as long: each detection
+   writes every field it tables there, so the name, the address, the city and the department a sign-in rule showed
+   outlive a shorter `behavior_events`. `behavior_bindings` carries addresses, locations and the name an 802.1X
+   supplicant signed in with, for 400 days, and is by design the thing that re-identifies the rest. Minimization
+   is upstream of all of it --
    `morpheus.stages.lineage.minimization_stage.MinimizationStage` before the sink -- and is not a substitute:
    what reaches an index is a pipeline decision, how long it stays is this file's.
 9. **Provisional bindings, if enabled.** `TC2BindingStage(emit_open_bindings=True)` emits a record on
@@ -217,7 +220,7 @@ side alone breaks the joins silently.
   identity a principal presents is the estate's own export, `lookups/principal_directory.csv`, and ships
   header-only. `Identity walk - sign-in to switch port` walks a sign-in to a port through the three and shows the
   port the pipeline resolved beside the one the walk found; the two disagreeing is a lookup refresh behind.
-- **No segment runner writes `binding:bucketed`, `binding:l2:open` or `morpheus:edge` yet.** A deployment renders the
+- **No segment runner writes `binding:bucketed` or `binding:l2:open` yet.** A deployment renders the
   bucketed rows from its own bindings with the calls above, as `validate/make_sample_events.py` does for the sample
   events; until it does, `binding_l2_l3`, `binding_l2`, `binding_l5_l2` and `binding_l1_history` stay empty.
 - `binding_l1_history` is the one lookup that is *expected* to be empty in a healthy estate, and stays
@@ -227,9 +230,10 @@ side alone breaks the joins silently.
 - `behavior_summary` starts filling on the 5-minute cadence, lagged by the 15-minute lateness
   horizon. R-P-L3-005 reads from it; the five chained rules read the scored events directly. Detections
   trail real time by design; the guide's Part 5 explains why that trade is correct.
-- `behavior_risk` fills as the detections fire: one record per row a detection returns, carrying the rule, its
-  risk score, the layer, the accused entity, the lineage it was accused on and the `thresholds_hash` of the
-  numbers it fired at. Overlapping windows write a row
+- `behavior_risk` fills as the detections fire: one record per row a detection returns, carrying every field the
+  detection tables -- the rule, its risk score, the layer, the accused entity, the lineage it was accused on and
+  whatever else that rule shows, which for most of them includes names, addresses or behaviour -- and the
+  `thresholds_hash` of the numbers it fired at. Overlapping windows write a row
   more than once; suppression throttles the notable, not the record, and Chain assembly counts each record once.
   `index=behavior_risk | stats count BY rule_id` is the quickest way to see which rules are firing at all.
 - `behavior_health` fills one record per sealed window, collector, class and tenant. `Collector health` returns

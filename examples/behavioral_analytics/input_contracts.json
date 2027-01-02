@@ -5,8 +5,8 @@
       "name": "event_time",
       "type": "integer",
       "unit": "ns since the Unix epoch",
-      "source": "When the device or `service` observed it",
-      "notes": "Not when the collector ran and not when the record was indexed. `A` device that cannot report its own observation time sends the poll time and says so in `schema_version`."
+      "source": "When the device or service observed it",
+      "notes": "Not when the collector ran and not when the record was indexed. For a device that cannot report its own observation time, send the time of the poll; no field says that it is one."
     },
     {
       "name": "observed_time",
@@ -62,7 +62,7 @@
       "type": "string",
       "unit": "",
       "source": "Whether every record is sent",
-      "notes": "`full`, or the sampling the exporter applies, for example 1:100. `A` count from a sampled feed is not comparable with one from a `full` feed."
+      "notes": "`full`, or the sampling the exporter applies, for example 1:100. A count from a sampled feed is not comparable with one from a `full` feed."
     },
     {
       "name": "tenant_id",
@@ -93,7 +93,7 @@
           "type": "string",
           "unit": "",
           "required": true,
-          "source": "CMDB or `service` catalogue",
+          "source": "CMDB or service catalogue",
           "notes": "The address the application listens on."
         },
         {
@@ -101,7 +101,7 @@
           "type": "integer",
           "unit": "",
           "required": true,
-          "source": "CMDB or `service` catalogue",
+          "source": "CMDB or service catalogue",
           "notes": ""
         },
         {
@@ -109,7 +109,7 @@
           "type": "string",
           "unit": "",
           "required": true,
-          "source": "CMDB or `service` catalogue",
+          "source": "CMDB or service catalogue",
           "notes": "The application's name, which `ctx_application_name` carries."
         },
         {
@@ -166,7 +166,7 @@
           "unit": "ns since the Unix epoch",
           "required": true,
           "source": "When the inventory recorded the change",
-          "notes": "Known time. `A` correction recorded later does not rewrite what was known before it."
+          "notes": "Known time. A correction recorded later does not rewrite what was known before it."
         },
         {
           "name": "change",
@@ -215,7 +215,7 @@
           "unit": "",
           "required": true,
           "source": "CMDB",
-          "notes": "`A` principal, in the form identity records use."
+          "notes": "A principal, in the form identity records use."
         },
         {
           "name": "owning_team",
@@ -384,7 +384,7 @@
           "unit": "",
           "required": true,
           "source": "`memberOf`, one group per record",
-          "notes": "`A` membership is a fact of its own with its own valid interval."
+          "notes": "A membership is a fact of its own with its own valid interval."
         },
         {
           "name": "valid_from",
@@ -658,7 +658,7 @@
           "unit": "dBm",
           "required": true,
           "source": "ENTITY-SENSOR-MIB or the vendor DOM table",
-          "notes": "`A` one to three `dB` step with transmit steady is the tap R-D-L1-002 reads."
+          "notes": "A one to three dB step with transmit steady is the tap R-D-L1-002 reads."
         },
         {
           "name": "transceiver_serial",
@@ -698,7 +698,7 @@
           "unit": "count",
           "required": true,
           "source": "`dot3StatsFCSErrors` (`1.3.6.1.2.1.10.7.2.1.3`)",
-          "notes": "`A` 32-bit total; the stage handles the wrap."
+          "notes": "A 32-bit total; the stage handles the wrap."
         },
         {
           "name": "symbol_errors",
@@ -706,7 +706,7 @@
           "unit": "count",
           "required": true,
           "source": "`dot3StatsSymbolErrors` (`1.3.6.1.2.1.10.7.2.1.18`)",
-          "notes": "`A` 32-bit total."
+          "notes": "A 32-bit total."
         },
         {
           "name": "input_discards",
@@ -771,14 +771,14 @@
           "unit": "centiseconds",
           "required": true,
           "source": "`sysUpTime` (`1.3.6.1.2.1.1.3`)",
-          "notes": "`A` fall is a restart."
+          "notes": "A fall is a restart."
         },
         {
           "name": "running_config_hash",
           "type": "string",
           "unit": "",
           "required": true,
-          "source": "`A` digest of the running configuration the collector fetches",
+          "source": "A digest of the running configuration the collector fetches",
           "notes": "Any stable digest; only a change matters. R-D-L1-008 reads a change outside the change window."
         },
         {
@@ -818,7 +818,7 @@
           "type": "float",
           "unit": "messages per second",
           "required": true,
-          "source": "The collector's count of the device's `syslog` over the poll interval",
+          "source": "The collector's count of the device's syslog over the poll interval",
           "notes": ""
         }
       ]
@@ -973,7 +973,7 @@
           "type": "string",
           "unit": "",
           "required": false,
-          "source": "`A` MAC-move or MAC-notification trap, where the switch sends one",
+          "source": "A MAC-move or MAC-notification trap, where the switch sends one",
           "notes": "`removed` on an explicit removal, null in a snapshot. With it, a binding's end is observed rather than inferred."
         }
       ]
@@ -1104,7 +1104,7 @@
       "title": "DHCP acknowledgement (TC-3)",
       "home": "network",
       "envelope": true,
-      "description": "One record per DHCP message a `server` logged. `TC2BindingStage` closes them into leases, which name the interface behind every address the flows, packets and handshakes come from.",
+      "description": "One record per DHCP message a server logged. `TC2BindingStage` closes them into leases, which name the interface behind every address the flows, packets and handshakes come from.",
       "columns": [
         {
           "name": "ip",
@@ -1136,7 +1136,7 @@
           "unit": "seconds",
           "required": true,
           "source": "Option 51, the lease time",
-          "notes": "The term the `server` granted, which ends the lease if no renewal follows."
+          "notes": "The term the server granted, which ends the lease if no renewal follows."
         },
         {
           "name": "switch_id",
@@ -1289,7 +1289,7 @@
           "type": "string",
           "unit": "",
           "required": false,
-          "source": "`A` domain controller's target computer (4624 `WorkstationName` or the Kerberos `service` host)",
+          "source": "A domain controller's target computer (4624 `WorkstationName` or the Kerberos service host)",
           "notes": "Present on an on-premises sign-in; R-C-005 reads it."
         },
         {
@@ -1379,7 +1379,7 @@
       "title": "Session (TC-5)",
       "home": "session",
       "envelope": true,
-      "description": "One record per session start or end, or one per session where the provider writes a single `summary` record. `TC5SessionStage` pairs them under any of six vocabularies.",
+      "description": "One record per session start or end, or one per session where the provider writes a single summary record. `TC5SessionStage` pairs them by the words `session_action` lists.",
       "columns": [
         {
           "name": "user_principal",
@@ -1418,7 +1418,7 @@
           "type": "integer",
           "unit": "ns since the Unix epoch",
           "required": false,
-          "source": "`A` `summary` record's own start",
+          "source": "A summary record's own start",
           "notes": "Only on a single-record session; null otherwise."
         },
         {
@@ -1426,7 +1426,7 @@
           "type": "integer",
           "unit": "ns since the Unix epoch",
           "required": false,
-          "source": "`A` `summary` record's own end",
+          "source": "A summary record's own end",
           "notes": "Only on a single-record session; null otherwise."
         }
       ]
@@ -1532,7 +1532,7 @@
           "unit": "",
           "required": true,
           "source": "ssl.log `validation_status`",
-          "notes": "`ok`, or the `failure`; self signed certificate is what R-D-L6-003 reads."
+          "notes": "`ok`, or the failure. R-D-L6-003 reads the self-signed ones: `self-signed` in the sample, and the spellings OpenSSL and Zeek write for it."
         },
         {
           "name": "certificate_not_before",
@@ -1677,7 +1677,7 @@
           "type": "string",
           "unit": "",
           "required": false,
-          "source": "`A` digest of System Monitor event 1 `CommandLine`",
+          "source": "A digest of System Monitor event 1 `CommandLine`",
           "notes": "The digest, not the line: a command line carries credentials often enough that it should not travel."
         }
       ]
@@ -1720,7 +1720,7 @@
       "title": "HTTP request (TC-7)",
       "home": "application",
       "envelope": true,
-      "description": "One record per `request` a proxy or sensor saw. Read by `TC7HttpStage`, which measures each client's distinct paths and error ratio against its own history and parses the user agent.",
+      "description": "One record per request a proxy or sensor saw. Read by `TC7HttpStage`, which measures each client's distinct paths and error ratio against its own history and parses the user agent.",
       "columns": [
         {
           "name": "src_ip",
@@ -1793,7 +1793,7 @@
       "title": "SaaS audit operation (TC-7)",
       "home": "saas",
       "envelope": true,
-      "description": "One record per operation a `SaaS` audit log recorded. Read by `TC7SaasStage`, which measures each principal's records per operation against its own history.",
+      "description": "One record per operation a SaaS audit log recorded. Read by `TC7SaasStage`, which measures each principal's records per operation against its own history.",
       "columns": [
         {
           "name": "user_principal",
@@ -1866,7 +1866,7 @@
       "title": "Service connection (TC-7)",
       "home": "application",
       "envelope": true,
-      "description": "One record per connection a load balancer or sensor saw to a `service`. Read by `TC7ServiceStage`, which keys a `service` on its name and port and measures its clients against its own busiest day.",
+      "description": "One record per connection a load balancer or sensor saw to a service. Read by `TC7ServiceStage`, which keys a service on its name and port and measures its clients against its own busiest day.",
       "columns": [
         {
           "name": "src_ip",
@@ -1881,7 +1881,7 @@
           "type": "string",
           "unit": "",
           "required": true,
-          "source": "The `service` address",
+          "source": "The service address",
           "notes": ""
         },
         {
@@ -1889,7 +1889,7 @@
           "type": "integer",
           "unit": "",
           "required": true,
-          "source": "The `service` port",
+          "source": "The service port",
           "notes": ""
         },
         {
@@ -1897,8 +1897,8 @@
           "type": "string",
           "unit": "",
           "required": true,
-          "source": "The TLS `server` name",
-          "notes": "Null where the client sent none; the `service` is then keyed on its address."
+          "source": "The TLS server name",
+          "notes": "Null where the client sent none; the service is then keyed on its address."
         },
         {
           "name": "bytes_total",

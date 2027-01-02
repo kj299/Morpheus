@@ -513,7 +513,7 @@ def run_pipeline(config: Config,
         sweep is the caller's to vary.
     impose_order : bool, default = True
         Place `TotalOrderStage` ahead of the stateful stages. The permutation check's negative control turns it
-        off, and every stage here is cumulative, so the difference is visible.
+        off, and the stateful stages are cumulative, so the difference is visible.
     scorer : `morpheus.stages.telemetry.tc5_score_stage.Scorer`, optional
         What answers for the scores. Defaults to the committed models behind `PinnedScorer`, which is what the
         golden file is built on. `examples/layer5_model/run_model.py` passes the models it has just trained on
