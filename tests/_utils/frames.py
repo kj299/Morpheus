@@ -20,6 +20,8 @@ Each stage test drove its stage the same way -- a payload into a `MessageMeta` o
 files carried their own copy of one of those, in four spellings of the null rule. These are the one copy.
 """
 
+import copy
+import itertools
 import math
 
 import pandas as pd
@@ -43,6 +45,45 @@ def drive(config: Config, stage, payload: dict) -> pd.DataFrame:
     stage.on_data(meta)
 
     return pandas_frame(meta)
+
+
+def every_cut(rows: int) -> list:
+    """Ways to deliver `rows` rows in consecutive batches, as lists of sizes: each row alone, uneven batches, and two
+    batches with the cut at each place there is."""
+    uneven = []
+
+    for size in itertools.cycle((1, 3, 2)):
+        if (sum(uneven) >= rows):
+            break
+
+        uneven.append(min(size, rows - sum(uneven)))
+
+    return [[1] * rows, uneven] + [[first, rows - first] for first in range(1, rows)]
+
+
+def drive_batches(config: Config, stage, payload: dict, sizes: list, forget: int = None) -> list:
+    """
+    `payload` through one `stage` in consecutive batches of `sizes` rows, and every row that came out as a dictionary
+    with its gaps as `None`.
+
+    With `forget`, the stage is put back to the state it had before the batch at that position: the defect a test of
+    batching exists to find, planted so that the test can show its rows would reveal it.
+    """
+    rows = []
+    start = 0
+    assert sum(sizes) == len(next(iter(payload.values())))
+
+    for (position, size) in enumerate(sizes):
+        before = {name: copy.deepcopy(getattr(stage, name)) for name in stage._checkpoint_attributes}
+        df = drive(config, stage, {name: values[start:start + size] for (name, values) in payload.items()})
+        rows.extend({name: cell(value) for (name, value) in row.items()} for row in df.to_dict("records"))
+        start += size
+
+        if (position == forget):
+            for (name, value) in before.items():
+                setattr(stage, name, value)
+
+    return rows
 
 
 def without_row(payload: dict, position: int) -> dict:

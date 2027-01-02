@@ -18,6 +18,8 @@ import pandas as pd
 import pytest
 
 from _utils.frames import column_values
+from _utils.frames import drive_batches
+from _utils.frames import every_cut
 from morpheus.common import TypeId
 from morpheus.config import Config
 from morpheus.config import ExecutionMode
@@ -298,3 +300,61 @@ def test_a_time_years_ahead_of_the_stream_is_refused_and_moves_nothing(config: C
 def test_a_clock_bound_that_admits_nothing_is_refused(config: Config):
     with pytest.raises(ValueError, match="max_clock_skew_seconds"):
         TC1ChangeStage(config, max_clock_skew_seconds=0)
+
+
+# A composed pipeline polls a port hundreds of times for each change, so a stage that lost a poll there almost always
+# lost one that said what the next one says. Here each poll that is kept differs from the port's next in something a
+# later row reports, and the rows that must leave no state behind are named.
+PORT_A = "hq:sw1:Gi1/0/1"
+PORT_B = "hq:sw1:Gi1/0/2"
+POLLS = [
+    # (port, hour, serial, neighbor, whether the stage keeps anything of it)
+    (PORT_A, 0, "SN-A", "chassis-a", True),
+    (PORT_B, 0, "SN-P", "chassis-p", True),
+    (PORT_A, 1, "SN-B", "chassis-a", True),
+    (PORT_B, 1, None, "chassis-p", True),
+    (None, 2, "SN-Z", "chassis-z", False),
+    (PORT_A, 2, "SN-A", "chassis-a", True),
+    (PORT_B, 2, "SN-Q", None, True),
+    (PORT_A, 1.5, "SN-C", "chassis-c", False),
+    (PORT_A, 3, "SN-C", "chassis-a", True),
+    (PORT_B, 3, "SN-P", "chassis-q", True),
+    (PORT_A, 24 * 3650, "SN-Y", "chassis-y", False),
+    (PORT_A, 4, None, "chassis-b", True),
+    (PORT_B, 4, None, "chassis-p", True),
+    (PORT_A, 5, "SN-C", "chassis-a", True),
+    (PORT_B, 5, None, "chassis-r", True),
+    (PORT_A, 6, "SN-C", "chassis-c", True),
+    (PORT_B, 6, "SN-Q", None, True),
+]
+POLL_FRAME = {
+    "entity_key": [poll[0] for poll in POLLS],
+    # Not hours from zero: the clock takes a time before 2001 for an unset one, and would move to the far row.
+    "event_time": [(1_700_000_000 + int(poll[1] * 3600)) * NS_PER_SECOND for poll in POLLS],
+    "transceiver_serial": [poll[2] for poll in POLLS],
+    "lldp_neighbor_chassis_id": [poll[3] for poll in POLLS],
+}
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_poll_reports_the_same_however_the_stream_is_batched(config: Config):
+    whole = drive_batches(config, TC1ChangeStage(config), POLL_FRAME, [len(POLLS)])
+
+    assert [row["transceiver_serial_changed"] for row in whole[:4]] == [None, None, True, True]
+    assert [row["clock_refused"] for row in whole].index(True) == 10
+
+    for sizes in every_cut(len(POLLS)):
+        assert drive_batches(config, TC1ChangeStage(config), POLL_FRAME, sizes) == whole, sizes
+
+
+@pytest.mark.gpu_and_cpu_mode
+def test_a_forgotten_poll_would_be_seen(config: Config):
+    alone = [1] * len(POLLS)
+    whole = drive_batches(config, TC1ChangeStage(config), POLL_FRAME, alone)
+    seen = [
+        drive_batches(config, TC1ChangeStage(config), POLL_FRAME, alone, forget=position) != whole
+        for position in range(len(POLLS))
+    ]
+
+    # Nothing follows a port's last poll to miss it: the last two rows.
+    assert seen == [poll[4] for poll in POLLS[:-2]] + [False, False]
