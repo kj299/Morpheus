@@ -22,7 +22,7 @@ export MORPHEUS_ROOT=${MORPHEUS_ROOT:-"$(git rev-parse --show-toplevel)"}
 popd &> /dev/null
 
 DOCKER_IMAGE_NAME=${DOCKER_IMAGE_NAME:?"Must set \$DOCKER_IMAGE_NAME to build. Use the dev/release scripts to set these automatically"}
-DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG:?"Must set \DOCKER_IMAGE_TAG to build. Use the dev/release scripts to set these automatically"}
+DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG:?"Must set \$DOCKER_IMAGE_TAG to build. Use the dev/release scripts to set these automatically"}
 DOCKER_TARGET=${DOCKER_TARGET:-"runtime"}
 
 # This fork keeps x86_64 environment files only (conda/environments/*_arch-x86_64.yaml), so that is the one
@@ -83,7 +83,7 @@ DOCKER_ARGS="${DOCKER_ARGS} ${DOCKER_EXTRA_ARGS}"
 # Export buildkit variable
 export DOCKER_BUILDKIT=1
 
-echo "Building morpheus:${DOCKER_TAG} with args..."
+echo "Building ${DOCKER_IMAGE_NAME}:${DOCKER_IMAGE_TAG} with args..."
 echo "   CMAKE_CUDA_ARCHITECTURES   : ${CMAKE_CUDA_ARCHITECTURES}"
 echo "   CUDA_MAJOR_VER             : ${CUDA_MAJOR_VER}"
 echo "   CUDA_MINOR_VER             : ${CUDA_MINOR_VER}"

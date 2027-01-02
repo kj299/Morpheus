@@ -97,7 +97,7 @@ CHAIN_MAGNITUDES_NS = MAGNITUDES_NS + tuple(seconds * SECOND_NS for seconds in (
 
 A chain allows a later step to precede an earlier one by its tolerance, and its steps come from different
 collectors, so the tolerance is a claim about how far apart two clocks may be. A ladder that stopped at a minute
-could not test it. Three hours is past every chain's window.
+could not test it. Three hours is past every chain's window but R-C-003's, which is four.
 """
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

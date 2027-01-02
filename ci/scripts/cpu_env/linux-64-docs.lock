@@ -9,7 +9,7 @@
 #   python ci/scripts/cpu_env/make_lock.py cpu-docs
 # then run what CI runs in the new environment before committing. tests/morpheus/determinism/test_cpu_lock.py fails
 # while this file's request hash is not the request's.
-# request-sha256: f677001d0d0bb8caa9730e744772c2c45421443c94cd623572f72d94bb204d93
+# request-sha256: c0f930b318442aeede8abcc302a2c380cdccd818fd8220454e7161b2ef20a91e
 # platform: linux-64
 @EXPLICIT
 https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_10.conda#sha256:8f10809bcc745bca927dabc57eac358045e22aa1382a07af40253d2c55b9dfd8
@@ -30,7 +30,7 @@ https://conda.anaconda.org/conda-forge/linux-64/libuuid-2.42.4-hcfc3c73_1.conda#
 https://conda.anaconda.org/conda-forge/linux-64/libxcrypt-4.5.2-hebe6cf0_0.conda#sha256:2f4cd67c89df1bb793a8c93a295426bffd105fe1381332dbf125b90a6ac2e107
 https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda#sha256:5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3
 https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda#sha256:8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1
-https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda#sha256:9c1533f1cf784f0e250919c0c9762d0b0e6bc727a79290ffb7cea1ceca1d038c
+https://conda.anaconda.org/conda-forge/linux-64/openssl-3.5.10-h781a0a9_0.conda#sha256:57e4df9df78560e0399ed0c43d13889f9f3196a7d34da00b804dd22477dbf735
 https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h45f7bd0_2.conda#sha256:ccbf9d768e84148486f7145aafb4c2ded28c8ce507530b48df17a52a9167a9fb
 https://conda.anaconda.org/conda-forge/linux-64/tk-8.6.13-noxft_h1df4ec4_4.conda#sha256:a1a241d172c1ccab067ba245206dd048bc3c2d1b84504b53c9468e99adfc16a1
 https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda#sha256:2b7ca858879f183ce2dcc65b300f48a0133d5430550f35b23d80d405a0788dbf

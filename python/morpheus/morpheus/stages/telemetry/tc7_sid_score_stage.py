@@ -14,11 +14,12 @@
 """
 R-B-L7-003's model, the shipped SID model, scored over a text column on the CPU.
 
-The rule is the upstream sensitive-information model over request and response bodies at an egress point. This stage
-scores whatever column holds that text with {py:class}`~morpheus.utils.sid_scorer.SidScorer` and writes one
-probability per label, the labels above the threshold, and the model's inventory version. No feed this fork composes
-carries a body yet, which is why the column is a parameter: the HTTP records layer 7 reads hold the request line and
-headers, not the content, and a deployment pointing this at its own body field is the step that makes the rule fire.
+The rule is the upstream sensitive-information model over the request bodies a content-inspecting proxy records at an
+egress point. This stage scores whatever column holds that text with {py:class}`~morpheus.utils.sid_scorer.SidScorer`
+and writes one probability per label, the labels above the threshold, and the model's inventory version. The
+application composition points it at `request_body`. Stock Zeek logs no body, so the input contract lists that column
+as optional, and `text_column` is a parameter for a deployment whose body field has another name. The body of a
+response is neither collected nor scored.
 
 **The labels column lists what was found, sorted and comma-separated.** Ten probability columns are what the model
 says; the labels column is what a search reads. A row the scorer found nothing on has an empty string there, and a

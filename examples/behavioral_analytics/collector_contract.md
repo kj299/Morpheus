@@ -22,7 +22,7 @@ is decided on, so a collector that omits one produces records that cannot be tra
 
 | Column | Type | Unit | Source | Notes |
 |---|---|---|---|---|
-| `event_time` | integer | `ns since the Unix epoch` | When the device or `service` observed it | Not when the collector ran and not when the record was indexed. `A` device that cannot report its own observation time sends the poll time and says so in `schema_version`. |
+| `event_time` | integer | `ns since the Unix epoch` | When the device or service observed it | Not when the collector ran and not when the record was indexed. For a device that cannot report its own observation time, send the time of the poll; no field says that it is one. |
 | `observed_time` | integer | `ns since the Unix epoch` | When the collector received or read the record | The gap from `event_time` is the collection lag the health searches measure. |
 | `collector_id` | string | -- | The collector's own stable identity | Must survive a restart; a collector that renames itself renames every record it has produced. |
 | `collector_seq` | integer | `count` | Strictly increasing per `collector_id` | Ties are an envelope violation and `TotalOrderStage` refuses them; a gap is a record that was never delivered, which `CollectorSequenceStage` counts. |
@@ -30,7 +30,7 @@ is decided on, so a collector that omits one produces records that cannot be tra
 | `origin_hash` | string | -- | What identifies the record at its source, as the source gives it | The source's own identifier, readable: a record's own ID where the source names its records (a sign-in's GUID), otherwise what the source observed it as -- a flow's two ends and start, a port's poll (`device/port@time`), a MAC table entry (`switch/port/mac@time`), a session's accounting record (`session:action`). Never a digest the collector invents: the lineage stamp hashes it with the three fields above into `event_uid`, and an analyst tracing a record back reads it. test_input_contracts.py refuses a bare hex digest. |
 | `clock_source` | string | -- | How the device's clock is disciplined | One of `ptp`, `ntp_disciplined`, `ntp_undisciplined`, `unsynchronized`; any other value is a defect. An unsynchronized clock is quarantined. |
 | `clock_offset_ms` | float | `ms` | The device's last measured offset from its reference | Integers are accepted. Beyond a second either way the record is quarantined. |
-| `sampling_policy` | string | -- | Whether every record is sent | `full`, or the sampling the exporter applies, for example 1:100. `A` count from a sampled feed is not comparable with one from a `full` feed. |
+| `sampling_policy` | string | -- | Whether every record is sent | `full`, or the sampling the exporter applies, for example 1:100. A count from a sampled feed is not comparable with one from a `full` feed. |
 | `tenant_id` | string | -- | The collector's own configuration | The logical scope every health and platform search groups by. |
 
 ## Application inventory (TC-0)
@@ -42,16 +42,16 @@ One record per change to what an application is: its address and port, who owns 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
 | `source_seq` | integer | `count` | yes | The inventory's own change sequence | Orders two changes recorded at one instant. |
-| `server_address` | string | -- | yes | CMDB or `service` catalogue | The address the application listens on. |
-| `server_port` | integer | -- | yes | CMDB or `service` catalogue | -- |
-| `name` | string | -- | yes | CMDB or `service` catalogue | The application's name, which `ctx_application_name` carries. |
+| `server_address` | string | -- | yes | CMDB or service catalogue | The address the application listens on. |
+| `server_port` | integer | -- | yes | CMDB or service catalogue | -- |
+| `name` | string | -- | yes | CMDB or service catalogue | The application's name, which `ctx_application_name` carries. |
 | `owning_team` | string | -- | yes | CMDB | -- |
 | `service_account` | string | -- | yes | CMDB or directory | The account the application runs as. |
 | `criticality` | string | -- | yes | CMDB | low, medium, high or critical. |
 | `data_classification` | string | -- | yes | CMDB or data catalogue | -- |
 | `valid_from` | integer | `ns since the Unix epoch` | yes | When the fact became true | Valid time, which may be before it was recorded. |
 | `valid_to` | integer | `ns since the Unix epoch` | yes | When the fact stopped being true | Null while it still holds. |
-| `recorded_at` | integer | `ns since the Unix epoch` | yes | When the inventory recorded the change | Known time. `A` correction recorded later does not rewrite what was known before it. |
+| `recorded_at` | integer | `ns since the Unix epoch` | yes | When the inventory recorded the change | Known time. A correction recorded later does not rewrite what was known before it. |
 | `change` | string | -- | yes | The inventory's change type | `assert` or `retract`. |
 | `tenant_id` | string | -- | yes | The inventory's own configuration | -- |
 
@@ -65,7 +65,7 @@ One record per change to what a machine is. Read by `TC0AssetStage` into the bit
 |---|---|---|---|---|---|
 | `source_seq` | integer | `count` | yes | The inventory's own change sequence | -- |
 | `hostname` | string | -- | yes | CMDB or EDR inventory | Case-folded and stripped of the domain downstream, as `normalize_hostname` does. |
-| `owner` | string | -- | yes | CMDB | `A` principal, in the form identity records use. |
+| `owner` | string | -- | yes | CMDB | A principal, in the form identity records use. |
 | `owning_team` | string | -- | yes | CMDB | -- |
 | `criticality` | string | -- | yes | CMDB | -- |
 | `data_classification` | string | -- | yes | CMDB or data catalogue | -- |
@@ -94,7 +94,7 @@ One record per change to a principal: department, manager, employment status, ac
 | `employment_status` | string | -- | yes | HR system | `active`, `leave`, `contractor` or `terminated`. Null on a record that changes only another attribute. |
 | `account_type` | string | -- | yes | Directory or HR system | `human` or `service`; R-B-L5-005 excludes `service` accounts. |
 | `privilege_level` | string | -- | yes | PAM or directory group | -- |
-| `group_name` | string | -- | yes | `memberOf`, one group per record | `A` membership is a fact of its own with its own valid interval. |
+| `group_name` | string | -- | yes | `memberOf`, one group per record | A membership is a fact of its own with its own valid interval. |
 | `valid_from` | integer | `ns since the Unix epoch` | yes | When the fact became true | -- |
 | `valid_to` | integer | `ns since the Unix epoch` | yes | When the fact stopped being true | Null while it still holds. |
 | `recorded_at` | integer | `ns since the Unix epoch` | yes | When the directory recorded the change | Null only on a record whose known time is its valid time. |
@@ -144,13 +144,13 @@ One record per port per poll, with the raw counters as the device reports them. 
 | `oper_status` | string | -- | yes | `ifOperStatus` (`1.3.6.1.2.1.2.2.1.8`) | `up` or `down`. |
 | `link_speed_bps` | integer | `bits/s` | yes | `ifHighSpeed` (`1.3.6.1.2.1.31.1.1.1.15`) times 1,000,000 | Utilization is measured against it. |
 | `optical_tx_dbm` | float | `dBm` | yes | ENTITY-SENSOR-MIB or the vendor DOM table | Null on a copper port. |
-| `optical_rx_dbm` | float | `dBm` | yes | ENTITY-SENSOR-MIB or the vendor DOM table | `A` one to three `dB` step with transmit steady is the tap R-D-L1-002 reads. |
+| `optical_rx_dbm` | float | `dBm` | yes | ENTITY-SENSOR-MIB or the vendor DOM table | A one to three dB step with transmit steady is the tap R-D-L1-002 reads. |
 | `transceiver_serial` | string | -- | yes | `entPhysicalSerialNum` (`1.3.6.1.2.1.47.1.1.1.1.11`) | R-D-L1-001 reads a change. |
 | `transceiver_type` | string | -- | yes | `entPhysicalModelName` or the vendor DOM table | Selects the receive floor R-P-L1-004 forecasts against. |
 | `lldp_neighbor_chassis_id` | string | -- | yes | `lldpRemChassisId` (`1.0.8802.1.1.2.1.4.1.1.5`) | Null where no neighbour speaks LLDP. |
 | `lldp_neighbor_port_id` | string | -- | yes | `lldpRemPortId` (`1.0.8802.1.1.2.1.4.1.1.7`) | Null where no neighbour speaks LLDP. |
-| `crc_errors` | integer | `count` | yes | `dot3StatsFCSErrors` (`1.3.6.1.2.1.10.7.2.1.3`) | `A` 32-bit total; the stage handles the wrap. |
-| `symbol_errors` | integer | `count` | yes | `dot3StatsSymbolErrors` (`1.3.6.1.2.1.10.7.2.1.18`) | `A` 32-bit total. |
+| `crc_errors` | integer | `count` | yes | `dot3StatsFCSErrors` (`1.3.6.1.2.1.10.7.2.1.3`) | A 32-bit total; the stage handles the wrap. |
+| `symbol_errors` | integer | `count` | yes | `dot3StatsSymbolErrors` (`1.3.6.1.2.1.10.7.2.1.18`) | A 32-bit total. |
 | `input_discards` | integer | `count` | yes | `ifInDiscards` (`1.3.6.1.2.1.2.2.1.13`) | -- |
 | `output_discards` | integer | `count` | yes | `ifOutDiscards` (`1.3.6.1.2.1.2.2.1.19`) | -- |
 | `if_hc_in_octets` | integer | `octets` | yes | `ifHCInOctets` (`1.3.6.1.2.1.31.1.1.1.6`) | The 64-bit counter, not `ifInOctets`. |
@@ -166,13 +166,13 @@ One record per switch or router per poll: the device's own behaviour rather than
 |---|---|---|---|---|---|
 | `site_id` | string | -- | yes | The collector's inventory | -- |
 | `device_id` | string | -- | yes | `sysName` (`1.3.6.1.2.1.1.5`) | -- |
-| `sys_uptime` | integer | `centiseconds` | yes | `sysUpTime` (`1.3.6.1.2.1.1.3`) | `A` fall is a restart. |
-| `running_config_hash` | string | -- | yes | `A` digest of the running configuration the collector fetches | Any stable digest; only a change matters. R-D-L1-008 reads a change outside the change window. |
+| `sys_uptime` | integer | `centiseconds` | yes | `sysUpTime` (`1.3.6.1.2.1.1.3`) | A fall is a restart. |
+| `running_config_hash` | string | -- | yes | A digest of the running configuration the collector fetches | Any stable digest; only a change matters. R-D-L1-008 reads a change outside the change window. |
 | `cpu_util` | float | `fraction 0 to 1` | yes | HOST-RESOURCES-MIB `hrProcessorLoad` or the vendor CPU table, divided by 100 | -- |
 | `mem_util` | float | `fraction 0 to 1` | yes | HOST-RESOURCES-MIB `hrStorage` or the vendor memory table | -- |
 | `route_count` | integer | `count` | yes | `inetCidrRouteNumber` (`1.3.6.1.2.1.4.24.6`) | Its change between polls is `route_count_delta`. |
 | `bgp_peer_count` | integer | `count` | yes | BGP4-MIB `bgpPeerState` counted where established | Zero on a device that runs no BGP. |
-| `syslog_rate` | float | `messages per second` | yes | The collector's count of the device's `syslog` over the poll interval | -- |
+| `syslog_rate` | float | `messages per second` | yes | The collector's count of the device's syslog over the poll interval | -- |
 
 ## ARP observation (TC-2)
 
@@ -215,7 +215,7 @@ One record per (address, port) entry in one snapshot. Send the whole table each 
 | `switch_id` | string | -- | yes | `sysName` (`1.3.6.1.2.1.1.5`) | The same value layer 1 sends as `device_id`. |
 | `port_id` | string | -- | yes | `dot1dBasePortIfIndex` mapped to `ifName` | The interface name, not the bridge port number; a bridge port number joins to nothing layer 1 emits. |
 | `vlan_id` | integer | -- | yes | `dot1qVlanFdbId` | Send a number. |
-| `mac_action` | string | -- | no | `A` MAC-move or MAC-notification trap, where the switch sends one | `removed` on an explicit removal, null in a snapshot. With it, a binding's end is observed rather than inferred. |
+| `mac_action` | string | -- | no | A MAC-move or MAC-notification trap, where the switch sends one | `removed` on an explicit removal, null in a snapshot. With it, a binding's end is observed rather than inferred. |
 
 ## Flow record (TC-3)
 
@@ -244,14 +244,14 @@ One record per flow as an exporter reports it. Read by the TC-3 stages, which me
 
 `tc3_dhcp`, layer 3; sample in [`samples/network/tc3_dhcp.jsonlines`](./samples/network/tc3_dhcp.jsonlines). Carries the envelope.
 
-One record per DHCP message a `server` logged. `TC2BindingStage` closes them into leases, which name the interface behind every address the flows, packets and handshakes come from.
+One record per DHCP message a server logged. `TC2BindingStage` closes them into leases, which name the interface behind every address the flows, packets and handshakes come from.
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
 | `ip` | string | -- | yes | DHCPACK `yiaddr` | -- |
 | `mac` | string | -- | yes | DHCPACK `chaddr` | Lower case, colon separated. |
 | `dhcp_message` | string | -- | yes | The message type | `ack` or `release`. |
-| `lease_seconds` | integer | `seconds` | yes | Option 51, the lease time | The term the `server` granted, which ends the lease if no renewal follows. |
+| `lease_seconds` | integer | `seconds` | yes | Option 51, the lease time | The term the server granted, which ends the lease if no renewal follows. |
 | `switch_id` | string | -- | no | Option 82 remote-id, mapped to `sysName` | Where the relay inserts it; the layer 2 rung of R-C-005 resolves through it. |
 | `port_id` | string | -- | no | Option 82 circuit-id, mapped to `ifName` | -- |
 
@@ -286,7 +286,7 @@ One record per sign-in attempt at an identity provider or a domain controller. R
 | `source_ip` | string | -- | yes | `ipAddress` | -- |
 | `app` | string | -- | yes | `appDisplayName` | -- |
 | `auth_result` | string | -- | yes | `status.errorCode`, named | `success` or `failure`. |
-| `target_host` | string | -- | no | `A` domain controller's target computer (4624 `WorkstationName` or the Kerberos `service` host) | Present on an on-premises sign-in; R-C-005 reads it. |
+| `target_host` | string | -- | no | A domain controller's target computer (4624 `WorkstationName` or the Kerberos service host) | Present on an on-premises sign-in; R-C-005 reads it. |
 | `source_country` | string | -- | no | `location.countryOrRegion` | ISO 3166 alpha-2, lower case. |
 | `source_region` | string | -- | no | location.state | -- |
 | `source_city` | string | -- | no | location.city | -- |
@@ -302,7 +302,7 @@ One record per sign-in attempt at an identity provider or a domain controller. R
 
 `tc5_session`, layer 5; sample in [`samples/session/tc5_session.jsonlines`](./samples/session/tc5_session.jsonlines). Carries the envelope.
 
-One record per session start or end, or one per session where the provider writes a single `summary` record. `TC5SessionStage` pairs them under any of six vocabularies.
+One record per session start or end, or one per session where the provider writes a single summary record. `TC5SessionStage` pairs them by the words `session_action` lists.
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
@@ -310,8 +310,8 @@ One record per session start or end, or one per session where the provider write
 | `session_id` | string | -- | yes | The provider's session identifier (`TargetLogonId` on Windows) | What pairs the start with the end. |
 | `session_action` | string | -- | yes | The record's type | `start`, `session_start`, `logon`, `login` or `begin` opens a session; `end`, `session_end`, `logoff`, `logout`, `stop` or `terminate` closes one. A provider that sends one finished record per session sends any other value, `session` in the sample, with both times on the row; any other value without them is counted unclassified and never paired. |
 | `source_ip` | string | -- | no | The address the session was opened from | -- |
-| `session_start` | integer | `ns since the Unix epoch` | no | `A` `summary` record's own start | Only on a single-record session; null otherwise. |
-| `session_end` | integer | `ns since the Unix epoch` | no | `A` `summary` record's own end | Only on a single-record session; null otherwise. |
+| `session_start` | integer | `ns since the Unix epoch` | no | A summary record's own start | Only on a single-record session; null otherwise. |
+| `session_end` | integer | `ns since the Unix epoch` | no | A summary record's own end | Only on a single-record session; null otherwise. |
 
 ## TLS handshake (TC-6)
 
@@ -332,7 +332,7 @@ One record per handshake, with the server's certificate. Read by the TC-6 stages
 | `certificate_issuer` | string | -- | yes | x509.log certificate.issuer of the leaf | -- |
 | `certificate_fingerprint_sha256` | string | -- | yes | x509.log fingerprint of the leaf | -- |
 | `cipher_suite` | string | -- | yes | ssl.log cipher | The IANA name. |
-| `validation_result` | string | -- | yes | ssl.log `validation_status` | `ok`, or the `failure`; self signed certificate is what R-D-L6-003 reads. |
+| `validation_result` | string | -- | yes | ssl.log `validation_status` | `ok`, or the failure. R-D-L6-003 reads the self-signed ones: `self-signed` in the sample, and the spellings OpenSSL and Zeek write for it. |
 | `certificate_not_before` | integer | `ns since the Unix epoch` | yes | x509.log `certificate.not_valid_before` | -- |
 | `certificate_not_after` | integer | `ns since the Unix epoch` | yes | x509.log `certificate.not_valid_after` | -- |
 | `content_type_declared` | string | -- | yes | The Content-Type an inspecting proxy saw declared | Null without inspection. |
@@ -366,7 +366,7 @@ One record per process creation an EDR agent or the Windows System Monitor repor
 | `signature_status` | string | -- | yes | The image's signature check (System Monitor event 7 `SignatureStatus`, or the EDR agent's) | -- |
 | `process_guid` | string | -- | no | System Monitor event 1 `ProcessGuid` | -- |
 | `parent_process_guid` | string | -- | no | System Monitor event 1 `ParentProcessGuid` | -- |
-| `command_line_hash` | string | -- | no | `A` digest of System Monitor event 1 `CommandLine` | The digest, not the line: a command line carries credentials often enough that it should not travel. |
+| `command_line_hash` | string | -- | no | A digest of System Monitor event 1 `CommandLine` | The digest, not the line: a command line carries credentials often enough that it should not travel. |
 
 ## Host inventory report (TC-7)
 
@@ -384,7 +384,7 @@ One record per interface an EDR agent reports for its machine, renewed on a sche
 
 `tc7_http`, layer 7; sample in [`samples/application/tc7_http.jsonlines`](./samples/application/tc7_http.jsonlines). Carries the envelope.
 
-One record per `request` a proxy or sensor saw. Read by `TC7HttpStage`, which measures each client's distinct paths and error ratio against its own history and parses the user agent.
+One record per request a proxy or sensor saw. Read by `TC7HttpStage`, which measures each client's distinct paths and error ratio against its own history and parses the user agent.
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
@@ -401,7 +401,7 @@ One record per `request` a proxy or sensor saw. Read by `TC7HttpStage`, which me
 
 `tc7_saas`, layer 7; sample in [`samples/saas/tc7_saas.jsonlines`](./samples/saas/tc7_saas.jsonlines). Carries the envelope.
 
-One record per operation a `SaaS` audit log recorded. Read by `TC7SaasStage`, which measures each principal's records per operation against its own history.
+One record per operation a SaaS audit log recorded. Read by `TC7SaasStage`, which measures each principal's records per operation against its own history.
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
@@ -418,14 +418,14 @@ One record per operation a `SaaS` audit log recorded. Read by `TC7SaasStage`, wh
 
 `tc7_service`, layer 7; sample in [`samples/application/tc7_service.jsonlines`](./samples/application/tc7_service.jsonlines). Carries the envelope.
 
-One record per connection a load balancer or sensor saw to a `service`. Read by `TC7ServiceStage`, which keys a `service` on its name and port and measures its clients against its own busiest day.
+One record per connection a load balancer or sensor saw to a service. Read by `TC7ServiceStage`, which keys a service on its name and port and measures its clients against its own busiest day.
 
 | Column | Type | Unit | Required | Source | Notes |
 |---|---|---|---|---|---|
 | `src_ip` | string | -- | yes | The client address | -- |
-| `dst_ip` | string | -- | yes | The `service` address | -- |
-| `dst_port` | integer | -- | yes | The `service` port | -- |
-| `sni` | string | -- | yes | The TLS `server` name | Null where the client sent none; the `service` is then keyed on its address. |
+| `dst_ip` | string | -- | yes | The service address | -- |
+| `dst_port` | integer | -- | yes | The service port | -- |
+| `sni` | string | -- | yes | The TLS server name | Null where the client sent none; the service is then keyed on its address. |
 | `bytes_total` | integer | `bytes` | yes | Bytes in both directions | -- |
 | `ja4_client` | string | -- | yes | The client's JA4 fingerprint | -- |
 

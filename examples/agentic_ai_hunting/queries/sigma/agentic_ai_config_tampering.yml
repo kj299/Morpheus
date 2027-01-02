@@ -30,20 +30,34 @@ detection:
     selection_target:
         TargetFilename|endswith:
             - '/.claude/settings.json'
-            - '/.claude/settings.local.json'
             - '\.claude\settings.json'
+            - '/.claude/settings.local.json'
+            - '\.claude\settings.local.json'
             - '/.mcp.json'
             - '\.mcp.json'
             - '/.cursor/mcp.json'
             - '\.cursor\mcp.json'
+            - '/.cursor/hooks.json'
+            - '\.cursor\hooks.json'
             - '/.vscode/mcp.json'
+            - '\.vscode\mcp.json'
             - '/claude_desktop_config.json'
             - '\claude_desktop_config.json'
             - '/.github/copilot-instructions.md'
+            - '\.github\copilot-instructions.md'
             - '/AGENTS.md'
+            - '\AGENTS.md'
             - '/CLAUDE.md'
+            - '\CLAUDE.md'
             - '/.codex/config.toml'
-    condition: selection_agent and selection_target
+            - '\.codex\config.toml'
+            - '/.codex/hooks.json'
+            - '\.codex\hooks.json'
+    selection_hooks:
+        TargetFilename|contains:
+            - '/.github/hooks/'
+            - '\.github\hooks\'
+    condition: selection_agent and (selection_target or selection_hooks)
 falsepositives:
     - A developer asking the agent to update its own settings or instructions
 level: medium

@@ -151,6 +151,17 @@ def test_the_two_pins_a_build_cannot_do_without_are_stated():
 
     assert "gflags=2.2" in _runtime_group()
 
+    # The pin was in the recipe and in CI's environment, and the two a reader is told to build in had the open one.
+    open_sysroot = []
+
+    for name in sorted(os.listdir(os.path.join(REPO_ROOT, "conda", "environments"))):
+        lines = _text("conda", "environments", name).splitlines()
+
+        if (any(line.startswith("- sysroot_linux-64") for line in lines) and "- sysroot_linux-64=2.28" not in lines):
+            open_sysroot.append(name)
+
+    assert not open_sysroot, open_sysroot
+
 
 def test_the_recipe_names_no_package_type():
     # `type: conda_v2` was how an output asked for the `.conda` format. Current conda-build takes the format from its
@@ -312,6 +323,12 @@ def test_each_pre_commit_hook_is_named_by_a_commit():
     assert len(hooks) == 4 and all(re.fullmatch(r"[0-9a-f]{40}", str(repo["rev"])) for repo in hooks)
     assert len(re.findall(r"^\s+rev: [0-9a-f]{40} # v?\d+\.\d+\.\d+$", text, re.MULTILINE)) == len(hooks)
     assert added and all(re.fullmatch(r"[\w-]+==[\d.]+", name) for name in added)
+
+    # The release of the two that CI checks with is the one in its lock: isort was four major versions behind.
+    lock = _text("ci/scripts/cpu_env/linux-64-cpu.lock")
+    for name in ("isort", "yapf"):
+        release = re.search(rf"/{name}\n\s+rev: [0-9a-f]{{40}} # v?(\S+)$", text, re.MULTILINE).group(1)
+        assert f"/noarch/{name}-{release}-" in lock
 
 
 def _base_stage() -> str:
@@ -514,6 +531,21 @@ def test_the_contributing_page_names_the_tag_the_development_image_gets(tmp_path
 
     assert page == ["morpheus:dev-YYMMDD-amd64", "dev-YYMMDD-amd64"]
     assert re.sub(r"\d{6}", "YYMMDD", image) == page[0]
+
+
+def test_the_build_script_names_the_image_it_builds_and_the_variable_it_misses(tmp_path):
+    # It named `morpheus:` and nothing, from a variable that no script sets, and `DOCKER_IMAGE_TAG` lost its dollar
+    # sign.
+    script = [os.path.join("docker", "build_container.sh")]
+    (done, _) = _stubbed(tmp_path, {"docker": ""}, script, DOCKER_IMAGE_NAME="an-image", DOCKER_IMAGE_TAG="a-tag")
+
+    assert done.returncode == 0, done.stderr
+    assert "Building an-image:a-tag with args..." in done.stdout.splitlines()
+
+    for (missing, given) in (("DOCKER_IMAGE_TAG", "DOCKER_IMAGE_NAME"), ("DOCKER_IMAGE_NAME", "DOCKER_IMAGE_TAG")):
+        (done, _) = _stubbed(tmp_path, {"docker": ""}, script, **{given: "given"})
+
+        assert done.returncode != 0 and f"Must set ${missing} to build" in done.stderr
 
 
 def test_the_image_installs_the_package_from_the_channels_it_was_built_against():

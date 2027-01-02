@@ -23,8 +23,8 @@ The files a hunt is pointed at, sorted by what they are.
   EDR. A directory's `.csv` files are read only where the columns are an EDR's.
 - `.json` holding MCP servers in any of the shapes clients use (`mcp_audit.servers_in`): an MCP client
   configuration.
-- `.json` holding hooks or folder-open tasks (`mcp_audit.startup_commands_in`): agent settings or a `tasks.json`,
-  audited as a configuration is.
+- `.json` holding hooks, folder-open tasks or a dev container's commands (`mcp_audit.startup_commands_in`), and a
+  `.code-workspace` file: audited as a configuration is.
 - `.json` holding `tools`, `prompts`, `resources` or `resourceTemplates`: a captured `tools/list`, `prompts/list`
   or `resources/list` result, read as one manifest event per list; and a captured `initialize` or `server/discover`
   result holding `instructions`, read as the server's instructions. The server is the document's `server` field (or
@@ -196,8 +196,8 @@ def expand(paths: list[str], irregular: list | None = None) -> list[str]:
                         found.append(folder)
 
                 for name in sorted(names):
-                    if (name.lower().endswith(
-                        (*LINE_SUFFIXES, ".json")) or mcp_audit.is_rule_file(os.path.join(root, name)) or
+                    if (name.lower().endswith((*LINE_SUFFIXES, ".json", ".code-workspace"))
+                            or mcp_audit.is_rule_file(os.path.join(root, name)) or
                         (name.lower().endswith(".csv") and
                          (os.path.islink(os.path.join(root, name)) or _is_endpoint_csv(os.path.join(root, name))))):
                         file = os.path.join(root, name)
@@ -336,8 +336,8 @@ def load(paths: list[str],
         else:
             refuse(
                 name,
-                "JSON, but not an MCP configuration, a tool manifest, an endpoint export, or a file of hooks or "
-                "folder-open tasks")
+                "JSON, but not an MCP configuration, a tool manifest, an endpoint export, or a file of hooks, "
+                "folder-open tasks or container commands")
 
     if (files and not found and not configs and skipped and len(skipped) >= len(files)):
         raise InputError(f"nothing could be read: {skipped[0][0]}: {skipped[0][1]}")

@@ -16,10 +16,10 @@
 """
 R-D-L2-004 end to end: a MAC address table on disk in, closed binding records a SIEM can parse out.
 
-Every other test in this fork stops one hop short of the wire. They apply a rule's predicate to a DataFrame in
-memory, which answers whether the analytics are right and says nothing about whether the bytes a SIEM receives
-carry what the rule reads. That last hop is exactly where two of this app's defects were hiding: a timestamp the
-SIEM could not parse, and a field the search filtered on that the producer never wrote.
+When this was written every other test in this fork stopped one hop short of the wire. Most still apply a rule's
+predicate to a DataFrame in memory, which answers whether the analytics are right and says nothing about whether the
+bytes a SIEM receives carry what the rule reads. That last hop is exactly where two of this app's defects were
+hiding: a timestamp the SIEM could not parse, and a field the search filtered on that the producer never wrote.
 
 So this runs the whole path. A file, four stages, a file -- and
 `tests/morpheus/determinism/test_end_to_end_mac_spoof.py` reads the output back off disk, stamps `_time` by
@@ -27,9 +27,9 @@ applying the shipped `props.conf`'s own regex and format to the raw bytes, and a
 the parsed JSON rather than to a frame.
 
 R-D-L2-004 is the rule this can be done for. It needs one collector and nothing else: no `port_designations`
-lookup, no exclusion list, no TC-0 context store. Several of the sixty-two shipped detections need something an
-estate has to supply first, and the rest have not been run this way yet, which is why proving one end to end is
-worth more than gesturing at sixty-two.
+lookup, no exclusion list, no TC-0 context store. Several of the shipped detections need something an estate has to
+supply first, and the rest have not been run this way yet, which is why proving one end to end is worth more than
+gesturing at all of them.
 
     python examples/behavioral_analytics/run_mac_spoof.py
 

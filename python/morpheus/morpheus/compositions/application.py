@@ -59,8 +59,8 @@ which only its name tells apart from the API -- is reached by twice its usual re
 **the metrics collector** is reached by an agent that upgraded, and no more agents than usual; **the CI server** is
 reached by a new tool from five machines, too few to matter; and **a service deployed this morning** has no days.
 
-Every stateful stage is preceded by `TotalOrderStage`. Every stage is windowed and cumulative, so the permutation
-check has something to catch.
+Every stateful stage is preceded by `TotalOrderStage`. Every TC-7 stage is windowed and cumulative but the model's,
+which scores each request by itself, so the permutation check has something to catch.
 """
 
 import typing

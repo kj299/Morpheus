@@ -32,6 +32,10 @@ pytest --run_slow --run_kafka
     ```bash
     mkdir -p ${MORPHEUS_ROOT}/.tmp
     ```
+1. Fetch the test data. The messages sent below are in `tests/tests_data`, whose files are stored in Git LFS, and a clone does not fetch them by itself. From the root of the Morpheus repo, run:
+    ```bash
+    ./scripts/fetch_data.py fetch tests
+    ```
 1. To help validate the data we will be using the `jq` command, if this is not already installed on your system it can be installed with:
     ```bash
     mamba install -c conda-forge "jq=1.8.2"

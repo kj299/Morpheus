@@ -6,7 +6,7 @@ channels:
 - nvidia
 - nvidia/label/dev
 dependencies:
-- c-ares=1.32
+- c-ares>=1.34.7
 - ccache
 - cmake=3.27
 - cuda-cudart-dev=12.8
@@ -36,6 +36,7 @@ dependencies:
 - mrc=25.10
 - ninja=1.11
 - nlohmann_json=3.11
+- openssl>=3.5.10,<3.6
 - pkg-config=0.29
 - pybind11-stubgen=0.10.5
 - pylibcudf=25.02

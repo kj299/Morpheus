@@ -13,23 +13,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import ctypes
 import gc
+import http.server
 import importlib
 import logging
 import os
-import signal
-import subprocess
+import re
 import sys
-import time
+import threading
 import types
 import typing
-import warnings
 from pathlib import Path
 from unittest import mock
 
 import pytest
-import requests
 
 from _utils import import_or_skip
 from _utils.kafka import _init_pytest_kafka
@@ -558,196 +555,83 @@ def disable_gc():
     gc.enable()
 
 
-def wait_for_server(url: str, timeout: int, parse_fn: typing.Callable[[requests.Response], bool]) -> bool:
+class _MockRestHandler(http.server.BaseHTTPRequestHandler):
+    """Answers a GET with what the server read from the mocks, and with a 404 where there is none."""
 
-    start_time = time.time()
-    cur_time = start_time
-    end_time = start_time + timeout
+    def do_GET(self):  # pylint: disable=invalid-name
+        answer = self.server.answers.get(self.path)
 
-    while cur_time - start_time <= timeout:
-        timeout_epoch = min(cur_time + 2.0, end_time)
+        if (answer is None):
+            self.send_error(404)
+            return
 
-        try:
-            request_timeout = max(timeout_epoch - cur_time, 0.1)
-            resp = requests.get(url, timeout=request_timeout)
+        (status, headers, body) = answer
+        self.send_response(status)
 
-            if (resp.status_code == 200):
-                if parse_fn(resp):
-                    return True
+        for (name, value) in headers:
+            self.send_header(name, value)
 
-        except Exception:
-            pass
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-        # Sleep up to the end time or max 1 second
-        time.sleep(max(timeout_epoch - time.time(), 0.0))
-
-        # Update current time
-        cur_time = time.time()
-
-    return False
+    def log_message(self, format, *args):  # pylint: disable=redefined-builtin
+        logging.getLogger(f"morpheus.{__name__}").debug("mock REST server: " + format, *args)
 
 
-def wait_for_camouflage(host: str = "localhost", port: int = 8000, timeout: int = 30):
-    url = f"http://{host}:{port}/ping"
-
-    def parse_fn(resp: requests.Response) -> bool:
-        if (resp.json()['message'] == 'I am alive.'):
-            return True
-
-        warnings.warn(("Camoflage returned status 200 but had incorrect response JSON. Continuing to wait. "
-                       "Response JSON:\n%s"),
-                      resp.json())
-        return False
-
-    return wait_for_server(url, timeout=timeout, parse_fn=parse_fn)
-
-
-def _set_pdeathsig(sig=signal.SIGTERM):
+def _read_mock_answers(root_dir: str) -> dict:
     """
-    Helper function to ensure once parent process exits, its child processes will automatically die
+    The answers of `tests/mock_rest_server`: the path each is for, and its status, headers and body.
+
+    `mocks/<path>/GET.mock` is the answer to a GET of `/<path>`: a status line, the headers, an empty line and the
+    body. A body that is `{{file path="..."}}` is that file's content, its path taken from `root_dir`.
     """
+    answers = {}
+    mocks_dir = Path(root_dir) / "mocks"
 
-    def prctl_fn():
-        libc = ctypes.CDLL("libc.so.6")
-        return libc.prctl(1, sig)
+    for mock_file in sorted(mocks_dir.rglob("GET.mock")):
+        (head, _, body) = mock_file.read_text(encoding="utf-8").partition("\n\n")
+        (status_line, *headers) = head.splitlines()
+        named = re.fullmatch(r'\{\{file path="([^"]+)"\}\}\s*', body)
+        content = (Path(root_dir) / named[1]).read_bytes() if named else body.encode("utf-8")
+        answers["/" + mock_file.parent.relative_to(mocks_dir).as_posix()] = (int(status_line.split()[1]),
+                                                                             [
+                                                                                 tuple(header.split(": ", maxsplit=1))
+                                                                                 for header in headers
+                                                                             ],
+                                                                             content)
 
-    return prctl_fn
-
-
-def _start_camouflage(
-        root_dir: str,
-        host: str = "localhost",
-        port: int = 8000) -> typing.Tuple[bool, typing.Optional[subprocess.Popen], typing.Optional[typing.IO]]:
-    logger = logging.getLogger(f"morpheus.{__name__}")
-    startup_timeout = 30
-
-    launch_camouflage = os.environ.get('MORPHEUS_NO_LAUNCH_CAMOUFLAGE') is None
-    is_running = False
-
-    # First, check to see if camoflage is already open
-    if (launch_camouflage):
-        is_running = wait_for_camouflage(host=host, port=port, timeout=0.0)
-
-        if (is_running):
-            logger.warning("Camoflage already running. Skipping startup")
-            launch_camouflage = False
-            is_running = True
-
-    # Actually launch camoflague
-    if launch_camouflage:
-        popen = None
-        console_log_fh = None
-        try:
-            # pylint: disable=subprocess-popen-preexec-fn,consider-using-with
-            # We currently don't have control over camouflage's console logger
-            # https://github.com/testinggospels/camouflage/issues/244
-            console_log = os.path.join(root_dir, 'console.log')
-            camouflage_log = os.path.join(root_dir, 'camouflage.log')
-            console_log_fh = open(console_log, 'w', encoding='utf-8')
-            popen = subprocess.Popen(["camouflage", "--config", "config.yml"],
-                                     cwd=root_dir,
-                                     stderr=subprocess.STDOUT,
-                                     stdout=console_log_fh,
-                                     preexec_fn=_set_pdeathsig(signal.SIGTERM))
-            # pylint: enable=subprocess-popen-preexec-fn,consider-using-with
-
-            logger.info("Launched camouflage in %s with pid: %s", root_dir, popen.pid)
-
-            def read_logs():
-                for log_file in (console_log, camouflage_log):
-                    if os.path.exists(log_file):
-                        with open(log_file, 'r', encoding='utf-8') as f:
-                            logger.error("%s:\n%s", log_file, f.read())
-                            # We only need to display the first log file that exists
-                            return
-
-            if not wait_for_camouflage(host=host, port=port, timeout=startup_timeout):
-                if console_log_fh is not None:
-                    console_log_fh.close()
-
-                read_logs()
-
-                if popen.poll() is not None:
-                    raise RuntimeError(f"camouflage server exited with status code={popen.poll()}")
-
-                raise RuntimeError("Failed to launch camouflage server")
-
-            # Must have been started by this point
-            return (True, popen, console_log_fh)
-
-        except Exception:
-            # Log the error and rethrow
-            logger.exception("Error launching camouflage")
-            if popen is not None:
-                _stop_camouflage(popen, console_log_fh=console_log_fh)
-            raise
-
-    else:
-
-        return (is_running, None, None)
-
-
-def _stop_camouflage(popen: subprocess.Popen, shutdown_timeout: int = 5, console_log_fh: typing.IO = None):
-    logger = logging.getLogger(f"morpheus.{__name__}")
-
-    logger.info("Killing camouflage with pid %s", popen.pid)
-
-    elapsed_time = 0.0
-    sleep_time = 0.1
-    stopped = False
-
-    # It takes a little while to shutdown
-    while not stopped and elapsed_time < shutdown_timeout:
-        popen.kill()
-        stopped = (popen.poll() is not None)
-        if not stopped:
-            time.sleep(sleep_time)
-            elapsed_time += sleep_time
-
-    if console_log_fh is not None:
-        console_log_fh.close()
+    return answers
 
 
 @pytest.fixture(scope="session")
-def _rest_camouflage_is_running():
+def _mock_rest_address():
     """
-    Responsible for actually starting and shutting down Camouflage running with the mocks in the `mock_rest_server` dir.
-    This has the scope of 'session' so we only start/stop Camouflage once per testing session. This fixture should not
-    be used directly. Instead use `launch_mock_rest`
+    Runs the mock REST server for the session. Not to be used directly; use `mock_rest_server`.
 
-    Yields
-    ------
-    bool
-        Whether or not we are using Camouflage or an actual Rest server
+    The server is Python's own, in a thread, and it listens on this machine alone, on a port the system picks. It was a
+    program from npm, which no environment here installed and which needed a Node with a flaw known to be exploited.
     """
-
     from _utils import TEST_DIRS
 
-    root_dir = TEST_DIRS.mock_rest_server
-    (is_running, popen, console_log_fh) = _start_camouflage(root_dir=root_dir, port=8080)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockRestHandler) as server:
+        server.answers = _read_mock_answers(TEST_DIRS.mock_rest_server)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
 
-    yield is_running
-    if popen is not None:
-        _stop_camouflage(popen, console_log_fh=console_log_fh)
+        yield f"http://127.0.0.1:{server.server_port}"
+
+        server.shutdown()
+        thread.join()
 
 
 @pytest.fixture(scope="function")
-def mock_rest_server(_rest_camouflage_is_running):
+def mock_rest_server(_mock_rest_address: str):
     """
-    Launches a mock rest server using camouflage (https://testinggospels.github.io/camouflage/).
-
-    This function will wait for up to `timeout` seconds for camoflauge to startup
-
-    This function is a no-op if the `MORPHEUS_NO_LAUNCH_CAMOUFLAGE` environment variable is defined, which can
-    be useful during test development to run camouflage by hand.
-
-    yields url to the mock rest server
+    yields url to a mock REST server which answers a GET with the files under `tests/mock_rest_server/mocks`
     """
 
-    # Check if we are using Camouflage or not.
-    assert _rest_camouflage_is_running
-
-    yield "http://localhost:8080"
+    yield _mock_rest_address
 
 
 @pytest.fixture(scope="session", autouse=True)

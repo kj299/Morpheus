@@ -96,15 +96,17 @@ the header has to set its own, one per agent conversation, or every client in on
   (`.mcp.json`, `claude_desktop_config.json`, `.cursor/mcp.json`), `servers` (`.vscode/mcp.json`), `mcp.servers`
   (VS Code settings), `context_servers` (Zed), and `projects.<path>.mcpServers` (the Claude Code user
   configuration, whose servers are named `<path>:<name>`).
-- Agent settings with a hook (`.claude/settings.json`, `.gemini/settings.json`) and a `.vscode/tasks.json` with a
-  task that runs when the folder opens are audited by AAH-008 too: a repository can carry either, so opening a
-  clone runs the command. The file must be plain JSON; a `tasks.json` with comments is refused.
+- Agent settings with a hook (`.claude/settings.json`, `.gemini/settings.json`), a hook file (`.cursor/hooks.json`,
+  `.codex/hooks.json`, `.github/hooks/*.json`), a `.vscode/tasks.json` or `.code-workspace` file with a task that runs
+  when the folder opens, and a `devcontainer.json` are audited by AAH-008 too: a repository can carry each, so opening a
+  clone runs the command. The file must be plain JSON; one with comments is refused.
 - A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`, or a file under one of their rules
-  folders), an instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a
-  skill's `SKILL.md` are read as text by AAH-008: for a command they write out that the engine calls risky or
-  destructive or that runs a script from a skill's folder, for `SKILL.md` front matter that has the agent run
-  something, and for wording that works against the user. A repository can carry one, and the agent reads it
-  without being asked. A `node_modules` folder inside a skill is reported by its path.
+  folders), a subagent, command or prompt (`.claude/agents`, `.claude/commands`, `.github/prompts`), an instruction
+  file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md` are read as
+  text by AAH-008: for a command they write out that the engine calls risky or destructive or that runs a script from a
+  skill's folder, for `SKILL.md` front matter that has the agent run something, and for wording that works against the
+  user. A repository can carry one, and the agent reads it without being asked. A `node_modules` folder inside a skill
+  is reported by its path.
 - None of these files leaves an event when it arrives by `git pull`. `hunt.py audit-pull` reads the two revisions
   of a checkout instead and audits what the update added or changed among them, or all of them in a fresh clone.
 - A captured `tools/list`, `prompts/list` or `resources/list` result, `{"server": "name", "tools": [...]}`, is read

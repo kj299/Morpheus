@@ -105,4 +105,4 @@ pipelines via the CLI:
 .. code-block:: console
 
    $ morpheus run pipeline- # [TAB][TAB]
-   pipeline-fil  pipeline-nlp
+   pipeline-fil    pipeline-nlp    pipeline-other

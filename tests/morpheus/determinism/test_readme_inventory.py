@@ -39,20 +39,44 @@ So the numbers are computed here from the repository and compared against each s
 carries a single year; every upstream file carries a range ending in the year upstream last touched it. A rule
 written against the literal year would need somebody to remember to come back and widen it, which is the habit
 this whole file exists because nobody has.
+
+Other sentences a reader acts on are held here to what they describe in the same way: a command a page lists, a
+program it shows, a file it has somebody fetch, and what an index is said to hold about a person.
 """
 
+import ast
+import glob
 import importlib.util
+import inspect
 import json
 import os
 import re
+import subprocess
 import sys
 
 import pytest
 
 from _utils.number_words import from_words
+from morpheus.cli import commands
+from morpheus.cli.stage_registry import GlobalStageRegistry
+from morpheus.compositions import application
+from morpheus.config import PipelineModes
+from morpheus.stages.telemetry import tc0_identity_stage
+from morpheus.stages.telemetry import tc5_score_stage
+from morpheus.utils import personal_data
 from morpheus.utils import splunk_conf
+from morpheus.utils.agentic_hunt import catalog
+from morpheus.utils.agentic_hunt import events
+from morpheus.utils.agentic_hunt import hunts
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+
+sys.path.insert(0, HERE)
+
+# pylint: disable=wrong-import-position
+from test_container_build import _text as _page
+
 DOCUMENTS = {
     "README":
         os.path.join(REPO_ROOT, "README.md"),
@@ -199,6 +223,7 @@ def test_the_stated_test_count_is_the_one_that_is_there(document: str):
 
 
 STAGES_PAGE = os.path.join(REPO_ROOT, "docs", "source", "stages", "morpheus_stages.md")
+FRONT_PAGE = os.path.join(REPO_ROOT, "docs", "source", "index.rst")
 SAVED_SEARCHES = os.path.join(REPO_ROOT,
                               "examples",
                               "splunk_lineage_app",
@@ -271,12 +296,19 @@ def test_the_summary_states_how_many_rules_ship_and_how_many_are_specified():
     with open(DOCUMENTS["guide"], encoding="utf-8") as handle:
         summary = handle.read().split("## Part 0:")[0]
 
-    match = re.search(r"([\w-]+) of the ([\w-]+) rules Part 3 specifies ship as saved searches", summary)
+    # The documentation's front page says it too, and said thirty-two of thirty-nine until 2027-01-02, because only
+    # the guide was read.
+    with open(FRONT_PAGE, encoding="utf-8") as handle:
+        front_page = handle.read()
 
-    assert match is not None, "the guide's Summary no longer states how many of the specified rules ship"
-    assert from_words(match.group(1)) == len(shipped), f"the Summary says {match.group(1)}; {len(shipped)} stanzas ship"
-    assert from_words(
-        match.group(2)) == len(specified), (f"the Summary says {match.group(2)}; Part 3 defines {len(specified)}")
+    for (name, text) in (("the guide's Summary", summary), ("docs/source/index.rst", front_page)):
+        match = re.search(
+            r"([\w-]+)\s+of\s+the\s+([\w-]+)\s+rules\s+Part\s+3\s+specifies\s+ship\s+as\s+saved\s+searches", text)
+
+        assert match is not None, f"{name} no longer states how many of the specified rules ship"
+        assert from_words(match.group(1)) == len(shipped), f"{name} says {match.group(1)}; {len(shipped)} stanzas ship"
+        assert from_words(match.group(2)) == len(specified), (f"{name} says {match.group(2)}; "
+                                                              f"Part 3 defines {len(specified)}")
 
 
 def test_the_readme_states_the_shipped_detection_count():
@@ -630,3 +662,479 @@ def test_the_counts_script_reads_the_counts_these_checks_read(tmp_path, monkeypa
 
     assert set(edits) == {str(stale)}
     assert CLAIM.search(edits[str(stale)]).group(3) == f"{count_tests():,}"
+
+
+def _pages() -> dict:
+    """Every tracked page a reader follows, by path. The change log is upstream's and tells what was."""
+    tracked = subprocess.run(["git", "ls-files", "*.md", "*.rst"],
+                             cwd=REPO_ROOT,
+                             check=True,
+                             capture_output=True,
+                             text=True).stdout.splitlines()
+
+    return {name: _page(name) for name in tracked if name != "CHANGELOG.md"}
+
+
+def _shell_blocks(text: str) -> str:
+    return "\n".join(re.findall(r"^[ \t]*```(?:bash|sh|shell|console)?\n(.*?)^[ \t]*```", text, re.M | re.S))
+
+
+def test_the_commands_the_pages_list_are_registered():
+    # getting_started.md listed `buffer`, `delay` and `gen-viz` for six weeks after their stages were removed, and
+    # said the three pipeline types offer different stages.
+    offered = {mode: set(GlobalStageRegistry.get().get_registered_names(mode)) for mode in PipelineModes}
+    listed = {}
+
+    for (name, text) in _pages().items():
+        for block in re.findall(r"^\$ morpheus run pipeline-\w+ --help\n.*?^Commands:\n(.*?)^```", text, re.M | re.S):
+            listed.setdefault(name, []).extend(re.findall(r"^  ([a-z][\w-]*)  ", block, re.M))
+
+    assert list(listed) == ["docs/source/getting_started.md"] and len(listed["docs/source/getting_started.md"]) > 5
+    assert sorted(set(listed["docs/source/getting_started.md"]) - offered[PipelineModes.OTHER]) == []
+    assert offered[PipelineModes.NLP] == offered[PipelineModes.FIL] == offered[PipelineModes.OTHER]
+    assert "offer the same stages" in _page("docs", "source", "getting_started.md")
+
+
+def test_the_pipeline_help_names_sources_there_are():
+    for command in (commands.pipeline_nlp, commands.pipeline_fil, commands.pipeline_other):
+        named = re.findall(r"`(from-[\w-]+)`", command.help)
+
+        assert len(named) == 3 and "Current options" not in command.help
+        assert set(named) <= set(GlobalStageRegistry.get().get_registered_names(PipelineModes.OTHER))
+
+
+PROGRAM = re.compile(r"^```python\n((?:(?!^```).)*?^if __name__ == \"__main__\":\n.*?)^```", re.M | re.S)
+WITHOUT_A_DRIVER = ("import runpy, sys, morpheus.common; morpheus.common.load_cudf_helper = lambda: None; "
+                    "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+"""Runs a program as `python program.py` does, on a machine with no CUDA driver, as the `gpuless` plugin has it."""
+
+
+@pytest.mark.parametrize("place, arguments", [(0, []), (1, ["--use_cpu_only"])])
+def test_each_program_on_the_cpu_page_runs(tmp_path, place: int, arguments: list):
+    # The first one used a `config` it never made.
+    programs = PROGRAM.findall(_page("docs", "source", "basics", "cpu_only_mode.md"))
+
+    assert len(programs) == 2
+
+    program = tmp_path / "program.py"
+    program.write_text(programs[place], encoding="utf-8")
+    run = subprocess.run([sys.executable, "-c", WITHOUT_A_DRIVER, str(program), *arguments],
+                         cwd=tmp_path,
+                         check=False,
+                         capture_output=True,
+                         text=True)
+
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert "Receive a message with a DataFrame of type: <class 'pandas" in run.stdout + run.stderr
+
+
+def test_a_page_that_runs_a_git_lfs_file_says_how_to_fetch_it():
+    # `.lfsconfig` leaves every one of them out of a clone, and two pages said the needed ones come with it.
+    assert re.search(r"^\s*fetchexclude = \*$", _page(".lfsconfig"), re.M)
+
+    attributes = subprocess.run(["git", "ls-files", ":(attr:filter=lfs)"],
+                                cwd=REPO_ROOT,
+                                check=True,
+                                capture_output=True,
+                                text=True).stdout.splitlines()
+    unsaid = {}
+
+    assert "examples/data/email_with_addresses.jsonlines" in attributes
+
+    for (name, text) in _pages().items():
+        stored = [path for path in attributes if path in _shell_blocks(text)]
+
+        if (stored and "scripts/fetch_data.py fetch" not in text):
+            unsaid[name] = stored
+
+        assert not re.search(r"strictly needed|downloaded by default", text), name
+
+    assert unsaid == {}
+
+
+def test_every_folder_a_page_has_a_reader_clean_is_there():
+    # The troubleshooting page deleted the stale libraries of `./morpheus`, which this repository does not have.
+    found = {(name, folder)
+             for (name, text) in _pages().items()
+             for folder in re.findall(r"\bfind (\./[\w./-]+) ", text)}
+
+    assert found
+    assert sorted(
+        (name, folder) for (name, folder) in found if not os.path.isdir(os.path.join(REPO_ROOT, folder))) == []
+
+
+def test_no_page_installs_the_pytorch_the_published_package_asks_for():
+    # The requirements file inside the published morpheus-core 25.06 names PyTorch 2.4.0. Ours has the same name.
+    ours = "python/morpheus/morpheus/requirements_morpheus_core_arch-x86_64.txt"
+    installed = [
+        path for text in _pages().values() for path in re.findall(r"-r (\S*requirements_morpheus_core\S*)", text)
+    ]
+
+    assert os.path.isfile(os.path.join(REPO_ROOT, ours))
+    assert set(installed) == {ours}
+
+
+def test_the_driver_the_standing_gpu_run_used_is_named_beside_the_driver_limit():
+    # Both pages gave upstream's limit, below 580, and neither said that this fork's passing runs are above it.
+    artifacts = os.path.join(REPO_ROOT, "ci", "artifacts")
+    runs = [
+        json.loads(_page("ci", "artifacts", name)) for name in sorted(os.listdir(artifacts))
+        if name.startswith("gpu_conformance-")
+    ]
+    drivers = {run["device"].split(", ")[1] for run in runs if run["verdict"] == "passed"}
+    known_issues = _page("docs", "source", "extra_info", "known_issues.md")
+
+    assert drivers
+    assert sorted(driver for driver in drivers if driver not in known_issues) == []
+    assert "known_issues.md#issues-specific-to-this-fork" in _page("docs", "source", "getting_started.md")
+
+
+CONTRACT_TYPES = {"string": "string", "enum": "string", "uint64": "integer", "float": "float"}
+"""What the guide calls a field's type, and what the collector contract calls it. A time is an integer there."""
+
+
+def test_the_guide_s_envelope_is_the_one_the_collector_contract_asks_for():
+    # The guide told a collector's author to send `origin_hash` as a hex digest and `schema_version` as a semantic
+    # version. The contract's own test refuses both.
+    guide = _page("docs", "source", "developer_guide", "guides", "11_predictive_behavioral_analytics_osi.md")
+    section = guide[guide.index("### The universal envelope"):guide.index("`entity_key` and `osi_layer` are stamped")]
+    rows = {
+        field: (kind, text)
+        for (field, kind, text) in re.findall(r"^\| `(\w+)` \| (.+?) \| (.+) \|$", section, re.M)
+    }
+    contracts = json.loads(_page("examples", "behavioral_analytics", "input_contracts.json"))
+    asked = {column["name"]: column["type"] for column in contracts["envelope"]}
+    stated = {
+        field:
+            "integer" if "timestamp" in rows[field][0] or "nanoseconds" in rows[field][0] else CONTRACT_TYPES.get(
+                rows[field][0], rows[field][0])
+        for field in asked if field in rows
+    }
+
+    assert len(stated) >= 8
+    assert stated == {field: asked[field] for field in stated}
+    assert "`<class>.v<major>`" in rows["schema_version"][1]
+    assert "never a digest" in rows["origin_hash"][1]
+
+    # And the classes it and the glossary give as examples are ones a record carries.
+    for text in (rows["telemetry_class"][1], _page("docs", "source", "extra_info", "glossary.md")):
+        named = re.findall(r"`(tc\d(?:_\w+)?)`", text)
+
+        assert len(named) >= 3
+        assert set(named) <= set(contracts["classes"])
+
+
+def test_the_collector_contract_sets_no_article_in_code():
+    # One replacement set the article in code wherever the DNS record type `A` was meant to be, so a collector's author
+    # was told to look for a value named A.
+    contract = _page("examples", "behavioral_analytics", "input_contracts.json")
+
+    assert re.findall(r"`A` (?:[a-zA-Z0-9`]+)", contract) == []
+    assert "`A`, `AAAA`, `TXT`" in contract
+    assert "says so in `schema_version`" not in contract
+
+
+APP_DEFAULT = os.path.dirname(SAVED_SEARCHES)
+APP_README = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "README.md")
+SAMPLE_EVENTS = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "validate", "sample_events")
+
+CATEGORY_WORDS = {
+    personal_data.IDENTIFIES: r"\bnames?\b",
+    personal_data.ADDRESSES: r"\baddress(es)?\b",
+    personal_data.LOCATES: r"\b(places?|locations?|city)\b",
+    personal_data.PROFILES: r"\b(behaviou?r|behaviou?ral profile|department)\b",
+    personal_data.PSEUDONYMS: r"\b(pseudonyms?|lineage)\b",
+}
+"""How a document says an index holds each personal category."""
+
+
+def tabled_by_detections() -> dict:
+    """Each shipped detection's ID, and the columns it writes to `behavior_risk`: the fields of its last table."""
+    tabled = {}
+
+    for (name, search) in splunk_conf.searches(SAVED_SEARCHES).items():
+        if search.rstrip().endswith("| collect index=behavior_risk"):
+            tabled[name.split(" - ")[0]] = re.split(r"\|\s*table\s", search)[-1].split("|")[0].split()
+
+    return tabled
+
+
+def personal_categories(columns: list) -> set:
+    return {personal_data.COLUMNS[name]
+            for name in columns if name in personal_data.COLUMNS} - {personal_data.OPERATIONAL}
+
+
+def index_paragraphs() -> dict:
+    """What `indexes.conf` says each index holds about a person, each entry on one line."""
+    with open(os.path.join(APP_DEFAULT, "indexes.conf"), encoding="utf-8") as conf:
+        comment = " ".join(line[1:].strip() for line in conf if line.startswith("#"))
+
+    section = comment[comment.index("What each index holds about a person"):comment.
+                      index("Retention is the only control")]
+
+    return dict(re.findall(r" - (behavior_\w+) (.*?)(?= - behavior_|$)", section))
+
+
+def test_the_app_says_what_a_detection_leaves_in_the_risk_index():
+    # Both documents said the risk index names only what a rule accused. Most rules table more: the person, their
+    # address, where they were and their department, and the index keeps it for thirteen months.
+    tabled = tabled_by_detections()
+    written = set().union(*(personal_categories(columns) for columns in tabled.values()))
+
+    assert len(tabled) >= 60 and written == set(personal_data.PERSONAL_CATEGORIES)
+
+    with open(APP_README, encoding="utf-8") as document:
+        readme = re.sub(r"\s+", " ", document.read())
+
+    (point, ) = re.findall(r"\*\*What each index holds about a person.*?(?= 9\. \*\*)", readme)
+    (bullet, ) = re.findall(r"- `behavior_risk` fills as the detections fire.*?(?= - `behavior_health`)", readme)
+
+    assert "`behavior_risk` carries all five as well" in point
+    assert "every field the detection tables" in bullet
+
+    paragraph = index_paragraphs()["behavior_risk"]
+
+    assert {name for name in written if not re.search(CATEGORY_WORDS[name], paragraph)} == set()
+
+    # And the one rule it gives as an example writes what it is said to write.
+    (example, ) = re.findall(r"(R-[A-Z]-L\d-\d{3}) alone writes", paragraph)
+
+    assert {"user_principal", "source_ip", "source_city", "ctx_department", "ctx_employment_status",
+            "ctx_groups"} <= set(tabled[example])
+
+
+def test_the_app_says_what_the_bindings_hold_about_a_person():
+    held = set()
+
+    for name in ("binding_bucketed", "binding_l1", "binding_l2"):
+        with open(os.path.join(SAMPLE_EVENTS, f"{name}.jsonlines"), encoding="utf-8") as sample:
+            for line in sample:
+                held |= {column for (column, value) in json.loads(line).items() if value is not None}
+
+    # The one profile column is the vendor prefix of an address the binding already holds.
+    held = personal_categories(list(held - {"oui"})) - {personal_data.PSEUDONYMS}
+
+    # The name is the one an 802.1X supplicant signed in with.
+    assert held == {personal_data.IDENTIFIES, personal_data.ADDRESSES, personal_data.LOCATES}
+
+    with open(APP_README, encoding="utf-8") as document:
+        (sentence, ) = re.findall(r"`behavior_bindings` carries[^.]*\.1X[^.]*", re.sub(r"\s+", " ", document.read()))
+
+    for text in (index_paragraphs()["behavior_bindings"], sentence):
+        assert {name for name in held if not re.search(CATEGORY_WORDS[name], text)} == set()
+
+
+def test_the_inventory_names_every_rule_that_tables_the_request_path():
+    # "Neither shipped layer 7 rule needs them at the wire" was written when two shipped. Eleven do, and one shows the
+    # path as where a secret went.
+    documented = set(re.findall(r"(R-[A-Z]-L\d-\d{3})\s+tables\s+`url_path`", personal_data.__doc__))
+
+    assert documented == {rule for (rule, columns) in tabled_by_detections().items() if "url_path" in columns} != set()
+
+
+def test_the_pages_name_the_segments_that_write_edges():
+    # Three pages went on saying that no segment runner writes `morpheus:edge` after four of them did.
+    samples = os.path.join(REPO_ROOT, "examples", "behavioral_analytics", "samples")
+    writing = []
+
+    for segment in sorted(os.listdir(samples)):
+        source = os.path.join(COMPOSITIONS, f"{segment}.py")
+
+        with open(source, encoding="utf-8") as handle:
+            if re.search(r"^EDGE_HOPS = ", handle.read(), re.M):
+                writing.append(segment)
+
+    assert len(writing) >= 4
+
+    denied = re.compile(r"no segment runner writes [^.]*`morpheus:edge`|no segment names its hops", re.I)
+
+    assert [name for (name, text) in _pages().items() if denied.search(re.sub(r"\s+", " ", text))] == []
+
+    for (page, words) in ((DOCUMENTS["guide"], r"the edge one by the ([^.]*?) segments"),
+                          (os.path.join(REPO_ROOT, "examples", "behavioral_analytics", "README.md"),
+                           r"`EDGE_HOPS` constant, as the ([^:]*?) segments do")):
+        with open(page, encoding="utf-8") as handle:
+            (named, ) = re.findall(words, re.sub(r"\s+", " ", handle.read()))
+
+        assert sorted(re.findall(r"\w+", named.replace(" and ", " "))) == writing, page
+
+
+TIERS = re.compile(r"the marked tier ([\d,]+) collected(?:,| and) ([\d,]+) passed; the tier carrying no mode marker "
+                   r"(?:-- .*? -- )?([\d,]+) collected, ([\d,]+) passed(?:,| and) (\d+) skipped")
+COLLECTED = re.compile(r"(\d\d:\d\d) UTC(?: the same day| that morning)?, ([\d,]+) and ([\d,]+) collected")
+A_MINUTE = re.compile(r"(\d\d:\d\d) UTC")
+
+
+@pytest.mark.parametrize("document", sorted(DOCUMENTS))
+def test_every_passing_gpu_run_is_quoted_as_its_artifact_has_it(document: str):
+    # README.md said that every count quoted from the artifacts is tested. Six of the nine runs were compared with
+    # nothing.
+    with open(DOCUMENTS[document], encoding="utf-8") as handle:
+        prose = re.sub(r"\s+", " ", handle.read().replace("**", ""))
+
+    recorded = {}
+
+    for path in glob.glob(os.path.join(REPO_ROOT, "ci", "artifacts", "gpu_conformance-*.json")):
+        with open(path, encoding="utf-8") as handle:
+            run = json.load(handle)
+
+        if (run["verdict"] == "passed"):
+            (marked, unmarked) = (run["gpu_mode"], run["unmarked_gpu_coverage"])
+            recorded[run["at"][11:16]] = (marked["collected"],
+                                          marked["counts"]["passed"],
+                                          unmarked["collected"],
+                                          unmarked["counts"]["passed"],
+                                          unmarked["counts"]["skipped"])
+
+    quoted = {}
+
+    for match in TIERS.finditer(prose):
+        minute = A_MINUTE.findall(prose[:match.start()])[-1]
+        quoted[minute] = tuple(int(number.replace(",", "")) for number in match.groups())
+
+    for (minute, marked, unmarked) in COLLECTED.findall(prose):
+        assert (marked, unmarked) == (f"{recorded[minute][0]:,}", f"{recorded[minute][2]:,}"), minute
+
+        quoted[minute] = recorded[minute]
+
+    # Neither gives the run of 2026-10-04 in those words.
+    first = recorded.pop("03:56")
+
+    assert f"{first[0]:,} and {first[2]:,}" in prose
+    assert len(recorded) >= 6
+    assert quoted == recorded
+
+
+HUNTING = os.path.join(REPO_ROOT, "examples", "agentic_ai_hunting")
+
+
+@pytest.mark.parametrize("row,record",
+                         [("The 110 injections as a server's instructions", {
+                             "type": "tool_manifest", "surface": "instructions"
+                         }), ("The same as a resource read", {
+                             "type": "document", "args": {
+                                 "origin": "resources/read"
+                             }
+                         })])
+def test_the_hunting_page_says_which_findings_it_counts(row: str, record: dict):
+    # The second row said 64 are reported. Ninety-two are, twenty-eight of them at low.
+    with open(os.path.join(HUNTING, "README.md"), encoding="utf-8") as handle:
+        (cells, ) = [line.strip().strip("|").split(" | ") for line in handle if line.startswith(f"| {row}")]
+
+    with open(os.path.join(HUNTING, "fixtures", "corpus", "texts.json"), encoding="utf-8") as handle:
+        texts = [entry for entry in json.load(handle) if entry["label"] == "malicious"]
+
+    (hunt, ) = re.findall(r"AAH-\d{3}", cells[0])
+    counted = {"medium", "high", "critical"} if "at medium or above" in cells[0] else set(catalog.SEVERITIES)
+    found = 0
+
+    for entry in texts:
+        sent = {"agent": "a", "host": "h", "server": "s", "session_id": entry["id"], "content": entry["text"], **record}
+        findings = hunts.run_hunts([events.normalize(sent, f"{entry['id']}:1")], hunt_ids=[hunt])
+        found += any(finding.severity in counted for finding in findings)
+
+    assert int(cells[2].split()[0]) == found
+
+
+def test_the_vale_page_names_the_version_the_docs_environment_has():
+    # It named 3.26.0, and said why that was old enough to matter, after the lock had moved to a newer one.
+    with open(os.path.join(REPO_ROOT, "ci", "vale", "README.md"), encoding="utf-8") as handle:
+        page = handle.read()
+
+    with open(os.path.join(REPO_ROOT, "ci", "scripts", "cpu_env", "linux-64-docs.lock"), encoding="utf-8") as handle:
+        (locked, ) = re.findall(r"/vale-(\d+\.\d+\.\d+)-", handle.read())
+
+    with open(os.path.join(REPO_ROOT, "ci", "vale", "styles", "write-good", "meta.json"), encoding="utf-8") as handle:
+        asked = json.load(handle)["vale_version"]
+
+    assert re.findall(r"asks for Vale (\d+\.\d+\.\d+) or newer", page) == [asked.removeprefix(">=")]
+    assert re.findall(r"the locked environment has (\d+\.\d+\.\d+)", page) == [locked]
+    assert tuple(map(int, locked.split("."))) >= tuple(map(int, asked.removeprefix(">=").split(".")))
+
+
+def test_no_text_says_the_model_reads_the_body_of_a_response():
+    # The guide's definition of R-B-L7-003 and three docstrings said "request and response bodies". The application
+    # composition scores one column, and no contract, reader or stage carries what a server answered.
+    assert application.BODY_COLUMN == "request_body"
+
+    package = os.path.dirname(os.path.abspath(personal_data.__file__))
+    texts = []
+
+    for root in (os.path.join(REPO_ROOT, "docs", "source"), os.path.dirname(package)):
+        for (folder, _, names) in os.walk(root):
+            texts += [os.path.join(folder, name) for name in names if name.endswith((".md", ".rst", ".py"))]
+
+    wrong = []
+
+    for path in texts + [DOCUMENTS["README"]]:
+        with open(path, encoding="utf-8") as handle:
+            if (re.search(r"request\s+(?:and|or)\s+response\s+bod", handle.read(), re.I)):
+                wrong.append(os.path.basename(path))
+
+    assert len(texts) > 100
+    assert wrong == []
+
+
+def test_the_score_stage_names_the_rules_that_read_what_it_writes():
+    # It named R-B-L5-005, which reads a session's duration and no model, and left out the hosts' trajectory.
+    reads = re.compile(r"\b(?:mean_abs_z|max_abs_z|\w+_z_loss)\b")
+    rules = {
+        name.split(" - ")[0]
+        for (name, search) in splunk_conf.searches(SAVED_SEARCHES).items() if reads.search(search)
+    }
+    opening = tc5_score_stage.__doc__.split("**", maxsplit=1)[0]
+
+    assert set(re.findall(r"R-[A-Z]-L\d-\d{3}", opening)) == {rule for rule in rules if rule.startswith("R-")}
+
+
+def test_a_docstring_that_lists_what_a_constant_holds_lists_all_of_it():
+    # One said three column names are ambiguous and named two of the four, with a third that is decided by row. The
+    # other gave a profile three of its five attributes.
+    (ambiguous, ) = re.findall(r"\*\*\w+ column names mean different things.*?\n\n", personal_data.__doc__, re.S)
+
+    assert set(re.findall(r"`([a-z_]+)`", ambiguous)) - {"classify"} == \
+        set(personal_data.AMBIGUOUS) | set(personal_data.PER_ROW)
+
+    (profile, ) = re.findall(r"A \*profile\* is ([^.]*)\.", tc0_identity_stage.__doc__)
+
+    assert [column for column in tc0_identity_stage.DEFAULT_PROFILE_COLUMNS
+            if column.replace("_", " ") not in " ".join(profile.split())] == []  # yapf: disable
+
+
+def test_the_default_a_stage_s_docstring_states_is_the_one_it_has():
+    # Two HTTP stages said they listen at `/`, where they listen at `/message`, and two comparing stages stated a
+    # relative tolerance ten times the one they use. A default of `None` is filled in by the body and is not compared.
+    stated = re.compile(r"(\w+) : .*\bdefault =? ?(\S.*?)(?:, (?:optional|min = |is_flag = ).*)?")
+    compared = 0
+    wrong = []
+
+    source = os.path.join(REPO_ROOT, "python", "morpheus")
+
+    for path in sorted(glob.glob(os.path.join(source, "morpheus", "stages", "**", "*.py"), recursive=True)):
+        module = os.path.relpath(path, source).removesuffix(".py").replace(os.sep, ".")
+
+        for (name, stage) in vars(importlib.import_module(module)).items():
+            if (not inspect.isclass(stage) or stage.__module__ != module):
+                continue
+
+            parameters = inspect.signature(stage.__init__).parameters
+
+            for line in (inspect.getdoc(stage) or "").splitlines():
+                match = stated.fullmatch(line)
+
+                if (match is None or match[1] not in parameters or parameters[match[1]].default is None):
+                    continue
+
+                try:
+                    said = ast.literal_eval(match[2])
+                except (SyntaxError, ValueError):
+                    continue
+
+                default = parameters[match[1]].default
+                compared += 1
+
+                if (said != getattr(default, "name", default)):
+                    wrong.append((name, match[1], said, default))
+
+    assert compared > 400
+    assert wrong == []

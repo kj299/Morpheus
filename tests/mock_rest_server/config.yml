@@ -13,6 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Settings of the camouflage server, which the fixture `mock_rest_server` no longer starts: Python's own HTTP server in
+# tests/conftest.py answers from the files under mocks. Kept for anyone who runs camouflage by hand.
+
 loglevel: info
 cpus: 1
 monitoring:

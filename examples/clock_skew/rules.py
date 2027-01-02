@@ -167,7 +167,7 @@ def layer_1_decisions(result: pd.DataFrame) -> dict:
     on a mature baseline, `stats ... BY entity_key`. The direction is a `values()` beside the key, not part of it.
 
     R-D-L1-008: `config_changed=true config_change_in_window=false`, one notable per device per configuration, the
-    suppression's fields. Read off the device's own poll, where the other six read the port's.
+    suppression's fields. Read off the device's own poll, as R-P-L1-009 is, where the others read the port's.
 
     R-P-L1-009: `device_reboot_baseline_mature=true device_reboot_rising_buckets>=3`, one notable per device.
 

@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the campaign corpus, and R-C-001's predicate over it.
+Six of control 13's seven checks against the campaign corpus, and R-C-001's predicate over it.
 
 The chained rule is asserted the way the single-layer rules are: for each control, the check names the one condition
 that keeps it quiet and shows the rule would have fired without it. Beyond that, the steps are shown to be below
@@ -99,7 +99,7 @@ def _principals(fired: dict) -> set:
     return {principal for (_, principal, _) in fired}
 
 
-# --- Check 1: the corpus is fixed and is one estate seen by three collectors -----------------------------------------
+# --- Check 1: the corpus is fixed and is one estate ------------------------------------------------------------------
 
 
 def test_corpus_is_fixed(corpus: dict[str, pd.DataFrame]):

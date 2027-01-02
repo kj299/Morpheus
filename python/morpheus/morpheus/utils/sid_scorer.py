@@ -14,8 +14,8 @@
 """
 The shipped SID model, scored on the CPU from the inventory rather than behind a Triton endpoint.
 
-R-B-L7-003 is the upstream sensitive-information model applied to request and response bodies. Upstream served it
-from Triton with a GPU tokenizer in front; this tokenizes with {py:class}`~morpheus.utils.wordpiece.WordPieceTokenizer`
+R-B-L7-003 is the upstream sensitive-information model applied to request bodies. Upstream served it from Triton
+with a GPU tokenizer in front; this tokenizes with {py:class}`~morpheus.utils.wordpiece.WordPieceTokenizer`
 and runs the same ONNX file with ONNX Runtime on the CPU. The model reads 256 token ids and an attention mask and
 returns one logit per label; a label's probability is the logistic of its logit.
 

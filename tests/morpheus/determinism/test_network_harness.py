@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the composed layer 3 pipeline, and the layer 3 rules' predicates over its corpus.
+Six of control 13's seven checks against the composed layer 3 pipeline, and its rules' predicates over its corpus.
 
 Layer 3 is the first layer in this fork above 2, and the first whose entity is an address rather than a piece of
 hardware or a person. Everything the other harnesses assert about determinism applies here unchanged; what is new

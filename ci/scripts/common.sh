@@ -55,7 +55,7 @@ function get_base_branch() {
 # result variable otherwise the output is printed to stdout
 function get_merge_base() {
    local __resultvar=$1
-   local result=$(git merge-base ${BASE_SHA:-$(get_merge_base)} ${COMMIT_SHA:-HEAD})
+   local result=$(git merge-base "${BASE_SHA}" ${COMMIT_SHA:-HEAD})
 
    if [[ "$__resultvar" ]]; then
       printf -v "$__resultvar" '%s' "${result}"
@@ -75,6 +75,12 @@ function get_modified_files() {
 
    local GIT_DIFF_ARGS=${GIT_DIFF_ARGS:-"--name-only"}
    local GIT_DIFF_BASE=${GIT_DIFF_BASE:-$(get_merge_base)}
+
+   # With nothing to compare with there is no list of changes, and a check that reads no file says it passed
+   if [[ -z "${GIT_DIFF_BASE}" ]]; then
+      echo "common.sh: cannot tell which commit to compare with; set BASE_SHA to the branch the change is for" >&2
+      exit 2
+   fi
 
    # If invoked by a git-commit-hook, this will be populated
    local result=()

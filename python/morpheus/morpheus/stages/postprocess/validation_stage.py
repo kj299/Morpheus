@@ -58,7 +58,7 @@ class ValidationStage(CompareDataFrameStage):  # pylint: disable=too-many-ancest
         by default None.
     abs_tol : float, default = 0.001
         Absolute tolerance to use when comparing float columns.
-    rel_tol : float, default = 0.05
+    rel_tol : float, default = 0.005
         Relative tolerance to use when comparing float columns.
 
     Raises

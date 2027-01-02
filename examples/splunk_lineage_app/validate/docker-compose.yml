@@ -11,6 +11,11 @@ services:
     # The exact build every recorded run reports (Splunk 10.2.8, build 981c2d735e4d). A floating tag would let a
     # rerun use another version and still read as a reproduction of the recorded one, and a tag can be moved to another
     # image, so the digest is what names it: docker does not look at the tag in front of one.
+    #
+    # Splunk has since published two critical flaws of this release, CVE-2026-76535 and CVE-2026-76536 (its advisory
+    # SVD-2026-1103, 2026-11-18): whoever reaches the management port can search and change the configuration without
+    # signing in. 10.2.9 has the fixes. The release stays for the recorded runs' sake, so remove the container when the
+    # run is done, `SPLUNK_PASSWORD=any docker compose down -v`, and take a fixed release with the next recorded run.
     image: splunk/splunk:10.2.8@sha256:30048391fa936358bda8bc1eab3f11792fdd5523baf99bdd5c980233535dafe1
     container_name: morpheus-lineage-validate
     environment:

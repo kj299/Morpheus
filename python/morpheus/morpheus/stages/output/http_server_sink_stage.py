@@ -55,7 +55,7 @@ class HttpServerSinkStage(GpuAndCpuMixin, PassThruTypeMixin, SinglePortStage):
         The address to bind the HTTP server to.
     port : int, default 8080
         The port to bind the HTTP server to.
-    endpoint : str, default "/"
+    endpoint : str, default "/message"
         The endpoint to listen for requests on.
     method : `morpheus.utils.http_utils.HTTPMethod`, optional, case_sensitive = False
         HTTP method to listen for.

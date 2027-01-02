@@ -16,7 +16,7 @@ The fork's model inventory: which file is which model, checked against the diges
 
 Two of the design's rules need a model that is not a per-entity baseline. R-B-L4-001 reads the shipped
 `abp-pcap-xgb` booster over the thirteen layer 4 flow features, and R-B-L7-003 reads the shipped SID model over
-request and response bodies. Upstream served both from a Triton model repository, which resolves a model by name
+request bodies. Upstream served both from a Triton model repository, which resolves a model by name
 and nothing else: whatever file sits under that name scores the row, and nothing in the output says which file it
 was. `models/inventory/inventory.json` is the answer this fork keeps instead. Each entry names its files with the
 sha256 each was committed with, the settings the model was trained under, and where it came from.

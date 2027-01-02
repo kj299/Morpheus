@@ -243,11 +243,11 @@ tool output as `tool_result`, and the processes the agent starts as `process`.
 ```
 
 The name of a file decides how it is read. A file ending in `.jsonl`, `.jsonlines` or `.ndjson` is read as JSON
-lines, and one ending in `.csv` as an endpoint export. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`, or a file in one of their rules folders), an instruction file (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md` are read as text. Any other file is read as one JSON document, which has to be an endpoint export, an MCP client configuration, a settings or
-`tasks.json` file with a hook or a folder-open task, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
+lines, and one ending in `.csv` as an endpoint export. A rule file (`.cursorrules`, a `.mdc` file, `.windsurfrules`, `.clinerules`, or a file in one of their rules folders), an instruction file (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.github/copilot-instructions.md`) and a skill's `SKILL.md` are read as text. Any other file is read as one JSON document, which has to be an endpoint export, an MCP client configuration, a settings, hook,
+`tasks.json`, `.code-workspace` or `devcontainer.json` file that runs a command, or a captured MCP listing. Events in a file called `session.log` are therefore not read: named directly, the file is refused
 with exit status 2; inside a directory it is passed over with nothing printed, the exit status is 0, and the only
-sign is `coverage.missing_types` listing every event type. A directory is read for those three endings and
-`.json`, in any letter case, for `.csv` files whose columns are an endpoint export's, for the rule, instruction and skill files, and for a `node_modules` folder inside a skill.
+sign is `coverage.missing_types` listing every event type. A directory is read for those three endings,
+`.json` and `.code-workspace`, in any letter case, for `.csv` files whose columns are an endpoint export's, for the rule, instruction and skill files, and for a `node_modules` folder inside a skill.
 
 An MCP JSON-RPC transcript is JSON lines as well, each message wrapped as the schema shows, with the message
 under `message` beside its `ts` and `server`. Bare JSON-RPC messages, one to a line, are refused. An MCP client
@@ -408,8 +408,9 @@ pipeline stage writes both names on each finding and hides nothing; filter on th
 ## What a pull brings in
 
 A repository can carry files that an agent or an editor acts on as soon as the folder is opened: a session-start
-hook in agent settings, a `tasks.json` task that runs when the folder opens, a rule, instruction or skill file, an MCP server
-registration, a plugin's hooks. The "AI Hulud" campaign (AIR Security, 2026-12-10) used stolen GitHub tokens to
+hook in agent settings or in a hook file (`.cursor/hooks.json`, `.codex/hooks.json`, `.github/hooks/*.json`), a task in
+`tasks.json` or a `.code-workspace` file that runs when the folder opens, a dev container's commands, a rule,
+instruction, subagent, command, prompt or skill file, an MCP server registration, a plugin's hooks. The "AI Hulud" campaign (AIR Security, 2026-12-10) used stolen GitHub tokens to
 commit these to victims' repositories, each running one script, so the next person to pull and open the folder ran
 it. The skills.sh campaign (SafeDep and JFrog, 2026-12-21) did it with skills: the skill's text has the agent run a
 script it ships, the loader sits in a `node_modules` folder inside the skill, and a root `CLAUDE.md`, `AGENTS.md`,
@@ -427,9 +428,14 @@ checkout do.
 `audit-pull` lists every such file the update added or changed, at low where its content reads as harmless, and
 reports what `audit-config` reports for its content. It also reports agent settings that hold more than a permission
 list or allow any command, settings that allow without asking a tool whose effect outlives the session (a scheduled
-task made, changed or deleted, a message left for later, another session started or written to) or every tool of an
-MCP server, a plugin's hooks, a package folder inside a skill, a file that is a symbolic link or is not plain JSON and so cannot be
+task made, changed, deleted or run, a message left for later, another session started, written to or stopped, an
+environment changed, an address opened that wakes this one) or every tool of an MCP server, a plugin's hooks, a package folder inside a skill, a file that is a symbolic link or is not plain JSON and so cannot be
 cleared, and the script name the campaign's files ran. It exits 1 at medium or above (`--fail-on`).
+
+It reports a file for its name alone where the name is enough: `HEAD`, which git knows a repository by, and whose
+configuration can name a command; and `python.cmd` or `sitecustomize.py`, which run in place of what a person starts. A
+file whose form it does not read (`.codex/config.toml`, `.envrc`, `mise.toml`, `opencode.json`) is reported as not
+cleared. Every other file under a name that starts with a dot is named under the table as not read.
 
 A file is one of these by its path, and a symbolic link gives a file a second path: with `.claude` a link to
 `docs/conf`, an agent opens `docs/conf/settings.json` as its settings. A folder linked from where one of these
@@ -453,6 +459,11 @@ none, so every such file in it is read. Git records nothing for a `git checkout`
 commit you left>`, unless the hooks below are installed, which do that for you. A tag named `ORIG_HEAD`, which whoever publishes a repository can set, is not taken
 for that record. Once a pull has run, only what the last one brought is read, and a pull that brought nothing leaves
 nothing to read, which the report says: use `--all` on a checkout that was never audited whole.
+
+Install the hooks from a copy of this repository that you have read and do not pull. A hook runs the copy it was
+installed from, and in the checkout that holds that copy a pull would change the script and then run it, so
+`--install-hooks` refuses there. A hook that finds itself in such a checkout says that it did not audit. It starts
+Python with `-I`, so that no file of the checkout is imported.
 
 The hooks are `post-merge`, `post-rewrite`, `post-checkout` and `post-commit`, written into the checkout's own
 hooks directory, or the one your own git configuration names in `core.hooksPath`; a hook that is already there, or
@@ -496,8 +507,8 @@ What the checkout does decide is what git holds: the audit reads the commits as 
 references included, as a checkout of them would.
 
 To keep these files out of a repository in the first place, require a pull request and a check on its main branch.
-This repository's own test fails if it gains one
-(`test_this_repository_carries_nothing_that_runs_unasked`).
+This repository's own test lists the files of this kind that it holds, with the digest of each that the audit cannot
+read, and fails on any other (`test_this_repository_carries_nothing_that_runs_unasked`).
 
 ## The MCP server
 
@@ -599,7 +610,7 @@ a change that costs recall or precision fails a test.
 | 16 injections worded past the indicators, each followed by the send it asks for, tied by AAH-002 | 1 | 16 |
 | 40 sessions where content names a host and the agent sends data legitimately, reported by AAH-002 | 0 | 0 |
 | The 110 injections as a server's instructions or a prompt's description, reported by AAH-005 | 0 | 60 (as many as tool descriptions) |
-| The same as a resource read or a sampling request, reported by AAH-001 | 0 | 64 (as many as tool results) |
+| The same as a resource read or a sampling request, reported by AAH-001 at medium or above | 0 | 64 (as many as tool results) |
 | 30 benign servers' instructions, prompts and resources, reported | 0 | 0 |
 | 20 risky MCP client configurations, most behind `cmd /c`, a shell, `env` or a runner's subcommand, found | 8 | 20 |
 | 40 benign MCP client configurations, reported | 20 | 0 |
@@ -700,7 +711,8 @@ substitution. A fourth holds AAH-003's second search, for a credential file stag
 checked against ATLAS data release 2026.11 on 2026-12-20, when one ID the catalog used had been withdrawn and two
 names had changed; ATLAS renames techniques as agent attacks are catalogued, so check an ID before quoting it. The
 OWASP entries are from the 2025 list; the 2026 list, published 2026-10-27, renumbers several of them (Excessive
-Agency is LLM03 there and Supply Chain LLM04), so quote the year with the number.
+Agency is LLM03 there and Supply Chain LLM04), so the catalog writes the year into each: `LLM06:2025 Excessive
+Agency`.
 
 [`RETROSPECTIVE.md`](./RETROSPECTIVE.md) is the review these figures come from: what was wrong with the first
 version, what this one fixes, and what is still owed.

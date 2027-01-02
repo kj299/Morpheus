@@ -157,7 +157,13 @@ and each failure names what to update. These are the common ones:
 | Write a helper that already exists elsewhere | Import the existing one | `test_one_definition.py` |
 | List by hand, in a test, something a directory or file already lists | Read it from the source | `test_derived_counts.py` |
 | Change what a pipeline writes | Regenerate the recorded outputs (next section) | The harness for each pipeline |
-| Change the CPU, docs or C++ build environment in `dependencies.yaml` | Run `ci/scripts/cpu_env/make_lock.py` and re-run the tests in the new environment | `test_cpu_lock.py` |
+| Change the CPU, docs or C++ build environment in `dependencies.yaml` | Run `ci/scripts/cpu_env/make_lock.py` and re-run the tests in the new environment. A new lock takes no build under seven days old; `--allow-new NAME` takes one that fixes a flaw | `test_cpu_lock.py` |
+| Use a GitHub Action | Name it by its full commit, with the release in a comment beside it | `test_cpu_lock.py` |
+| Add a workflow | Name it in the test. It may read the repository and no more, needs a time limit for each job, and may not write an expression into a script | `test_cpu_lock.py` |
+| Install something in CI | Install it from a lock or a list that holds the digest of each file | `test_cpu_lock.py` |
+| Start Python in a workflow or a check script | Write `python -P`, so that a file of the repository cannot stand in for a module | `test_cpu_lock.py` |
+| Add a file that an agent, an editor or git acts on by itself, or anything new at the root | List it in the test, with its digest where the audit cannot read it | `test_agentic_hunt.py` |
+| Need a credential's shape in a test | Write it in two parts. No tracked file may hold one | `test_agentic_hunt.py` |
 | Change an input class's columns | Update `examples/behavioral_analytics/input_contracts.json`; `collector_contract.md` is generated from it | `test_input_contracts.py` |
 
 ## Regenerating recorded outputs
@@ -166,7 +172,8 @@ The pipelines are deterministic, and the tests hold them to recorded outputs byt
 *meant* to alter what a pipeline writes, regenerate the recordings and review the difference: an unexpected changed
 column is a defect, not noise.
 
-In order, since each step reads what the one before it wrote:
+The steps do not depend on one another, except that `make_fixtures.py` reads the samples `make_input_samples.py`
+wrote:
 
 ```bash
 # 1. The golden file of each pipeline you changed; CORPUS is the pipeline's name, such as telemetry
@@ -179,8 +186,10 @@ python tests/morpheus/determinism/run_golden.py CORPUS tests/morpheus/determinis
 (cd examples/behavioral_analytics && python make_input_samples.py && python fixtures/make_fixtures.py)
 ```
 
-Set `PYTHONHASHSEED=0` for these commands, as the tests do. If the sample events changed, the Splunk app's recorded
-search-head run describes the old events; [the validation notes](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/validate/VALIDATION.md)
+Any `PYTHONHASHSEED` gives the same bytes; the tests use two. The `application` pipeline and the sample events need
+the [model file stored in Git LFS](../fork_getting_started.md). If the sample events changed, the Splunk app's
+recorded search-head run describes the old events;
+[the validation notes](https://github.com/kj299/Morpheus/blob/main/examples/splunk_lineage_app/validate/VALIDATION.md)
 explain how to run it again.
 
 ## What CI runs
@@ -198,6 +207,10 @@ The workflow is `.github/workflows/fork-cpu.yaml`. On every pull request, and on
 - holds the Python a change adds or edits to yapf, isort and pylint's errors;
 - builds this documentation and checks its prose, so a broken build fails the pull request;
 - compiles the C++ core and its tests from your sources, with no GPU, and runs the C++ tests that need none.
+
+A second workflow, `.github/workflows/advisories.yaml` (Published flaws), asks OSV once a week, and when a lock changes,
+whether a locked package has a flaw nobody here has read. A failed run names it: move the package with
+`ci/scripts/cpu_env/make_lock.py`, or write in `ci/scripts/cpu_env/held_advisories.json` what holds it.
 
 The GPU path is checked by `ci/scripts/gpu_conformance.sh` on a machine with a card. You are not expected to run
 it; the run summary says when the GPU verdict no longer describes the code.

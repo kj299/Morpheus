@@ -154,7 +154,7 @@ jobs:
 
       - name: Overlay the fork's sources onto the installed package
         shell: bash -el {0}
-        run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
+        run: python -P ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
 
       # The list comes from the script as a value, so a script that fails stops the step here: a list read through
       # a pipe would be empty and pytest would be given nothing. It is the leg's files and, for a file the leg runs
@@ -165,34 +165,44 @@ jobs:
       # step ends as pytest did: this shell has no pipefail, and a pipe or an `||` after pytest would pass a leg
       # whose tests failed. tests/morpheus/determinism/test_cpu_tier_legs.py runs the step with a pytest that fails.
       #
+      # `-P`, here and in every other call of Python in these jobs, keeps the folder Python is started in, and the
+      # folder of the script it is given, off the import path. Without it a file named pytest.py at the root of the
+      # repository is what `python -m pytest` runs, and a leg passes with no test run. The two plugins are read from a
+      # folder that holds nothing else for the same reason: on the path, every file of ci/scripts/cpu_env is a module.
+      #
       # A pull request runs the short batching sweep and everything else runs the full one, a batch for every row of
       # every corpus: a push to the base, which is every merge, and a run started by hand. The sweep was most of the
       # time of the largest files. tests/morpheus/determinism/golden.py says what the short one keeps.
       - name: Run this leg of the CPU tiers
+        id: tests
         shell: bash -el {0}
         env:
           LEG: ${{ matrix.leg }}
           MORPHEUS_BATCH_SWEEP: ${{ github.event_name == 'pull_request' && 'short' || 'full' }}
         run: |
-          GIVEN="$(python ci/scripts/cpu_tier_legs.py arguments "${LEG}")"
+          GIVEN="$(python -P ci/scripts/cpu_tier_legs.py arguments "${LEG}")"
           mapfile -t TIERS <<< "${GIVEN}"
           echo "leg ${LEG}: ${#TIERS[@]} arguments for pytest"
-          export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
-          python -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider \
+          mkdir -p "${RUNNER_TEMP}/pytest-plugins"
+          cp ci/scripts/cpu_env/gpuless.py ci/scripts/cpu_env/tier_parts.py "${RUNNER_TEMP}/pytest-plugins"
+          export PYTHONPATH="${RUNNER_TEMP}/pytest-plugins${PYTHONPATH:+:$PYTHONPATH}"
+          python -P -m pytest "${TIERS[@]}" -p gpuless -m "not gpu_mode" --run_slow -q -p no:cacheprovider \
             -p tier_parts --junitxml="${RUNNER_TEMP}/cpu-tier-leg.xml"
 
       # What the run measured for each file, and for each part of a file this leg ran in part, in the log and the
       # summary: the seconds to balance the legs by the next time (`cpu_tier_legs.py record` reads them back from
       # the log). With no report to read, because pytest stopped before it wrote one, it says so and passes: the
-      # step before it has failed the leg already.
+      # step before it has failed the leg already. Where that step passed, something other than pytest ended it, and
+      # this one fails the leg.
       - name: Report the seconds each file took
         if: success() || failure()
         shell: bash -el {0}
         env:
           LEG: ${{ matrix.leg }}
+          TESTS: ${{ steps.tests.outcome }}
         run: |
-          python ci/scripts/cpu_tier_legs.py report "${RUNNER_TEMP}/cpu-tier-leg.xml" --leg "${LEG}" \
-            --title "CPU tier leg ${LEG}"
+          python -P ci/scripts/cpu_tier_legs.py report "${RUNNER_TEMP}/cpu-tier-leg.xml" --leg "${LEG}" \
+            --title "CPU tier leg ${LEG}" --tests "${TESTS}"
 
   # Rows per second per telemetry and lineage stage, normalized by a calibration workload and compared with
   # ci/artifacts/stage_throughput_baseline.json (guide 13, plan item 15). A stage below half its baseline is a
@@ -241,13 +251,11 @@ jobs:
 
       - name: Overlay the fork's sources onto the installed package
         shell: bash -el {0}
-        run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
+        run: python -P ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
 
       - name: Measure stage throughput
         shell: bash -el {0}
-        run: |
-          export PYTHONPATH="$GITHUB_WORKSPACE/ci/scripts/cpu_env${PYTHONPATH:+:$PYTHONPATH}"
-          python ci/scripts/stage_throughput.py --repeats 3
+        run: python -P ci/scripts/stage_throughput.py --repeats 3
 
   # The one check that stands for the CPU tiers, under the name the single job had, which a branch rule may name.
   # It needs every leg, the throughput job and the job that fetched the model for both, and passes only when each
@@ -278,7 +286,7 @@ jobs:
       # This runner has no GPU. Say so on every run, with how old the GPU verdict is against this code
       # (guide 13, plan item 9); the step only reports, and never fails the run.
       - name: Report the GPU verdict's age
-        run: python3 ci/scripts/gpu_verdict.py
+        run: python3 -P ci/scripts/gpu_verdict.py
 
       # Through the environment, as every value a step's script reads is here.
       - name: Fail unless every leg, the throughput job and the model's job succeeded
@@ -331,12 +339,12 @@ jobs:
       - name: Install what only pip carries
         shell: bash -el {0}
         run: |
-          python -m pip install --no-deps --require-hashes --only-binary :all: \
+          python -P -m pip install --no-deps --require-hashes --only-binary :all: \
             -r ci/scripts/cpu_env/linux-64-docs.lock.pip.txt
 
       - name: Overlay the fork's sources onto the installed package
         shell: bash -el {0}
-        run: python ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
+        run: python -P ci/scripts/cpu_env/overlay_fork_sources.py "$GITHUB_WORKSPACE"
 
       - name: Lint the Python the change adds or modifies
         shell: bash -el {0}

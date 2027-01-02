@@ -9,7 +9,7 @@
 #   python ci/scripts/cpu_env/make_lock.py cpu-build
 # then run what CI runs in the new environment before committing. tests/morpheus/determinism/test_cpu_lock.py fails
 # while this file's request hash is not the request's.
-# request-sha256: 320c9c7e3fd230394963602554702f2d7814cc0c3fd74e1dec12374dfd8780c0
+# request-sha256: f1cadc499817b2db7d8d68aaece62d6fe64c88528d9fcba842c4132412c8194d
 # platform: linux-64
 @EXPLICIT
 https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_10.conda#sha256:8f10809bcc745bca927dabc57eac358045e22aa1382a07af40253d2c55b9dfd8
@@ -17,7 +17,7 @@ https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda#s
 https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda#sha256:33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108
 https://conda.anaconda.org/conda-forge/linux-64/aws-c-common-0.9.29-hb9d3cd8_0.conda#sha256:b3b50f518e9afad383f6851bf7000cf8b343d7d3ca71558df233ee7b4bfc2919
 https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda#sha256:8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1
-https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda#sha256:9c1533f1cf784f0e250919c0c9762d0b0e6bc727a79290ffb7cea1ceca1d038c
+https://conda.anaconda.org/conda-forge/linux-64/openssl-3.5.10-h781a0a9_0.conda#sha256:57e4df9df78560e0399ed0c43d13889f9f3196a7d34da00b804dd22477dbf735
 https://conda.anaconda.org/conda-forge/linux-64/aws-c-cal-0.7.4-hae4d56a_2.conda#sha256:4bfed63898a1697364ce9621e1fc09c98f143777b0ca60655eb812efa5bf246d
 https://conda.anaconda.org/conda-forge/linux-64/aws-c-compression-0.2.19-h2bff981_2.conda#sha256:908a416ff3f62b09bed436e1f77418f54115412244734d3960b11d586dd0749f
 https://conda.anaconda.org/conda-forge/linux-64/s2n-1.5.5-h3931f03_0.conda#sha256:a6fa0afa836f8f26dea0abc180ca2549bb517932d9a88a121e707135d4bcb715
@@ -34,20 +34,21 @@ https://conda.anaconda.org/conda-forge/linux-64/aws-crt-cpp-0.28.3-hbe26082_8.co
 https://conda.anaconda.org/conda-forge/linux-64/keyutils-1.6.3-hebe6cf0_2.conda#sha256:924dd82710e33c07decb8e767a6ff6c2aaad812c350c8b933def7d90dc5d3e36
 https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda#sha256:5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3
 https://conda.anaconda.org/conda-forge/linux-64/libedit-3.1.20260512-pl5321h373387f_0.conda#sha256:45301f14f4eb66da57cfaf2d265f3eeee73f8b07e99614ee3afc5b26eea91126
-https://conda.anaconda.org/conda-forge/linux-64/libgcc-ng-16.2.0-h69a702a_10.conda#sha256:00f1b7ccc55c427041791ccc86d1c4d812fa11ff0178c4753f06dd146d620c2a
-https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-ng-16.2.0-hdf11a46_10.conda#sha256:e77b462d4580267d3e2544fef6a1c1ca66eb8d631a52a04d6a954ec7696638ec
-https://conda.anaconda.org/conda-forge/linux-64/krb5-1.21.3-h659f571_0.conda#sha256:99df692f7a8a5c27cd14b5fb1374ee55e756631b9c3d659ed3ee60830249b238
-https://conda.anaconda.org/conda-forge/linux-64/c-ares-1.32.3-h4bc722e_0.conda#sha256:3c5a844bb60b0d52d89c3f1bd828c9856417fe33a6102fd8bbd5c13c3351704a
+https://conda.anaconda.org/conda-forge/linux-64/krb5-1.22.5-h60a1d8a_2.conda#sha256:9b5a36ac350ec9f950361a8e1ad341f3e54d5cbf56d3799e82e00a49e9dee8c7
+https://conda.anaconda.org/conda-forge/linux-64/c-ares-1.34.9-hebe6cf0_0.conda#sha256:bd95dd25b80b5c4faf5349542377bf89b2794e23d0f7aa7f1c431e4f3b633f3c
 https://conda.anaconda.org/conda-forge/linux-64/libev-4.33-h280c20c_3.conda#sha256:e4418f68d01a6307c4431b585c71b584f40189877364e542ee87deb777f5e85b
 https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda#sha256:0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3
-https://conda.anaconda.org/conda-forge/linux-64/libnghttp2-1.64.0-h161d5f1_0.conda#sha256:b0f2b3695b13a989f75d8fd7f4778e1c7aabe3b36db83f0fe80b2cd812c0e975
+https://conda.anaconda.org/conda-forge/linux-64/libnghttp2-1.72.0-hc5e5977_0.conda#sha256:86ecf53b336ab32800724bfd8c989b35460d2262e1017cbe34b969762909d325
+https://conda.anaconda.org/conda-forge/linux-64/libgcc-ng-16.2.0-h69a702a_10.conda#sha256:00f1b7ccc55c427041791ccc86d1c4d812fa11ff0178c4753f06dd146d620c2a
+https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-ng-16.2.0-hdf11a46_10.conda#sha256:e77b462d4580267d3e2544fef6a1c1ca66eb8d631a52a04d6a954ec7696638ec
+https://conda.anaconda.org/conda-forge/linux-64/icu-75.1-he02047a_0.conda#sha256:71e750d509f5fa3421087ba88ef9a7b9be11c53174af3aa4d06aff4c18b38e8e
+https://conda.anaconda.org/conda-forge/linux-64/libpsl-0.23.1-hb13e988_3.conda#sha256:9a3d2028b192108768a0109b3c4dd4b742bc757277e4be1a046a7a3280314a7d
 https://conda.anaconda.org/conda-forge/linux-64/libssh2-1.11.1-h1814cea_3.conda#sha256:b797f345ab2f93a79650d3ff867564aec7ee1b2b68fe694e07d893aa15f330f1
 https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda#sha256:47d682b9f6d6ec9eb1a6e6c3e75ea6273e899e78fb7fc59f81d39745009fbc60
-https://conda.anaconda.org/conda-forge/linux-64/libcurl-8.14.1-h332b0f4_0.conda#sha256:b6c5cf340a4f80d70d64b3a29a7d9885a5918d16a5cb952022820e6d3e79dc8b
+https://conda.anaconda.org/conda-forge/linux-64/libcurl-8.23.0-ha042cf0_0.conda#sha256:d2db14d80efb4f2e76e76561c633f1767f7543987f2bcb54a067a9d264d432ab
 https://conda.anaconda.org/conda-forge/linux-64/aws-sdk-cpp-1.11.407-h25d6d5c_1.conda#sha256:f05d43f3204887cec9a9853a9217f06562b28161950b5485aed1f8afe42aad17
 https://conda.anaconda.org/conda-forge/linux-64/azure-core-cpp-1.13.0-h935415a_0.conda#sha256:b7e0a22295db2e1955f89c69cefc32810309b3af66df986d9fb75d89f98a80f7
 https://conda.anaconda.org/conda-forge/linux-64/azure-identity-cpp-1.8.0-hd126650_2.conda#sha256:f85452eca3ae0e156b1d1a321a1a9f4f58d44ff45236c0d8602ab96aaad3c6ba
-https://conda.anaconda.org/conda-forge/linux-64/icu-75.1-he02047a_0.conda#sha256:71e750d509f5fa3421087ba88ef9a7b9be11c53174af3aa4d06aff4c18b38e8e
 https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda#sha256:f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6
 https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda#sha256:1c8eed71afb44eb91bb021853327bf9ae32d42087cb099a2af129000b1cebabb
 https://conda.anaconda.org/conda-forge/linux-64/libxml2-2.13.9-h04c0eec_0.conda#sha256:5d12e993894cb8e9f209e2e6bef9c90fa2b7a339a1f2ab133014b71db81f5d88
@@ -205,7 +206,7 @@ https://conda.anaconda.org/rapidsai/linux-64/cudf-25.02.02-cuda12_py312_250303_g
 https://conda.anaconda.org/conda-forge/linux-64/gxx-12.1.0-h9ea6d83_10.tar.bz2#sha256:178342981f2f6d60eb4c150583b0f52f42232549f7929c5066e610881cbf8633
 https://conda.anaconda.org/conda-forge/linux-64/cxx-compiler-1.7.0-h00ab1b0_1.conda#sha256:cf895938292cfd4cfa2a06c6d57aa25c33cc974d4ffe52e704ffb67f5577b93f
 https://conda.anaconda.org/conda-forge/linux-64/libntlm-1.8-hebe6cf0_3.conda#sha256:e2abd4814b562672e7321e15bd0cf3450a18ab35d4e671eea169082125a278ab
-https://conda.anaconda.org/conda-forge/linux-64/cyrus-sasl-2.1.28-hd9c7081_0.conda#sha256:ee09ad7610c12c7008262d713416d0b58bf365bc38584dce48950025850bdf3f
+https://conda.anaconda.org/conda-forge/linux-64/cyrus-sasl-2.1.28-h932d562_3.conda#sha256:709c72af808cc3251a2a002b7f7a7082eaaf93649f432b6f23a344cbcf399e3b
 https://conda.anaconda.org/conda-forge/linux-64/cython-3.0.12-py312h2614dfc_0.conda#sha256:de815476da537b911e2ceeb7f76b445d0c76b3d5fad35600ed28bc8d19302127
 https://conda.anaconda.org/conda-forge/noarch/distro-1.9.0-pyhd8ed1ab_1.conda#sha256:5603c7d0321963bb9b4030eadabc3fd7ca6103a38475b4e0ed13ed6d97c86f4e
 https://conda.anaconda.org/conda-forge/linux-64/gtest-1.14.0-h434a139_2.conda#sha256:ab0e85e60f03c97802437c93577d03f5352dc0cde3f38abefda41dae99a576b0

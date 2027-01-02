@@ -46,10 +46,21 @@ environments to lock or none for every one:
 
     python ci/scripts/cpu_env/make_lock.py cpu-docs
 
+A new lock takes no package built in the last seven days, unless one of the committed locks holds it already: most
+packages a stolen account publishes are found and withdrawn within days. Where the newest build is younger, the solve is
+asked again without that version. A fix that cannot wait is let in by name, which puts the decision in the command:
+
+    python ci/scripts/cpu_env/make_lock.py cpu-docs --allow-new openssl
+
+The age is counted from the time the package was built, by the clock of the machine that built it: the channel's index
+gives that time and no time of upload, so a builder who sets the clock back is not seen. Pip's index gives the time of
+upload, and pip is told to hold to the same seven days, whatever the committed list holds.
+
 A new lock is a new environment: run what CI runs in it before committing it.
 """
 
 import argparse
+import functools
 import glob
 import hashlib
 import json
@@ -59,6 +70,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import typing
 
 ENVIRONMENTS = {
@@ -79,6 +91,13 @@ whose build would run code of its own."""
 
 MATRIX = {"cpu-build": "cuda-128_arch-x86_64"}
 """A file key's matrix as the generator spells it in the request's name, where it is more than the architecture."""
+
+MINIMUM_AGE_DAYS = 7
+"""How old a package's build is before a new lock takes it. A build in a committed lock, or one `--allow-new` names, is
+taken at any age."""
+
+SOLVES = 8
+"""How often a solve is asked again without the versions that are too new before the run gives up."""
 
 
 def request_path(key: str) -> str:
@@ -171,6 +190,62 @@ def package_digests(prefix: str) -> dict[str, str]:
     return digests
 
 
+def locked_urls(root: str) -> set[str]:
+    """The URL of every package the committed locks hold."""
+    urls = set()
+
+    for path in ENVIRONMENTS.values():
+        with open(os.path.join(root, path), encoding="utf-8") as handle:
+            urls.update(line.partition("#")[0].strip() for line in handle if line.startswith("https://"))
+
+    return urls
+
+
+def too_new(packages: list[dict], known: set[str], allowed: typing.Iterable[str], now: float) -> list[str]:
+    """
+    The versions a solve must do without, as `name!=version`: of each package built less than `MINIMUM_AGE_DAYS` ago.
+
+    `packages` are the records of a solve. One whose URL is in `known` is in a committed lock already, and one whose
+    name is in `allowed` was let in by the command. A record with no time of build is a `KeyError` and not an old one.
+    """
+    versions = []
+
+    for package in packages:
+        built = package["timestamp"]
+        # A channel's index gives milliseconds or seconds, and a second's count reaches this in the year 5138.
+        built = built / 1000 if built > 1e11 else built
+
+        if (now - built < MINIMUM_AGE_DAYS * 86400 and package["url"] not in known and package["name"] not in allowed):
+            versions.append(f"{package['name']}!={package['version']}")
+
+    return sorted(versions)
+
+
+def _solved(create: list[str], refused: list[str]) -> list[dict]:
+    """The records of the packages `create`, a micromamba command, would install without the versions in `refused`."""
+    return json.loads(_run(*create, "--dry-run", "--json", *refused))["actions"]["LINK"]
+
+
+def without_the_newest(solve: typing.Callable[[list[str]], list[dict]],
+                       known: set[str],
+                       allowed: typing.Iterable[str],
+                       now: float) -> list[str]:
+    """Ask `solve` again until it takes nothing too new, and return the versions it had to be told to do without."""
+    refused = []
+
+    for _ in range(SOLVES):
+        found = too_new(solve(refused), known, allowed, now)
+
+        if (not found):
+            return refused
+
+        print(f"less than {MINIMUM_AGE_DAYS} days old, solving again without: {' '.join(found)}")
+        refused += found
+
+    raise ValueError(f"after {SOLVES} solves the newest packages are still less than {MINIMUM_AGE_DAYS} days old: "
+                     f"{' '.join(found)}; wait, or name what cannot wait with --allow-new")
+
+
 def render(explicit: str, digests: dict[str, str], digest: str, key: str = "cpu-test") -> str:
     """
     The lock file's text: the header, then micromamba's explicit export from its `@EXPLICIT` line on, each package's
@@ -203,6 +278,12 @@ def main(argv: typing.Optional[list] = None) -> int:
     parser.add_argument("--keep",
                         help="Create the solved environment at this prefix and keep it, to run CI's steps "
                         "in. With one environment only.")
+    parser.add_argument("--allow-new",
+                        action="append",
+                        default=[],
+                        metavar="NAME",
+                        help=f"Take this package even where it was built less than {MINIMUM_AGE_DAYS} days ago. "
+                        "May be given more than once.")
     arguments = parser.parse_args(argv)
     keys = arguments.keys or list(ENVIRONMENTS)
 
@@ -211,6 +292,10 @@ def main(argv: typing.Optional[list] = None) -> int:
 
     root = os.path.abspath(arguments.root)
     _run(arguments.generator, cwd=root)
+    known = locked_urls(root)
+    now = time.time()
+    # Read by every pip this starts, micromamba's own included.
+    os.environ["PIP_UPLOADED_PRIOR_TO"] = f"P{MINIMUM_AGE_DAYS}D"
 
     for key in keys:
         request = os.path.join(root, request_path(key))
@@ -220,7 +305,9 @@ def main(argv: typing.Optional[list] = None) -> int:
 
         with tempfile.TemporaryDirectory() as scratch:
             prefix = arguments.keep or os.path.join(scratch, "env")
-            subprocess.run([arguments.micromamba, "create", "--yes", "--prefix", prefix, "--file", request], check=True)
+            create = [arguments.micromamba, "create", "--yes", "--prefix", prefix, "--file", request]
+            refused = without_the_newest(functools.partial(_solved, create), known, arguments.allow_new, now)
+            subprocess.run([*create, *refused], check=True)
             explicit = _run(arguments.micromamba, "env", "export", "--prefix", prefix, "--explicit", "--no-md5")
             locked = render(explicit, package_digests(prefix), request_digest(root, key), key)
             pinned = ""

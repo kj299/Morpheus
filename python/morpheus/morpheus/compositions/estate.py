@@ -20,7 +20,7 @@ in its own week, and nothing connected a person authenticating to an identity pr
 were sitting at. `Chain assembly - cross-layer risk` fires on `dc(osi_layer) >= 3` and had nothing to fire on.
 
 This module is the estate where they meet. Layers 1 and 2 are the telemetry corpus unchanged -- the same hour,
-the same three ports, the same planted hub, spoof, flood and bypass -- and layer 5 is the desk authentications
+the same ports, the same planted hub, spoof, flood and bypass -- and layer 5 is the desk authentications
 the people at those ports made during that hour. Two bindings carry a principal down to a port:
 
 - **The directory** (`user_principal` to `dot1x_identity`) is supplied, not derived. Which 802.1X identity a

@@ -375,6 +375,11 @@ def _names_as_worktree(root: str, folder: str) -> bool:
     return bool(files) and os.path.realpath(os.path.join(directory, files)) == root and _within(folder, directory)
 
 
+def in_checkout(repo: str, path: str) -> bool:
+    """Whether the file at `path` lies in the checkout that `repo` is in."""
+    return _within(path, _checkout_root(repo))
+
+
 def hooks_folder(repo: str) -> str:
     """
     The folder git runs the hooks of the checkout at `repo` from, for a hook to be written into.
@@ -748,7 +753,7 @@ def _texts(repo: str, names: list) -> tuple:
 def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tuple:
     """
     The files an agent or editor acts on unasked that differ between two revisions of `repo`, as
-    `(carriers, submodules, links_left, unread)`. Each carrier is `(path, change, text, file)`: `change` is
+    `(carriers, submodules, links_left, unread, dotted)`. Each carrier is `(path, change, text, file)`: `change` is
     `added` or `changed`, `text` is the file at `new`, or `None` where it is a symbolic link, a submodule, too
     large to be one of these files, unreadable or left unread, and `file` is the file a symbolic link above it
     leads to, where the path is one only through that link. A file the update removed is not listed.
@@ -758,6 +763,7 @@ def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tupl
     repository, so nothing here reads them, and the caller says so. `links_left` counts the symbolic links that
     were not followed because the revision holds more of them, or more files behind them, than are followed.
     `unread` holds the paths of the carriers left unread because the audit had read `MAX_AUDIT_BYTES` of them.
+    `dotted` holds the other files under a name that starts with a dot (`mcp_audit.dot_file`), which are not read.
 
     `whole` says `old` is the empty tree, so every such file of `new` is wanted and not only an update's.
 
@@ -787,6 +793,7 @@ def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tupl
     fields = raw.decode("utf-8", "surrogateescape").split("\0")
     found = []
     submodules = []
+    dotted = []
     changed = {}
 
     for (header, path) in zip(fields[0::2], fields[1::2]):
@@ -809,6 +816,10 @@ def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tupl
             continue
 
         if (kind is None):
+            # A link where a carrier's folder stands is followed below, and what it leads to is read.
+            if (mcp_audit.dot_file(path) and not (parts[1] == LINK and mcp_audit.carrier_folder(path))):
+                dotted.append(path)
+
             continue
 
         folder = mcp_audit.skill_modules_folder(path)
@@ -820,8 +831,9 @@ def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tupl
 
             continue
 
-        # The one script name is reported for standing there, whatever it holds, so it is not read.
-        found.append((path, change, None if parts[1] in (LINK, SUBMODULE) or kind == "payload" else parts[3], ""))
+        # One that is reported for standing there, whatever it holds, is not read.
+        found.append(
+            (path, change, None if parts[1] in (LINK, SUBMODULE) or kind in mcp_audit.KNOWN_BY_PATH else parts[3], ""))
 
     (linked, unfollowed, links_left) = _through_links(repo, new, None if whole else changed)
     listed = {name for (name, *_) in found}
@@ -842,7 +854,7 @@ def changed_carriers(repo: str, old: str, new: str, whole: bool = False) -> tupl
     unread = sorted(path for ((path, *_), left) in zip(found, over) if left)
     found = [(path, change, text, file) for ((path, change, _, file), text) in zip(found, texts)]
 
-    return (sorted(found), sorted(submodules), links_left, unread)
+    return (sorted(found), sorted(submodules), links_left, unread, sorted(dotted))
 
 
 def audit_update(repo: str,
@@ -880,11 +892,11 @@ def audit_update(repo: str,
     whole = whole or old is None or NO_COMMIT.fullmatch(old) is not None
 
     if (whole):
-        (carriers, submodules, links_left, unread) = changed_carriers(repo, empty_tree(repo), new, whole=True)
+        (carriers, submodules, links_left, unread, dotted) = changed_carriers(repo, empty_tree(repo), new, whole=True)
         carriers = [(path, mcp_audit.PRESENT, text, file) for (path, _, text, file) in carriers]
         unchanged = False
     else:
-        (carriers, submodules, links_left, unread) = changed_carriers(repo, old, new)
+        (carriers, submodules, links_left, unread, dotted) = changed_carriers(repo, old, new)
         trees = _git(repo, "rev-parse", f"{old}^{{tree}}", f"{new}^{{tree}}").split()
         unchanged = trees[0] == trees[1]
 
@@ -921,6 +933,8 @@ def audit_update(repo: str,
             "submodules": [text_indicators.clean(path, 160) for path in submodules[:MAX_SUBMODULES_NAMED]],
             "submodules_not_read": len(submodules),
             "links_not_followed": links_left,
+            "dot_files": [text_indicators.clean(path, 160) for path in dotted[:MAX_SUBMODULES_NAMED]],
+            "dot_files_not_read": len(dotted),
             "carriers_not_read": len(unread),
             "carriers_not_read_examples": [text_indicators.clean(path, 160) for path in unread[:MAX_SUBMODULES_NAMED]]
         },

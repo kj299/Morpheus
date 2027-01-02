@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the TC-0 context store, and the bitemporal answers the store exists to give.
+Six of control 13's seven checks against the TC-0 context store, and the bitemporal answers the store exists to give.
 
 Every case in the corpus is asserted as a pair: what the context said as known at the event's time, and what it says
 with everything recorded since. A store with one time axis would give one answer for both, and for most of the corpus

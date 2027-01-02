@@ -21,8 +21,8 @@ corpus with the anomalies planted in it. Each must fire exactly where it was pla
 fields an analyst needs to trace it. The stanzas are then read from the app itself, so the SPL and the Python
 cannot drift apart silently.
 
-The two layer 1 rules and the five layer 2 rules are asserted end to end here, corpus and stanza both. The two layer
-5 rules are asserted against their own corpus in `test_session_harness.py` and against their expected row counts in
+The layer 1 and layer 2 rules named here are asserted end to end, corpus and stanza both. The layer 5 rules are
+asserted against their own corpus in `test_session_harness.py` and against their expected row counts in
 `test_splunk_validation_package.py`, because both of those already hold the layer 5 pipeline; what they are
 checked for here is the half neither of those covers -- that the SPL names the columns the stages emit, and that
 the scheduling follows Part 5's discipline.
@@ -49,6 +49,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # pylint: disable=wrong-import-position
 import golden  # noqa: E402
 import telemetry_pipeline as tp  # noqa: E402
+
+# The corpora's modules resolve their names when they are imported, which pylint cannot follow.
+# pylint: disable=no-member
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 APP_DEFAULT = os.path.join(REPO_ROOT, "examples", "splunk_lineage_app", "TA-morpheus-lineage", "default")

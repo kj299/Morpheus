@@ -109,12 +109,13 @@ class TC2BindingStage(CheckpointMixin, GpuAndCpuMixin, SinglePortStage):
     estate where nothing moved. A binding that is still open has not been emitted yet and is held in memory until
     something ends it.
 
-    **Two inputs let a source say so, rather than leave the end to inference.** With `action_column`, a row whose
-    action is one of `stop_values` closes the key's open binding at that row's time, as an explicit end:
-    `bind_end_observed` is true on exactly these. With `snapshot_scope_columns`, rows that carry no action are read
-    as a full-table snapshot of the scope those columns name -- a switch's whole MAC table, stamped at one instant --
-    and when the scope's next snapshot begins, every binding in it that the previous one no longer listed is closed
-    as `snapshot_absent`, one tick past its last sighting. Which source yields which reason:
+    **Three inputs let a source say so, rather than leave the end to inference.** With `grant_seconds_column`, a row
+    carrying a positive term grants the binding until that term runs out, and a renewal extends it. With
+    `action_column`, a row whose action is one of `stop_values` closes the key's open binding at that row's time, as
+    an explicit end: `bind_end_observed` is true on exactly these. With `snapshot_scope_columns`, rows that carry no
+    action are read as a full-table snapshot of the scope those columns name -- a switch's whole MAC table, stamped at
+    one instant -- and when the scope's next snapshot begins, every binding in it that the previous one no longer
+    listed is closed as `snapshot_absent`, one tick past its last sighting. Which source yields which reason:
 
     - a switch MAC table walked on a cadence yields `snapshot_absent` in snapshot mode, and `idle_timeout` without;
     - MAC notification traps, RADIUS accounting stops and DHCP releases yield `explicit`, when they arrive;

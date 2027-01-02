@@ -22,7 +22,8 @@
 #   SPLUNK_PASSWORD='choose-one' examples/splunk_lineage_app/validate/run_search_head.sh
 #
 # The container is left running so a search can be rerun by hand at http://localhost:8000, on this machine only.
-# `SPLUNK_PASSWORD=any docker compose down -v` in this directory removes it and its data.
+# `SPLUNK_PASSWORD=any docker compose down -v` in this directory removes it and its data. Do that when the run is done:
+# this Splunk release has published critical flaws, which docker-compose.yml names.
 
 set -euo pipefail
 

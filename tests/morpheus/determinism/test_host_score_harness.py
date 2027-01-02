@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-Control 13's six checks against the host segment, and what its learned scores say about the corpus's hosts.
+Six of control 13's seven checks against the host segment, and what its learned scores say about the corpus's hosts.
 
 The host segment is the first composition in this fork whose rows are built rather than collected: one row per
 machine per hour, reduced from three classes' rows by `EntityFrameStage`. So the checks ask two things the other
@@ -40,6 +40,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import golden  # noqa: E402
 import host_identity  # noqa: E402
 import host_score_pipeline as hs_  # noqa: E402
+
+# The corpora's modules resolve their names when they are imported, which pylint cannot follow.
+# pylint: disable=no-member
 
 RISING_WINDOWS = 4
 RISE_SIGMAS = 1.5

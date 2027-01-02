@@ -428,8 +428,8 @@ class BindingCloser(StateMixin):
         """
         End a binding because the source said it ended.
 
-        This is the only end that is a fact rather than an inference, so the given time is used directly, subject
-        only to the half-open floor that keeps the last observation inside its own interval.
+        This is the one end the source reports when it happens, so the given time is used directly, subject only to
+        the half-open floor that keeps the last observation inside its own interval.
 
         Parameters
         ----------

@@ -150,7 +150,7 @@ def test_applications_and_devices_are_counted_the_same_way(config: Config):
 def test_a_dropped_field_is_an_omission_rather_than_a_new_application(config: Config, absent):
     # The defect this separation exists to prevent. Were the omission observed as a value, `appincrement` would
     # rise the first time a collector dropped the field and stay raised, so a gap in collection would read as an
-    # application the principal had never used before -- and R-B-L5-002 reads exactly that column.
+    # application the principal had never used before -- and the session models are scored on that column.
     meta = run(config, frame(3, apps=["vpn", absent, "vpn"]))
 
     assert column_values(meta, "appincrement") == [1, None, 1]

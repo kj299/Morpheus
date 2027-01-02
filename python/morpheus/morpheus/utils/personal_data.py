@@ -42,12 +42,14 @@ The six categories:
   against the binding tables, which is the whole point of them.
 - `OPERATIONAL` -- about a network element, a flow, or the pipeline, and not about a person.
 
-**Three column names mean different things in different telemetry classes, and a minimization policy that missed
+**Some column names mean different things in different telemetry classes, and a minimization policy that missed
 that would be wrong in both directions.** `device_id` is a switch at layers 1 and 2 and a person's laptop at
-layer 5; `entity_key` and `chain_anchor` are a switch port in one class and the principal themselves in another.
-They are listed in `AMBIGUOUS` rather than given a category, and `classify` refuses to answer for them without
-being told the class. Guessing would either drop the switch identifier and break the identifier ladder, or keep
-the laptop and call the result minimized.
+layer 5; `entity_key` is a switch port in one class and the principal themselves in another, and `context_entity`
+and `context_key` are a principal on an identity record and a host on an asset record. They are listed in
+`AMBIGUOUS` rather than given a category, and `classify` refuses to answer for them without being told the class.
+Guessing would either drop the switch identifier and break the identifier ladder, or keep the laptop and call the
+result minimized. `chain_anchor` differs from row to row within one class, so it is in `PER_ROW`, and `classify`
+refuses to answer for it even when told the class.
 
 **The layer 3 additions follow the same rule and land in two places.** A flow's counts, ratios, rhythms and TTL
 reference are `profiles`: they are what this design derives about a host's behaviour, and a host is a person's
@@ -68,11 +70,13 @@ sit beside it exist to re-identify, and they still will.
 history, and both routinely carry an identifier inside them -- a user's name in an internal hostname, an account
 number in a REST path. They are classified as `PROFILES`, because one category per column is what this module
 can say, but a reader choosing a minimization policy should treat them as the worst of that category. What makes
-them tractable is that neither shipped layer 7 rule needs them at the wire. R-D-L7-005 reads counts the stage
-computed, never the path itself, so `url_path` can be dropped outright. R-B-L7-001 counts *distinct* subdomains,
-and a keyed digest preserves distinctness exactly, so `dns_subdomain` and `query_name` can be pseudonymized and
-the rule returns the same answer. Both claims are asserted in `tests/morpheus/determinism/test_application_harness.py`
-rather than left here.
+them tractable is that no shipped layer 7 rule needs them as they were sent to decide. R-D-L7-005 reads counts the stage
+computed, never the path itself, so it answers the same with `url_path` dropped. R-B-L7-001 counts *distinct*
+subdomains, and a keyed digest preserves distinctness exactly, so `dns_subdomain` and `query_name` can be
+pseudonymized and the rule returns the same answer. Both claims are asserted in
+`tests/morpheus/determinism/test_application_harness.py` rather than left here. One rule shows the path: R-B-L7-003
+tables `url_path` as the place a secret was sent to, so dropping the column costs that rule's row its destination's
+path, and keeping it puts the path in `behavior_risk` too.
 
 The SaaS sub-class adds `target_object`, the name of what a principal read -- a file, a site, a record -- which is
 the same kind of column as `url_path` and is treated the same way. Neither SaaS rule reads it: R-B-L7-002 reads a

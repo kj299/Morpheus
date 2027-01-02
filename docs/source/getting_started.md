@@ -20,9 +20,10 @@ limitations under the License.
 > **Note for this fork**: The pre-built containers and Conda packages this page describes come from the upstream project and do not
 > hold this fork's stages. To go from a clone of this fork to a running pipeline and passing tests, with no GPU and
 > nothing to build, follow [Getting Started with This Fork on a CPU](./fork_getting_started.md). For a GPU run, build
-> the development container as below and run `ci/scripts/gpu_conformance.sh` inside it.
+> the development container, as [Build in Docker Container](./developer_guide/contributing.md#build-in-docker-container)
+> describes, and run `ci/scripts/gpu_conformance.sh` inside it.
 
-There are three ways to get started with Morpheus:
+There are four ways to get started with Morpheus:
 - [Using pre-built Docker containers](#using-pre-built-docker-containers)
 - [Using the Morpheus Conda packages](#using-morpheus-conda-packages)
 - [Building the Morpheus Docker container](#building-the-morpheus-container)
@@ -37,14 +38,13 @@ More advanced users, or those who are interested in using the latest pre-release
 - [CUDA 12.8](https://developer.nvidia.com/cuda-12-8-0-download-archive)
 - [Docker](https://docs.docker.com/get-docker/)
 - [The NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html#installation)
-- NVIDIA Driver >=525,<580 (currently Morpheus is not compatible with NVIDIA Driver versions 580+ due to a known issue with Numba refer to [#2305](https://github.com/nv-morpheus/Morpheus/issues/2305))
+- NVIDIA Driver >=525,<580. This is upstream's range: it reports a known issue with Numba on driver versions 580+, refer to [#2305](https://github.com/nv-morpheus/Morpheus/issues/2305). The GPU runs this fork has recorded used newer drivers, refer to [Known Issues](./extra_info/known_issues.md#issues-specific-to-this-fork)
 
 > **Note for Arm64/AArch64 users:**
 >
-> This is about upstream's pre-built containers. The container this fork builds is for `amd64` only.
+> This fork builds and tests `x86_64` only: its environment files, its lock files and its container are for that architecture.
 >
-> In testing, performance issues were observed running on Ubuntu 22.04 and switching to Ubuntu 24.04 resolved the issues. Arm64 users should consider upgrading to the latest release of their Linux distribution.
-> In addition to this, Arm64 users should be aware that most but not all Morpheus pipelines are supported on Arm64. Refer to the [Known Issues](./extra_info/known_issues.md) document for more information.
+> What follows is upstream's advice for its own pre-built containers. In testing, performance issues were observed running on Ubuntu 22.04 and switching to Ubuntu 24.04 resolved the issues. Arm64 users should consider upgrading to the latest release of their Linux distribution.
 
 > **Note about Docker:**
 >
@@ -58,6 +58,7 @@ More advanced users, or those who are interested in using the latest pre-release
     ```bash
     docker pull nvcr.io/nvidia/morpheus/morpheus:25.06-runtime@sha256:d0e62171420ee98d30ecd40958ecb08695f0a28e49c8cb2e3a478f70ee8325bf
     ```
+    Upstream's Dockerfile for that release installs PyTorch 2.4.0, which has published vulnerabilities. Before loading a model file from someone else in it, read [what the Conda page says about that version](./conda_packages.md#install-additional-pypi-dependencies).
 
 > **Note about Morpheus versions:**
 >
@@ -101,9 +102,9 @@ cd $MORPHEUS_ROOT
 
 ### Git LFS
 
-The large model and data files in this repo are stored using [Git Large File Storage (LFS)](https://git-lfs.github.com/). Only those files which are strictly needed to run Morpheus are downloaded by default when the repository is cloned.
+The large model and data files in this repo are stored using [Git Large File Storage (LFS)](https://git-lfs.github.com/). None of them is downloaded when the repository is cloned: in their place the clone holds small text files that name them.
 
-The `scripts/fetch_data.py` script can be used to fetch the Morpheus pre-trained models, and other files required for running the training/validation scripts and example pipelines.
+The `scripts/fetch_data.py` script fetches the Morpheus pre-trained models, and other files required for running the training/validation scripts and example pipelines.
 
 If any data-related issues occur when running the pipeline, the script should be rerun outside the container.
 
@@ -275,53 +276,41 @@ The CLI allows for an easy way to query the available stages for each pipeline t
 
 > **Note**: While most stages are available from the CLI, a small subset of stages, and configuration options for stages are unavailable from the CLI and can only be used via the Python API.
 
+The three pipeline types, `pipeline-nlp`, `pipeline-fil` and `pipeline-other`, offer the same stages. They differ in the options of the pipeline itself: `pipeline-nlp` takes `--model_seq_length`, for example, and `pipeline-fil` takes `--columns_file`. The listing below is shortened; the command prints every stage.
+
 ```
-$ morpheus run pipeline-nlp --help
-Usage: morpheus run pipeline-nlp [OPTIONS] COMMAND1 [ARGS]... [COMMAND2 [ARGS]...]...
+$ morpheus run pipeline-other --help
+Usage: morpheus run pipeline-other [OPTIONS] COMMAND1 [ARGS]... [COMMAND2
+                                   [ARGS]...]...
 
 <Help Paragraph Omitted>
 
 Commands:
-  buffer        (Deprecated) Buffer results.
-  delay         (Deprecated) Delay results for a certain duration.
-  deserialize   Messages are logically partitioned based on the pipeline config's `pipeline_batch_size` parameter.
-  dropna        Drop null data entries from a DataFrame.
-  from-file     Load messages from a file.
-  from-kafka    Load messages from a Kafka cluster.
-  gen-viz       (Deprecated) Write out visualization DataFrames.
-  mlflow-drift  Report model drift statistics to ML Flow.
-  monitor       Display throughput numbers at a specific point in the pipeline.
-  serialize     Includes & excludes columns from messages.
-  to-file       Write all messages to a file.
-  to-kafka      Write all messages to a Kafka cluster.
-  trigger       Buffer data until the previous stage has completed.
-  validate      Validate pipeline output for testing.
+  agentic-hunt        Run the agentic AI hunts on agent telemetry and write
+                      each row's findings.
+  ...
+  deserialize         Messages are logically partitioned based on the pipeline
+                      config's `pipeline_batch_size` parameter.
+  ...
+  from-file           Load messages from a file.
+  ...
+  from-kafka          Load messages from a Kafka cluster.
+  ...
+  monitor             Display throughput numbers at a specific point in the
+                      pipeline.
+  ...
+  siem-wire           Render a batch's timestamps into the wire format the
+                      SIEM's parsing configuration expects.
+  ...
+  tc1-rate            Write each port's error, discard and traffic rates, and
+                      measure the error rate and the traffic against the
+                      port's own history.
+  ...
+  to-file             Write all messages to a file.
+  ...
+  window-seal         Group rows into fixed event-time windows and emit each
+                      window once it is deterministically sealed.
 ```
-
-And for the FIL pipeline:
-```
-$ morpheus run pipeline-fil --help
-Usage: morpheus run pipeline-fil [OPTIONS] COMMAND1 [ARGS]... [COMMAND2 [ARGS]...]...
-
-<Help Paragraph Omitted>
-
-Commands:
-  buffer          (Deprecated) Buffer results.
-  delay           (Deprecated) Delay results for a certain duration.
-  deserialize     Messages are logically partitioned based on the pipeline config's `pipeline_batch_size` parameter.
-  dropna          Drop null data entries from a DataFrame.
-  from-file       Load messages from a file.
-  from-kafka      Load messages from a Kafka cluster.
-  mlflow-drift    Report model drift statistics to ML Flow.
-  monitor         Display throughput numbers at a specific point in the pipeline.
-  serialize       Includes & excludes columns from messages.
-  to-file         Write all messages to a file.
-  to-kafka        Write all messages to a Kafka cluster.
-  trigger         Buffer data until the previous stage has completed.
-  validate        Validate pipeline output for testing.
-```
-
-> **Note**: The available commands for different types of pipelines are not the same. This means that the same stage may have different options when used in different pipelines. Check the CLI help for the most up-to-date information during development.
 
 ## Next Steps
 * [Morpheus Examples](./examples.md) - Example pipelines using both the Python API and command line interface

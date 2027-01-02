@@ -167,8 +167,8 @@ files; `tests/morpheus/utils/test_splunk_transport.py` fails when the two differ
 |---|---|---|---|
 {rows}
 
-The table is the inventory, not what runs today: no segment runner writes `binding:bucketed`, `binding:l2:open` or
-`morpheus:edge` yet. The app's README says what stays empty until a deployment renders the bucketed rows itself.
+The table is the inventory, not what runs today: no segment runner writes `binding:bucketed` or `binding:l2:open`
+yet. The app's README says what stays empty until a deployment renders the bucketed rows itself.
 
 ## Kafka, with Splunk Connect for Kafka
 

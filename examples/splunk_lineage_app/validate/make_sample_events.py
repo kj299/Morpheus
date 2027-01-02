@@ -63,9 +63,10 @@ SESSION_CLASS_SOURCETYPES = {
 }
 """The layer 5 classes, which come from their own corpus and their own pipeline.
 
-Both go on one sourcetype. A deployment could split them, and the app's stanza does not care -- but the two
-layer 5 rules read only the authentication columns, and sending the session records on the same sourcetype is
-what proves those rules stay quiet on rows that carry none of the fields they filter on.
+Both go on one sourcetype. A deployment could split them, and the app's stanza does not care -- but the rules on
+sign-ins read only the authentication columns, and sending the session records on the same sourcetype is what
+proves those rules stay quiet on rows that carry none of the fields they filter on. R-B-L5-005 reads the session
+records.
 """
 
 CAMPAIGN_SOURCETYPES = {
@@ -135,10 +136,12 @@ def _scored(by_sourcetype: dict, frame, sourcetype: str):
 def _health(by_sourcetype: dict, module, result):
     """The health records a deployment's health branch would write for one corpus's sealed output."""
     from morpheus.compositions import envelope  # pylint: disable=import-outside-toplevel
-    from morpheus.stages.lineage.pipeline_health_stage import (  # pylint: disable=import-outside-toplevel
-        DEFAULT_MIN_BUCKETS, )
+    from morpheus.stages.lineage import pipeline_health_stage  # pylint: disable=import-outside-toplevel
 
-    records = envelope.health(module.build_pipeline_config(), result, module.PERIOD_SECONDS, DEFAULT_MIN_BUCKETS)
+    records = envelope.health(module.build_pipeline_config(),
+                              result,
+                              module.PERIOD_SECONDS,
+                              pipeline_health_stage.DEFAULT_MIN_BUCKETS)
 
     if (len(records) > 0):
         by_sourcetype.setdefault(HEALTH_SOURCETYPE, []).extend(_render(records, HEALTH_SOURCETYPE))

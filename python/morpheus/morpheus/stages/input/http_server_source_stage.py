@@ -61,7 +61,7 @@ class HttpServerSourceStage(GpuAndCpuMixin, PreallocatorMixin, ConfigurableOutpu
         The address to bind the HTTP server to.
     port : int, default 8080
         The port to bind the HTTP server to.
-    endpoint : str, default "/"
+    endpoint : str, default "/message"
         The endpoint to listen for requests on.
     method : `morpheus.utils.http_utils.HTTPMethod`, optional, case_sensitive = False
         HTTP method to listen for. Valid values are "POST" and "PUT".
@@ -271,7 +271,7 @@ class HttpServerSourceStage(GpuAndCpuMixin, PreallocatorMixin, ConfigurableOutpu
                 headers: dict = None
                 try:
                     # Intentionally not using self._queue_timeout here since that value is rather high
-                    (df, headers) = self._queue.get(block=False, timeout=0.1)
+                    (df, headers) = self._queue.get(block=False, timeout=0.1)  # pylint: disable=unpacking-non-sequence
                     self._queue_size -= 1
                 except queue.Empty:
                     if (not self._http_server.is_running() or self.is_stop_requested()

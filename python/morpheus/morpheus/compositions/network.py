@@ -24,7 +24,7 @@ hosts did on ordinary days -- a workstation reaching its three servers in the wo
 the addresses it is about to lease, clients querying the DNS server -- and is quiet by construction: nothing in it
 should fire, and the harness asserts that nothing does.
 
-Into the scored hours are planted the things the eight layer 3 rules exist to see, each with the case beside it
+Into the scored hours are planted the things the layer 3 rules exist to see, each with the case beside it
 that must stay quiet:
 
 - a **scan**: one workstation reaching more internal addresses in each successive hour, far beyond anything its
@@ -203,7 +203,7 @@ def run_pipeline(config: Config,
         caller's to vary.
     impose_order : bool, default = True
         Place `TotalOrderStage` ahead of the stateful stages. The permutation check's negative control turns it
-        off, and every stage here is cumulative, so the difference is visible.
+        off, and the stateful stages are cumulative, so the difference is visible.
     context : `morpheus.compositions.estate_context.EstateContext`
         The estate's context; the asset inventory is required, for the destination's role, and so is the
         `estate_networks` extra, for which way each flow runs.

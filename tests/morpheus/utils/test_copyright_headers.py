@@ -244,11 +244,59 @@ def test_the_c_plus_plus_checks_read_a_name_whole(branch, tmp_path):
     (done, calls) = branch("bash", "ci/scripts/cpp_checks.sh", SKIP_IWYU="", SKIP_CLANG_TIDY="1", SKIP_CLANG_FORMAT="1")
     missing = done.stdout.split("Missing `#pragma once` in the following files:\n")[1].split("\n")[0]
 
-    assert done.returncode == 0, done.stdout + done.stderr
+    # The script said FAILED and ended with 0, and this test held it to that until 2027-01-02.
+    assert done.returncode == 1, done.stdout + done.stderr
     assert not _ran(branch)
     assert missing == "examples/$(touch${IFS}ran)  two.hpp"
     assert [call[0] for call in calls] == ["iwyu_tool.py"]
     assert calls[0][calls[0].index("-j") + 2:calls[0].index("--")] == NAMES[".cpp"]
+
+    header.write_text("#pragma once\n", encoding="utf-8")
+    (done, _) = branch("bash", "ci/scripts/cpp_checks.sh", SKIP_CLANG_TIDY="1", SKIP_CLANG_FORMAT="1")
+
+    assert (done.returncode, done.stdout.count("PASSED: pragma check")) == (0, 1), done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("base", ["", "no-such-branch"])
+@pytest.mark.parametrize("script", ["python_checks.sh", "cpp_checks.sh", "fix_all.sh"])
+def test_a_check_that_knows_no_base_says_so_and_does_not_pass(branch, script: str, base: str):
+    # With no base the function that finds it called itself, each call in a shell of its own, and what came back was no
+    # file to check and PASSED. FUNCNEST ends that after twenty calls, so that the old code ends here too.
+    (done, calls) = branch("bash", f"ci/scripts/{script}", BASE_SHA=base, FUNCNEST="20", SKIP_CLANG_TIDY="1")
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "set BASE_SHA" in done.stderr and "PASSED" not in done.stdout
+    # The one program started is the one that was asked for the base.
+    assert [call for call in calls if not call[1].endswith("gitutils.py")] == []
+
+
+@pytest.mark.parametrize("branches, base", [(["main"], "origin/main"),
+                                            (["main", "branch-25.10"], "origin/branch-25.10")],
+                         ids=["main only", "with the release's branch"])
+def test_the_base_is_a_branch_the_remote_has(branch, branches: list[str], base: str):
+    # This fork's one tag is v25.10.00 and its one branch is main, and the scripts compared with branch-25.10.
+    repository = branch("pwd")[0].stdout.strip()
+    # No GitHub command line, whose answer depends on who is signed in on the machine; and a Python that runs the script.
+    for (name, line) in (("gh", "exit 1"), ("python3", f'exec "{sys.executable}" "$@"')):
+        (pathlib.Path(repository).parent / "stubs" / name).write_text(f"#!/bin/bash\n{line}\n", encoding="utf-8")
+        (pathlib.Path(repository).parent / "stubs" / name).chmod(0o755)
+
+    branch("git", "tag", "v25.10.00", "base")
+    branch("git", "remote", "add", "origin", "https://github.com/someone/Morpheus.git")
+
+    for name in branches:
+        branch("git", "update-ref", f"refs/remotes/origin/{name}", "base")
+
+    (done, _) = branch(sys.executable, "ci/scripts/gitutils.py", "get_merge_target")
+
+    assert done.returncode == 0, done.stderr
+    assert re.findall("Determined TARGET_BRANCH as: '([^']*)'", done.stderr) == [base]
+
+    # And a check run with nothing set finds the change.
+    (done, calls) = branch("bash", "ci/scripts/python_checks.sh", BASE_SHA="", FUNCNEST="20")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [(call[0], sorted(call[-len(NAMES[".py"]):])) for call in calls] == [("pylint", _as_files(NAMES[".py"]))]
 
 
 def test_the_shared_functions_return_names_and_differences_as_they_are(branch):

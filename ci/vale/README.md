@@ -36,5 +36,4 @@ To move to a newer release, replace the directory with the one from the release'
 the table, and run `ci/scripts/fork_docs.sh`. Do not run `vale sync`: with no `Packages` line in `.vale.ini` it has
 nothing to download.
 
-The `write-good` release asks for Vale 3.28.1 or newer in its `meta.json`, and the locked environment has 3.26.0. On
-the test documents of that release, 3.26.0 reports exactly what 3.33.2 does.
+The `write-good` release asks for Vale 3.28.1 or newer in its `meta.json`, and the locked environment has 3.33.2.

@@ -90,7 +90,7 @@ git submodule update --init --recursive
 
 The large model and data files in this repo are stored using [Git Large File Storage (LFS)](https://git-lfs.github.com/). These files will be required for running the training/validation scripts and example pipelines for the Morpheus pre-trained models.
 
-By default only those files stored in LFS strictly needed for running Morpheus are included when the Morpheus repository is cloned. Additional datasets can be downloaded using the `scripts/fetch_data.py` script. Refer to the section [Git LFS](../getting_started.md#git-lfs) of the [getting_started.md](../getting_started.md) guide for details on this.
+None of the files stored in LFS is downloaded when the repository is cloned. Download the ones you need with the `scripts/fetch_data.py` script. Refer to the section [Git LFS](../getting_started.md#git-lfs) of the [getting_started.md](../getting_started.md) guide for details on this.
 
 ### Build in Docker Container
 
@@ -327,7 +327,6 @@ Due to the large number of dependencies, it's common to run into build issues. T
    - When built with `MORPHEUS_PYTHON_INPLACE_BUILD=ON` compiled libraries will be deployed in-place in the source tree, and older build artifacts exist in the source tree. Remove these with:
        ```bash
        find ./python -name "*.so" -delete
-       find ./examples -name "*.so" -delete
        ```
  - Issues building documentation
    - Intermediate documentation build artifacts can cause errors for Sphinx. To remove these, run:

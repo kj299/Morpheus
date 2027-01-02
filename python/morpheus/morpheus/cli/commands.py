@@ -340,7 +340,7 @@ def pipeline_nlp(ctx: click.Context, **kwargs):
     --inventory_path=models/inventory/inventory.json serialize to-file --filename=scored.jsonlines
 
     Pipelines must follow a few rules:
-    1. Data must originate in a source stage. Current options are `from-file` or `from-kafka`
+    1. Data must originate in a source stage, such as `from-file`, `from-kafka` or `from-http`
     2. A `deserialize` stage must be placed between the source stages and the rest of the pipeline
 
     """
@@ -408,7 +408,7 @@ def pipeline_fil(ctx: click.Context, **kwargs):
     --inventory_path=models/inventory/inventory.json serialize to-file --filename=scored.jsonlines
 
     Pipelines must follow a few rules:
-    1. Data must originate in a source stage. Current options are `from-file` or `from-kafka`
+    1. Data must originate in a source stage, such as `from-file`, `from-kafka` or `from-http`
     2. A `deserialize` stage must be placed between the source stages and the rest of the pipeline
 
     """
@@ -478,7 +478,7 @@ def pipeline_other(ctx: click.Context, **kwargs):
     --inventory_path=models/inventory/inventory.json serialize to-file --filename=scored.jsonlines
 
     Pipelines must follow a few rules:
-    1. Data must originate in a source stage. Current options are `from-file` or `from-kafka`
+    1. Data must originate in a source stage, such as `from-file`, `from-kafka` or `from-http`
     2. A `deserialize` stage must be placed between the source stages and the rest of the pipeline
 
     """

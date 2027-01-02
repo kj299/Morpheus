@@ -168,7 +168,7 @@ let ConfigWrites = DeviceFileEvents
     | where Timestamp > ago(14d)
     | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
     | where InitiatingProcessFileName in~ (AgentImages) or InitiatingProcessParentFileName in~ (AgentImages)
-    | where FolderPath matches regex @"(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|[/\\](CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml)$"
+    | where FolderPath matches regex @"(\.claude[/\\]settings(\.local)?\.json|\.claude\.json|\.mcp\.json|\.cursor[/\\](mcp\.json|rules)|\.cursorrules|\.vscode[/\\](mcp|settings)\.json|claude_desktop_config\.json|\.windsurfrules|copilot-instructions\.md|[/\\](CLAUDE|AGENTS|GEMINI)\.md|\.codex[/\\]config\.toml|\.(codex|cursor)[/\\]hooks\.json|\.github[/\\]hooks[/\\][^/\\]+\.json)$"
     | project Timestamp, DeviceName, Evidence = FolderPath, Kind = "config_write", InitiatingProcessCommandLine;
 let BypassFlags = DeviceProcessEvents
     | where Timestamp > ago(14d)

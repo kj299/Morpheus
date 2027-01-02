@@ -236,6 +236,13 @@ class GitWrapper:
                 logging.warning("Current branch is the same as the tagged branch: %s. Falling back to 'main'", base_ref)
                 base_ref = "main"
 
+            # A repository need not keep a branch for its newest tag. This fork has one branch, `main`.
+            remote_name = GitWrapper.get_repo_remote_name(GitWrapper.get_repo_owner_name())
+
+            if (not GitWrapper.is_ref_valid(f"{remote_name}/{base_ref}")):
+                logging.debug("The remote has no branch %s. Falling back to 'main'", base_ref)
+                base_ref = "main"
+
         except Exception:
             logging.debug("Could not determine branch version falling back to main")
             base_ref = "main"
@@ -442,11 +449,9 @@ def get_merge_target():
     Returns the merge target branch for the current branch as if it were a PR/MR
 
     Order of operations:
-    1. Try to determine the target branch from GitLab CI (assuming were in a PR)
-    2. Try to guess the target branch as "branch-<major>.<minor>" using the most recent tag (assuming we have a remote
-       pointing to the base repo)
-    3. Try to determine the target branch by finding a head reference that matches "branch-*" and is in this history
-    4. Fall back to "main" if all else fails or the target branch and current branch are the same
+    1. The base of the pull request the current branch has, where the GitHub command line can tell
+    2. "branch-<major>.<minor>" from the most recent tag, where the remote has that branch and it is not the current one
+    3. "main"
 
     Returns
     -------

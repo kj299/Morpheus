@@ -106,6 +106,9 @@ def print_msg(msg: MessageMeta) -> MessageMeta:
 
 def main():
     configure_logging(log_level=logging.INFO)
+
+    config = Config()
+    config.execution_mode = ExecutionMode.CPU
     pipeline = LinearPipeline(config)
     pipeline.set_source(simple_source(config))
     pipeline.add_stage(print_msg(config))

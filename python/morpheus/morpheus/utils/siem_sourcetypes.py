@@ -120,8 +120,8 @@ records `unknown` for the first two honestly and a deployment is what supplies t
 ENVELOPE_COLUMNS = ("collector_id", "tenant_id", "window_complete")
 """What every scored event says about where it came from and whether its window was whole.
 
-`collector_id` and `tenant_id` are the two scoping fields of Part 2's envelope, and every health and platform search
-groups by them, so a scored event without them could be counted nowhere. `window_complete` is here because every
+`collector_id` and `tenant_id` are the two scoping fields of Part 2's envelope, and most of the health and platform
+searches group by them, so a scored event without them would be missing there. `window_complete` is here because every
 detection's base search filters on it: a row that arrived after its window sealed belongs on `morpheus:late`, and a
 detection that read one would be reading a window it had already reported on.
 """
@@ -348,7 +348,7 @@ PRODUCED: dict = {
             time_columns=ENVELOPE_TIME_COLUMNS,
             producer="The TC-4 stages (flow rollup, transfer envelope) behind WindowSealStage; the `tc4` class "
             "of `tests/morpheus/determinism/transport_pipeline.py`.",
-            # The three fireable layer 4 detections read these off this sourcetype. The counts are here and the
+            # The layer 4 detections read these off this sourcetype. The counts are here and the
             # ratio columns are not, because a running ratio is not monotone and a search that summarizes a bin
             # has to divide the counts' maxima rather than aggregate the ratio -- see `tc4_flow_stage`.
             # `community_id` is the connection evidence report's join to layers 3 and 6. `host_key` and
@@ -401,7 +401,7 @@ PRODUCED: dict = {
             "and TC0EnrichStage on the source after, behind WindowSealStage and, over the daily windows a second "
             "WindowSealStage seals, TC5DriftStage; the `tc6` class of "
             "`tests/morpheus/determinism/presentation_pipeline.py`.",
-            # The five layer 6 detections read these. `ja4_client_observations` and `cert_issuer_distinct` are
+            # The layer 6 detections read these. `ja4_client_observations` and `cert_issuer_distinct` are
             # here because two of the rules are unusable without them: novelty alone fires on every host the
             # estate has just started seeing, and an issuer difference alone fires on every delivery host behind
             # more than one authority. The context columns are here because R-B-L6-001 fires only on a host the
@@ -948,8 +948,8 @@ PRODUCED: dict = {
             time_columns=("valid_from", "valid_to", "recorded_at"),
             producer="`morpheus.stages.telemetry.tc0_asset_stage.TC0AssetStage`, one record per version of an asset; "
             "the `tc0_asset` class of `tests/morpheus/determinism/context_pipeline.py`.",
-            # What kind of host it is is here because two rules now ask: R-B-L3-006 for a
-            # workstation, R-C-001 for a server. They read it off the enriched events, and these are its source.
+            # What kind of host it is is here because three rules ask: R-B-L3-006 and R-D-L3-011 for a workstation,
+            # R-C-001 for a server. They read it off the enriched events, and these are its source.
             required_columns=("context_uid",
                               "context_kind",
                               "context_entity",

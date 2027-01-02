@@ -578,9 +578,9 @@ def join_ssl_x509(ssl: pd.DataFrame, x509: pd.DataFrame) -> pd.DataFrame:
 
     Two ways to match, and the one the logs allow is used. Where `ssl.log` carries `cert_chain_fuids` and
     `x509.log` its file `id`, the leaf is the first file of the session's chain, one `x509.log` row per session.
-    Otherwise -- Zeek 5 and later by default, which logs each certificate once -- it is the first of
-    `cert_chain_fps` against `fingerprint`, which is exact for a real certificate, since one fingerprint is one
-    certificate and one validity period.
+    Otherwise -- Zeek 4.1 and later by default, which logs each certificate once a day and without a file `id` -- it is
+    the first of `cert_chain_fps` against `fingerprint`, which is exact for a real certificate, since one fingerprint
+    is one certificate and one validity period.
 
     Parameters
     ----------
