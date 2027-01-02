@@ -34,6 +34,17 @@ from morpheus.utils.type_utils import pretty_print_type_name
 
 logger = logging.getLogger(__name__)
 
+TOGETHER_MIN_COLUMNS = 8
+TOGETHER_MAX_ROWS = 1000
+"""
+When a pandas frame's missing columns are added in one step: at least this many, to at most this many rows.
+
+Adding a column to a pandas frame costs about a tenth of a millisecond whatever the number of rows, because pandas
+rebuilds its index of columns each time, so 45 columns cost a one-row message 4 ms. Added in one step they cost 0.7 ms,
+but pandas then copies the frame's data, which for more rows or fewer columns is the slower of the two. Measured on
+2027-01-02 with pandas 2.2.2, frames of 10 to 120 columns, 1 to 30,000 rows and 1 to 45 missing columns.
+"""
+
 
 class PreallocatorMixin(ABC):
     """
@@ -55,30 +66,61 @@ class PreallocatorMixin(ABC):
         self._needed_columns = needed_columns
 
     def _preallocate_df(self, df: DataFrameType) -> DataFrameType:
+        """
+        Return a frame with the columns of `df`, then every needed column it lacks in the order they were asked for.
+
+        A pandas `df` that lacks any is left with the columns it had, and the frame returned is a new one that may
+        share its data. A cuDF `df` is added to in place and returned.
+        """
         missing_columns = [col for col in self._needed_columns.keys() if col not in df.columns]
-        if len(missing_columns) > 0:
-            if not isinstance(df, pd.DataFrame):
-                # assume cudf.DataFrame
-                import cupy as cp
-                alloc_func = cp.zeros
+        if len(missing_columns) == 0:
+            return df
+
+        logger.debug("Preallocating columns %s", [(col, self._needed_columns[col]) for col in missing_columns])
+
+        if not isinstance(df, pd.DataFrame):
+            # assume cudf.DataFrame
+            import cupy as cp
+            return self._add_columns(df, missing_columns, cp.zeros)
+
+        # Beside a frame whose column names have levels, `concat` would put names that have none.
+        if (len(missing_columns) < TOGETHER_MIN_COLUMNS or len(df) > TOGETHER_MAX_ROWS or df.columns.nlevels > 1):
+            widened = self._add_columns(df.copy(deep=False), missing_columns, np.zeros)
+        else:
+            # The same index, so `concat` does not match rows up by it and a repeated index value is not a join.
+            added = self._add_columns({}, missing_columns, np.zeros, num_rows=len(df))
+            added = pd.DataFrame(added, index=df.index, copy=False)
+            added.columns.name = df.columns.name
+            widened = pd.concat([df, added], axis=1, copy=False)
+            # `concat` keeps these only when every frame has the same ones.
+            widened.attrs = df.attrs
+
+        # An index of its own over the same values: `ensure_sliceable_index` names a message's index in place, and
+        # the name would reach `df`, which its source may emit again.
+        widened.index = df.index.view()
+
+        return widened
+
+    def _add_columns(self, columns, missing_columns: list[str], alloc_func, num_rows: int = None):
+        """Set each of `missing_columns` in `columns`, a frame or a dictionary for one, to zeros or empty strings."""
+        num_rows = len(columns) if num_rows is None else num_rows
+
+        for column_name in missing_columns:
+            column_type = self._needed_columns[column_name]
+            if column_type != TypeId.STRING:
+                columns[column_name] = alloc_func(num_rows, typeid_to_numpy_str(column_type))
             else:
-                alloc_func = np.zeros
+                columns[column_name] = ''
 
-            num_rows = len(df)
-            for column_name in missing_columns:
-                column_type = self._needed_columns[column_name]
-                logger.debug("Preallocating column %s[%s]", column_name, column_type)
-                if column_type != TypeId.STRING:
-                    column_type_str = typeid_to_numpy_str(column_type)
-                    df[column_name] = alloc_func(num_rows, column_type_str)
-                else:
-                    df[column_name] = ''
-
-        return df
+        return columns
 
     def _preallocate_meta(self, msg: MessageMeta) -> MessageMeta:
         with msg.mutable_dataframe() as df:
-            self._preallocate_df(df)
+            widened = self._preallocate_df(df)
+
+            if widened is not df:
+                # Still under the message's lock, and the same message, so whoever holds it reads the new columns.
+                msg._df = widened  # pylint: disable=protected-access
 
         return msg
 

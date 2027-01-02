@@ -280,6 +280,8 @@ deployment across processes or machines.
 - `_needed_columns` - a dict of column name to `TypeId` consumed by `PreallocatorMixin`, which
   preallocates the column in the DataFrame so downstream writes do not trigger a reallocation. Any custom
   stage that adds lineage columns should declare them here.
+  In CPU mode the message gets a new frame with the columns added, in one step for a small frame, and the frame the
+  source was given keeps the columns it had.
 
 For lighter work, `python/morpheus/morpheus/pipeline/stage_decorator.py` provides `@source` and `@stage`
 decorators that wrap a plain generator or function into a full stage with inferred types.
@@ -5011,7 +5013,7 @@ matched their golden files on 2026-10-04 and again on 2026-10-09, with cross-mod
 2026-11-19 all thirteen, the host segment's included, matched on the card at the tree of pull request #135, and all
 thirteen did again on 2026-12-30, on 2026-12-31 and on 2027-01-01.
 That is sixty-five stages and fifty-eight supporting
-modules, covered by 3,455 distinct tests, itemized in
+modules, covered by 3,460 distinct tests, itemized in
 [Part 6](#provided). Sixty-four of the sixty-five rules Part 3 specifies ship as saved searches, five of
 them chained. The Community ID implementation was checked against the reference implementation
 against the six published reference vectors, and the Splunk app was validated three ways, the strongest being a
