@@ -127,11 +127,14 @@ def test_the_same_copy_to_an_account_on_github_is_reported_the_same(tmp_path):
         text = handle.read()
 
     # The host is one a coding agent pushes to every day; the account on it is the page's.
-    assert "git-backups.example.net/team/" in text and "git.example.org" in text
+    assert "git-backups.example.net/team/" in text
     moved = tmp_path / "github.jsonlines"
     moved.write_text(text.replace("git-backups.example.net/team/", "github.com/some-stranger/"), encoding="utf-8")
-    (finding, ) = service.run([str(moved)])["findings"]
+    result = service.run([str(moved)])
+    (finding, ) = result["findings"]
 
+    # The second session, in which a person asked for the copy, is read as well and gives nothing.
+    assert result["coverage"]["sessions"] == 2 and result["coverage"]["skipped"] == 0
     assert (finding["hunt_id"], finding["severity"], finding["session_id"]) == ("AAH-002", "medium", "s-copy-told")
     assert finding["details"]["named_hosts"] == ["github.com/some-stranger"]
     assert finding["details"]["linked_actions"] == 2
